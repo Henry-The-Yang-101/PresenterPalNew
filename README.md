@@ -2,6 +2,8 @@
 
 [Project proposal link](https://git.uwaterloo.ca/h74yang/cs346project/-/wikis/Project-Proposal)
 
+[Milestones link](https://git.uwaterloo.ca/h74yang/cs346project/-/milestones)
+
 [Gantt chart link](https://docs.google.com/spreadsheets/d/168nqc8jEklKUQ-sE1ReyCLigvgh3B7EsEH4iC7XyVXU/edit?usp=sharing)
 
 ## Product Description
@@ -27,31 +29,4 @@ Presenter Pal helps students and teachers present confidently using the phone th
 - Complete assigned tasks by the agreed deadlines.
 - Communicate early if blocked or unable to complete a task.
 - Review major project decisions as a team.
-
-## Milestones & High-Level Requirements
-
-### Demo 1: Proposal
-
-- Finalize project requirements and UI mockups.
-- Setup GitLab repository, Wiki, and initial project documentation.
-- Complete Demo 1 presentation and TA sign-off.
-
-### Demo 2: Iteration 1
-
-- Set up the basic architecture (mobile app skeleton and desktop Chrome extension).
-- Establish a WebSocket backend connection to link the phone and desktop.
-- Implement the core slide navigation feature using the phone's physical volume buttons.
-
-### Demo 3: Iteration 2
-
-- Implement the desktop-to-mobile speaker notes upload and display functionality.
-- Build and integrate the pacing timer UI and logic.
-- Refine the mobile UI to include the customizable "split screen" mode for readability.
-- Ensure UI accounts for accidental touches (e.g., increased margins).
-- Develop and integrate the digital laser pointer feature via the mobile mini-view.
-
-### Demo 4: Wrap-up
-
-- Implement live captions feature using mobile microphone input (stretch goal).
-- Finalize dark mode UI polish.
-- Produce and link the final software release installers for supported platforms.
+- Remember demos are always 11:45AM, try not to be late for these
