@@ -16,12 +16,16 @@ Presenter Pal helps students and teachers present confidently using the phone th
 
 - Henry Yang: h74yang, hhenryyangg@gmail.com
 - Thomas Liu: t78liu, samohtliu@gmail.com
+- Weifeng Ly: w8lu, weifenglu7667@gmail.com
 
 - Guys type in your details here
 
 ## Team contract
 
-- Communicate via discord gc
+- Communicate via discord gc- Attend scheduled team meetings and notify the team in advance if unavailable.
+- Complete assigned tasks by the agreed deadlines.
+- Communicate early if blocked or unable to complete a task.
+- Review major project decisions as a team.
 
 ## Milestones & High-Level Requirements
 
