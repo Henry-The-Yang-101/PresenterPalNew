@@ -15,6 +15,8 @@ Presenter Pal helps students and teachers present confidently using the phone th
 ## Team Details
 
 - Henry Yang: h74yang, hhenryyangg@gmail.com
+- Thomas Liu (t78liu)
+
 - Guys type in your details here
 
 ## Team contract
