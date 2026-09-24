@@ -1,6 +1,7 @@
 # Presenter Pal
 
 [Project proposal link](https://docs.google.com/document/d/1LCihK2cyhvlZIT7-a1yBGttqRkT6o7gK0-_w2i7j6fk/edit?usp=sharing)
+
 [Gantt chart link](https://docs.google.com/spreadsheets/d/168nqc8jEklKUQ-sE1ReyCLigvgh3B7EsEH4iC7XyVXU/edit?usp=sharing)
 
 ## Product Description
