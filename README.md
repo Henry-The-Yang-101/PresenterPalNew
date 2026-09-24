@@ -19,6 +19,7 @@ Presenter Pal helps students and teachers present confidently using the phone th
 - Henry Yang: h74yang, hhenryyangg@gmail.com
 - Thomas Liu: t78liu, samohtliu@gmail.com
 - Weifeng Ly: w8lu, weifenglu7667@gmail.com
+- Charlie Li: c94li, c94li@uwaterloo.ca
 
 - Guys type in your details here
 
