@@ -32,7 +32,7 @@ fun App() {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Button(onClick = { showContent = !showContent }) {
-                Text("Click me!")
+                Text("Connect to Desktop")
             }
             AnimatedVisibility(showContent) {
                 val greeting = remember { Greeting().greet() }
