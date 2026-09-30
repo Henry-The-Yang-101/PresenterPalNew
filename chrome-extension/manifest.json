@@ -5,5 +5,19 @@
   "description": "Control presentations from your phone.",
   "action": {
     "default_title": "Presenter Pal"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://docs.google.com/presentation/*"],
+      "css": ["styles/button.css", "styles/dialog.css"],
+      "js": ["scripts/inject-button.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["scripts/dialog.js"],
+      "matches": ["https://docs.google.com/*"]
+    }
+  ]
 }
