@@ -1,7 +1,7 @@
 // Content scripts are classic scripts, so load the dialog as an ES module.
 import(chrome.runtime.getURL("scripts/dialog.js"))
   .then(({ openPresenterPalDialog }) => {
-    const anchorId = "punch-start-presentation-container";
+    const anchorId = "docs-revisions-appbarbutton";
     const buttonId = "presenter-pal-toolbar-button";
     let button;
 
@@ -37,8 +37,9 @@ import(chrome.runtime.getURL("scripts/dialog.js"))
     }
 
     function ensureButton() {
-      const anchor = document.getElementById(anchorId);
-      if (!anchor || !anchor.parentElement?.classList.contains("docs-titlebar-buttons")) {
+      // History sits inside a wrapper; insert beside that wrapper in the bar.
+      const anchor = document.getElementById(anchorId)?.closest(".docs-titlebar-buttons > *");
+      if (!anchor) {
         return;
       }
 
