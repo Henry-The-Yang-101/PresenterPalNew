@@ -1,0 +1,28 @@
+#presenter-pal-toolbar-button {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  width: 42px;
+  height: 42px;
+  margin-right: 8px;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  color: #444;
+  cursor: pointer;
+}
+
+#presenter-pal-toolbar-button:hover {
+  background: rgba(68, 68, 68, 0.08);
+}
+
+#presenter-pal-toolbar-button:focus-visible {
+  outline: 2px solid #0b57d0;
+  outline-offset: 2px;
+}
+
+#presenter-pal-toolbar-button svg {
+  display: block;
+}
