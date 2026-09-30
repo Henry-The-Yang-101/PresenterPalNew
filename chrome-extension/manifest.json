@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Presenter Pal",
+  "version": "0.1.0",
+  "description": "Control presentations from your phone.",
+  "action": {
+    "default_title": "Presenter Pal"
+  }
+}
