@@ -22,6 +22,7 @@ dependencies {
     implementation(ktorLibs.server.websockets)
     implementation("io.ktor:ktor-server-content-negotiation:3.6.0")
     implementation("io.ktor:ktor-server-status-pages:3.6.0")
+    implementation("io.ktor:ktor-server-body-limit:3.6.0")
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.0")
     implementation(libs.logback.classic)
 

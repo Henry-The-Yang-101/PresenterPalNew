@@ -1,0 +1,223 @@
+package com.presenterpal
+
+import com.presenterpal.connection.*
+import io.ktor.client.HttpClient
+import io.ktor.client.call.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.plugins.websocket.*
+import io.ktor.client.request.*
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.config.*
+import io.ktor.server.testing.*
+import io.ktor.websocket.*
+import kotlinx.coroutines.withTimeout
+import kotlin.test.*
+
+class ConnectionRoutesTest {
+    @Test
+    fun `HTTP pairing and sockets complete approval heartbeat reconnect and termination`() = testApplication {
+        backend()
+        val api = apiClient()
+        val created = api.post("/v1/sessions")
+        assertEquals(HttpStatusCode.Created, created.status)
+        assertEquals("no-store", created.headers[HttpHeaders.CacheControl])
+        val session = created.body<CreateSessionResponse>()
+        val desktop = api.connect(session.desktopToken)
+        assertEquals("waiting", desktop.awaitEvent("connection.ready").payload.state)
+        desktop.awaitEvent("peer.status")
+        val pairing = api.pair(session.code)
+        val requested = desktop.awaitEvent("pairing.requested")
+        assertEquals(pairing.matchingPhrase, requested.payload.matchingPhrase)
+        assertEquals(pairing.requestId, requested.payload.requestId)
+        val phone = api.connect(pairing.phoneToken)
+        assertEquals("pending", phone.awaitEvent("connection.ready").payload.state)
+        assertEquals(HttpStatusCode.Forbidden, api.delete("/v1/sessions/${session.sessionId}") {
+            bearerAuth(pairing.phoneToken)
+        }.status)
+        assertEquals(HttpStatusCode.NoContent, api.decide(session, pairing, true).status)
+        desktop.awaitEvent("pairing.approved")
+        phone.awaitEvent("pairing.approved")
+        assertEquals(true, phone.awaitEvent("peer.status").payload.peerConnected)
+        desktop.awaitEvent("peer.status")
+        phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+        phone.awaitEvent("heartbeat.ack")
+        phone.close()
+        assertEquals(false, desktop.awaitEvent("peer.status").payload.peerConnected)
+        val resumed = api.connect(pairing.phoneToken)
+        assertEquals("approved", resumed.awaitEvent("connection.ready").payload.state)
+        resumed.awaitEvent("peer.status")
+        desktop.awaitEvent("peer.status")
+        assertEquals(HttpStatusCode.NoContent, api.delete("/v1/sessions/${session.sessionId}") {
+            bearerAuth(pairing.phoneToken)
+        }.status)
+        assertEquals("ended", desktop.awaitEvent("session.ended").payload.reason)
+        resumed.awaitEvent("session.ended")
+        val revoked = api.connect(session.desktopToken)
+        assertEquals("invalid_token", revoked.awaitEvent("connection.error").payload.error)
+    }
+
+    @Test
+    fun `rejection revokes pending socket while keeping desktop available`() = testApplication {
+        backend()
+        val api = apiClient()
+        val session = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val desktop = api.connect(session.desktopToken)
+        desktop.awaitEvent("connection.ready")
+        val pairing = api.pair(session.code)
+        val phone = api.connect(pairing.phoneToken)
+        phone.awaitEvent("connection.ready")
+        assertEquals(HttpStatusCode.NoContent, api.decide(session, pairing, false).status)
+        phone.awaitEvent("pairing.rejected")
+        desktop.awaitEvent("pairing.rejected")
+        val revoked = api.connect(pairing.phoneToken)
+        assertEquals("invalid_token", revoked.awaitEvent("connection.error").payload.error)
+        assertNotEquals(pairing.requestId, api.pair(session.code).requestId)
+        desktop.close()
+    }
+
+    @Test
+    fun `desktop receives pending requests when reconnecting before approval`() = testApplication {
+        backend()
+        val api = apiClient()
+        val session = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val pairing = api.pair(session.code)
+        assertEquals(HttpStatusCode.Conflict, api.decide(session, pairing, true).status)
+        val desktop = api.connect(session.desktopToken)
+        desktop.awaitEvent("connection.ready")
+        assertEquals(pairing.requestId, desktop.awaitEvent("pairing.requested").payload.requestId)
+        desktop.close()
+    }
+
+    @Test
+    fun `invalid authentication duplicate sockets and application messages are rejected`() = testApplication {
+        backend()
+        val api = apiClient()
+        val session = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val desktop = api.connect(session.desktopToken)
+        desktop.awaitEvent("connection.ready")
+        val duplicate = api.connect(session.desktopToken)
+        assertEquals("already_connected", duplicate.awaitEvent("connection.error").payload.error)
+        val invalid = api.connect("not-a-token")
+        assertEquals("invalid_token", invalid.awaitEvent("connection.error").payload.error)
+        val wrongFirst = api.webSocketSession("/v1/ws")
+        wrongFirst.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+        assertEquals("invalid_authentication", wrongFirst.awaitEvent("connection.error").payload.error)
+        val pairing = api.pair(session.code)
+        val pending = api.connect(pairing.phoneToken)
+        pending.awaitEvent("connection.ready")
+        pending.send(Frame.Text("""{"v":1,"type":"slide.next"}"""))
+        assertEquals("unsupported_message", pending.awaitEvent("connection.error").payload.error)
+        desktop.close()
+    }
+
+    @Test
+    fun `unauthenticated sockets time out`() = testApplication {
+        backend(authenticationTimeoutMillis = 100)
+        val socket = apiClient().webSocketSession("/v1/ws")
+        assertEquals("authentication_timeout", socket.awaitEvent("connection.error").payload.error)
+    }
+
+    @Test
+    fun `expired requests and sessions notify sockets`() = testApplication {
+        var time = 0L
+        val store = InMemorySessionStore(now = { time })
+        backend(store)
+        val api = apiClient()
+        val session = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val desktop = api.connect(session.desktopToken)
+        desktop.awaitEvent("connection.ready")
+        val pairing = api.pair(session.code)
+        val phone = api.connect(pairing.phoneToken)
+        phone.awaitEvent("connection.ready")
+        time = 60_000
+        store.sweep()
+        phone.awaitEvent("pairing.expired")
+        desktop.awaitEvent("pairing.expired")
+        time = 120_000
+        store.sweep()
+        assertEquals("code_expired", desktop.awaitEvent("session.ended").payload.reason)
+    }
+
+    @Test
+    fun `HTTP errors are structured and rate limits include retry timing`() = testApplication {
+        backend()
+        val api = apiClient()
+        val invalid = api.post("/v1/pairing-requests") {
+            contentType(ContentType.Application.Json)
+            setBody(PairingRequest("nope", "Phone"))
+        }
+        assertEquals(HttpStatusCode.NotFound, invalid.status)
+        assertEquals("invalid_code", invalid.body<ErrorResponse>().error)
+        assertEquals(HttpStatusCode.Unauthorized, api.delete("/v1/sessions/unknown").status)
+        val malformed = api.post("/v1/pairing-requests") {
+            contentType(ContentType.Application.Json); setBody("{broken")
+        }
+        assertEquals(HttpStatusCode.BadRequest, malformed.status)
+        assertEquals("invalid_request", malformed.body<ErrorResponse>().error)
+        val oversized = api.post("/v1/pairing-requests") {
+            contentType(ContentType.Application.Json); setBody("x".repeat(9_000))
+        }
+        assertEquals(HttpStatusCode.PayloadTooLarge, oversized.status)
+        repeat(10) { assertEquals(HttpStatusCode.Created, api.post("/v1/sessions").status) }
+        val limited = api.post("/v1/sessions")
+        assertEquals(HttpStatusCode.TooManyRequests, limited.status)
+        assertEquals("60", limited.headers[HttpHeaders.RetryAfter])
+        assertEquals("rate_limited", limited.body<ErrorResponse>().error)
+    }
+
+    @Test
+    fun `oversized WebSocket frames close the connection`() = testApplication {
+        backend()
+        val api = apiClient()
+        val session = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val socket = api.connect(session.desktopToken)
+        socket.awaitEvent("connection.ready")
+        socket.send(Frame.Text("x".repeat(70_000)))
+        val reason = withTimeout(3_000) { socket.closeReason.await() }
+        assertNotNull(reason)
+    }
+
+    private fun ApplicationTestBuilder.backend(
+        store: SessionStore = InMemorySessionStore(),
+        authenticationTimeoutMillis: Long = 5_000,
+    ) {
+        environment { config = MapApplicationConfig() }
+        application {
+            configureWebsockets()
+            configureConnectionRoutes(store, authenticationTimeoutMillis = authenticationTimeoutMillis)
+        }
+    }
+
+    private fun ApplicationTestBuilder.apiClient() = createClient {
+        install(ContentNegotiation) { json(protocolJson) }
+        install(WebSockets)
+    }
+
+    private suspend fun HttpClient.connect(token: String): DefaultClientWebSocketSession {
+        val socket = webSocketSession("/v1/ws")
+        socket.send(Frame.Text(protocolJson.encodeToString(ClientMessage(1, "authenticate", ClientPayload(token)))))
+        return socket
+    }
+
+    private suspend fun HttpClient.pair(code: String): PairingResponse = post("/v1/pairing-requests") {
+        contentType(ContentType.Application.Json)
+        setBody(PairingRequest(code, "Test phone"))
+    }.body()
+
+    private suspend fun HttpClient.decide(session: CreateSessionResponse, pairing: PairingResponse, approved: Boolean) =
+        post("/v1/sessions/${session.sessionId}/pairing-requests/${pairing.requestId}/decision") {
+            bearerAuth(session.desktopToken)
+            contentType(ContentType.Application.Json)
+            setBody(PairingDecision(approved))
+        }
+
+    private suspend fun DefaultClientWebSocketSession.awaitEvent(type: String): ConnectionEvent = withTimeout(3_000) {
+        while (true) {
+            val frame = incoming.receive() as Frame.Text
+            val event = protocolJson.decodeFromString<ConnectionEvent>(frame.readText())
+            if (event.type == type) return@withTimeout event
+        }
+        error("Unreachable")
+    }
+}
