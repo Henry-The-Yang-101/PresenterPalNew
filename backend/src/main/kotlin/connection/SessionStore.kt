@@ -1,0 +1,249 @@
+package com.presenterpal.connection
+
+import kotlinx.coroutines.channels.Channel
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.UUID
+
+data class SessionPolicy(
+    val codeLifetimeMillis: Long = 120_000,
+    val requestLifetimeMillis: Long = 60_000,
+    val reconnectGraceMillis: Long = 120_000,
+    val sessionLifetimeMillis: Long = 14_400_000,
+    val maxSessions: Int = 1_000,
+    val maxPendingRequests: Int = 5,
+)
+
+class ClientConnection internal constructor(
+    internal val credentialHash: String,
+    val sessionId: String,
+    val role: String,
+) {
+    val events = Channel<ConnectionEvent>(32)
+
+    internal fun emit(type: String, payload: EventPayload) {
+        // Slow consumers cannot block other sessions or accumulate unbounded data.
+        if (!events.trySend(ConnectionEvent(type, payload)).isSuccess) events.close()
+    }
+
+    internal fun finish(type: String, payload: EventPayload) {
+        emit(type, payload)
+        events.close()
+    }
+}
+
+interface SessionStore {
+    fun create(): CreateSessionResponse
+    fun requestPairing(request: PairingRequest): PairingResponse
+    fun decide(token: String, sessionId: String, requestId: String, approved: Boolean)
+    fun end(token: String, sessionId: String)
+    fun connect(token: String): ClientConnection
+    fun disconnect(connection: ClientConnection)
+    fun sweep()
+    fun close()
+}
+
+// All transitions are atomic under one short-lived lock. Socket I/O happens
+// outside it; only bounded, non-suspending channel writes happen inside it.
+class InMemorySessionStore(
+    private val policy: SessionPolicy = SessionPolicy(),
+    private val now: () -> Long = System::currentTimeMillis,
+) : SessionStore {
+    private data class Request(
+        val id: String,
+        val credentialHash: String,
+        val label: String,
+        val phrase: String,
+        val expiresAt: Long,
+    )
+
+    private data class Session(
+        val id: String,
+        val desktopHash: String,
+        var code: String?,
+        val codeExpiresAt: Long,
+        val expiresAt: Long,
+        val requests: MutableMap<String, Request> = mutableMapOf(),
+        val connections: MutableMap<String, ClientConnection> = mutableMapOf(),
+        var phoneHash: String? = null,
+        var disconnectDeadline: Long? = null,
+    )
+
+    private data class Credential(val sessionId: String, val role: String, val requestId: String? = null)
+    private val random = SecureRandom()
+    private val lock = Any()
+    private val sessions = mutableMapOf<String, Session>()
+    private val codes = mutableMapOf<String, String>()
+    private val credentials = mutableMapOf<String, Credential>()
+
+    override fun create(): CreateSessionResponse = synchronized(lock) {
+        sweepLocked()
+        if (sessions.size >= policy.maxSessions) fail(503, "capacity", "Please try again later")
+        var code: String
+        do { code = random.nextInt(10_000).toString().padStart(4, '0') } while (code in codes)
+        val token = newToken()
+        val hash = hash(token)
+        val session = Session(UUID.randomUUID().toString(), hash, code,
+            now() + policy.codeLifetimeMillis, now() + policy.sessionLifetimeMillis)
+        sessions[session.id] = session
+        codes[code] = session.id
+        credentials[hash] = Credential(session.id, "desktop")
+        CreateSessionResponse(session.id, token, code, session.codeExpiresAt, session.expiresAt)
+    }
+
+    override fun requestPairing(request: PairingRequest): PairingResponse = synchronized(lock) {
+        sweepLocked()
+        if (!request.code.matches(Regex("[0-9]{4}"))) invalidCode()
+        val label = request.deviceLabel.trim()
+        if (label.isEmpty() || label.length > 80 || label.any { it.isISOControl() }) {
+            fail(400, "invalid_label", "Device label must contain 1 to 80 printable characters")
+        }
+        val session = codes[request.code]?.let(sessions::get) ?: invalidCode()
+        if (session.requests.size >= policy.maxPendingRequests) {
+            fail(429, "pairing_busy", "Too many pending pairing requests")
+        }
+        val token = newToken()
+        val hash = hash(token)
+        val id = UUID.randomUUID().toString()
+        val phrase = List(3) { WORDS[random.nextInt(WORDS.size)] }.joinToString("-")
+        val pending = Request(id, hash, label, phrase, minOf(now() + policy.requestLifetimeMillis, session.codeExpiresAt))
+        session.requests[id] = pending
+        credentials[hash] = Credential(session.id, "phone", id)
+        session.connections[session.desktopHash]?.emit("pairing.requested", pendingPayload(session, pending))
+        PairingResponse(session.id, id, token, phrase, pending.expiresAt)
+    }
+
+    override fun decide(token: String, sessionId: String, requestId: String, approved: Boolean): Unit = synchronized(lock) {
+        sweepLocked()
+        val (session, credential) = authorize(token, sessionId)
+        if (credential.role != "desktop") fail(403, "forbidden", "Desktop approval is required")
+        if (session.connections[session.desktopHash] == null) {
+            fail(409, "desktop_offline", "Connect the desktop WebSocket before deciding")
+        }
+        val request = session.requests[requestId] ?: fail(404, "request_not_found", "Pairing request is no longer available")
+        if (!approved) {
+            removeRequest(session, request, "pairing.rejected")
+            return@synchronized
+        }
+        session.phoneHash = request.credentialHash
+        credentials[request.credentialHash] = Credential(session.id, "phone")
+        session.requests.remove(request.id)
+        session.code?.let(codes::remove)
+        session.code = null
+        session.requests.values.toList().forEach { removeRequest(session, it, "pairing.rejected") }
+        val payload = EventPayload(sessionId = session.id, requestId = request.id, state = "approved")
+        session.connections[session.desktopHash]?.emit("pairing.approved", payload)
+        session.connections[request.credentialHash]?.emit("pairing.approved", payload)
+        updatePresence(session)
+    }
+
+    override fun end(token: String, sessionId: String): Unit = synchronized(lock) {
+        sweepLocked()
+        val (session, credential) = authorize(token, sessionId)
+        if (credential.requestId != null) fail(403, "forbidden", "Pending phones cannot end sessions")
+        removeSession(session, "ended")
+    }
+
+    override fun connect(token: String): ClientConnection = synchronized(lock) {
+        sweepLocked()
+        val hash = hash(token)
+        val credential = credentials[hash] ?: fail(401, "invalid_token", "Credential is invalid or expired")
+        val session = sessions.getValue(credential.sessionId)
+        if (hash in session.connections) fail(409, "already_connected", "This device already has an active socket")
+        val connection = ClientConnection(hash, session.id, credential.role)
+        session.connections[hash] = connection
+        connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
+            state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))
+        if (credential.role == "desktop") {
+            session.requests.values.forEach { connection.emit("pairing.requested", pendingPayload(session, it)) }
+        }
+        if (credential.requestId == null) updatePresence(session)
+        connection
+    }
+
+    override fun disconnect(connection: ClientConnection): Unit = synchronized(lock) {
+        val session = sessions[connection.sessionId] ?: return@synchronized
+        if (session.connections[connection.credentialHash] !== connection) return@synchronized
+        session.connections.remove(connection.credentialHash)
+        connection.events.close()
+        if (connection.credentialHash == session.desktopHash || connection.credentialHash == session.phoneHash) {
+            updatePresence(session)
+        }
+    }
+
+    override fun sweep(): Unit = synchronized(lock) { sweepLocked() }
+
+    override fun close(): Unit = synchronized(lock) {
+        sessions.values.toList().forEach { removeSession(it, "server_shutdown") }
+    }
+
+    private fun authorize(token: String, sessionId: String): Pair<Session, Credential> {
+        val credential = credentials[hash(token)] ?: fail(401, "invalid_token", "Credential is invalid or expired")
+        if (credential.sessionId != sessionId) fail(403, "forbidden", "Credential belongs to another session")
+        return sessions.getValue(sessionId) to credential
+    }
+
+    private fun updatePresence(session: Session) {
+        val desktop = session.connections[session.desktopHash]
+        val phone = session.phoneHash?.let(session.connections::get)
+        desktop?.emit("peer.status", EventPayload(sessionId = session.id, peerConnected = phone != null))
+        phone?.emit("peer.status", EventPayload(sessionId = session.id, peerConnected = desktop != null))
+        if (session.phoneHash != null) {
+            if (desktop != null && phone != null) session.disconnectDeadline = null
+            else if (session.disconnectDeadline == null) session.disconnectDeadline = now() + policy.reconnectGraceMillis
+        }
+    }
+
+    private fun sweepLocked() {
+        val timestamp = now()
+        sessions.values.toList().forEach { session ->
+            val reason = when {
+                timestamp >= session.expiresAt -> "session_expired"
+                session.phoneHash == null && timestamp >= session.codeExpiresAt -> "code_expired"
+                session.disconnectDeadline?.let { timestamp >= it } == true -> "reconnect_expired"
+                else -> null
+            }
+            if (reason != null) removeSession(session, reason)
+            else session.requests.values.toList().filter { timestamp >= it.expiresAt }
+                .forEach { removeRequest(session, it, "pairing.expired") }
+        }
+    }
+
+    private fun removeRequest(session: Session, request: Request, type: String) {
+        session.requests.remove(request.id)
+        credentials.remove(request.credentialHash)
+        val payload = EventPayload(sessionId = session.id, requestId = request.id)
+        session.connections.remove(request.credentialHash)?.finish(type, payload)
+        session.connections[session.desktopHash]?.emit(type, payload)
+    }
+
+    private fun removeSession(session: Session, reason: String) {
+        sessions.remove(session.id)
+        session.code?.let(codes::remove)
+        credentials.remove(session.desktopHash)
+        session.phoneHash?.let(credentials::remove)
+        session.requests.values.forEach { credentials.remove(it.credentialHash) }
+        session.connections.values.forEach {
+            it.finish("session.ended", EventPayload(sessionId = session.id, reason = reason))
+        }
+    }
+
+    private fun pendingPayload(session: Session, request: Request) = EventPayload(
+        sessionId = session.id, requestId = request.id, deviceLabel = request.label, matchingPhrase = request.phrase)
+
+    private fun newToken(): String = Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(ByteArray(32).also(random::nextBytes))
+
+    private fun hash(token: String): String = Base64.getEncoder()
+        .encodeToString(MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8)))
+
+    private fun invalidCode(): Nothing = fail(404, "invalid_code", "Code is invalid or expired")
+    private fun fail(status: Int, error: String, message: String): Nothing = throw ConnectionFailure(status, error, message)
+
+    companion object {
+        private val WORDS = listOf("amber", "birch", "cloud", "coral", "fern", "fjord", "grove", "hazel",
+            "iris", "jade", "lake", "maple", "moss", "ocean", "pearl", "pine", "rain", "reed", "river",
+            "sage", "sand", "sky", "snow", "stone", "sun", "tide", "trail", "violet", "wave", "willow", "wind", "wood")
+    }
+}
