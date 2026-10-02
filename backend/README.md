@@ -1,33 +1,241 @@
-# backend
+# Presenter Pal backend
 
-This project was created using the [Ktor Project Generator](https://start.ktor.io).
+Kotlin/Ktor 3.6.0 backend for temporary desktop/phone pairing and authenticated
+WebSocket connections. The mobile app and extension are not connected yet.
+Presentation commands and pointer message schemas are intentionally deferred:
+the server currently accepts authentication and heartbeat messages only.
 
-Here are some useful links to get you started:
- * [Ktor Documentation](https://ktor.io/docs/home.html)
- * [Ktor GitHub page](https://github.com/ktorio/ktor)
- * [Ktor Slack chat](https://app.slack.com/client/T09229ZC6/C0A974TJ9). [Request an invite](https://surveys.jetbrains.com/s3/kotlin-slack-sign-up).
+## Run and test
 
+Use a Java 21 JDK. From this directory:
 
-## Features
-Here's a list of features included in this project:
-
-| Name | Description |
-|------|-------------|
-| [WebSockets](https://start.ktor.io/p/io.ktor/server-websockets) | Adds WebSocket protocol support for bidirectional client connections |
-
-
-## Building & Running
-To build or run the project, use one of the following tasks:
-
-
-| Task | Description |
-|------|-------------|
-| `./gradlew test`    | Run the tests     |
-| `./gradlew build`   | Build the project |
-| `./gradlew run`     | Run the server    |
-
-If the server starts successfully, you'll see the following output:
+```sh
+bash ./gradlew run
+bash ./gradlew test
+bash ./gradlew build
 ```
-2024-12-04 14:32:45.584 [main] INFO  Application - Application started in 0.303 seconds.
-2024-12-04 14:32:45.682 [main] INFO  Application - Responding at http://0.0.0.0:8080
+
+The local server listens on port 8080. `GET /` is a health check. Use
+`http://localhost:8080` and `ws://localhost:8080/v1/ws` for desktop development.
+A physical phone must use the reachable development machine address instead of
+`localhost`; local networking/TLS settings will need to be configured in that
+client. Public deployment requires **HTTPS/WSS**, a proxy that supports WebSocket
+upgrades, and an idle timeout above the heartbeat interval. TLS is not configured
+in this repository. Do not expose unencrypted credentials over the internet.
+
+## Pairing flow
+
+1. Extension creates a session via `POST /v1/sessions` and displays the code.
+2. Extension opens `/v1/ws` and authenticates with its desktop token.
+3. Phone submits the code and device label via `POST /v1/pairing-requests`.
+4. Phone opens `/v1/ws` with its pending phone token. It cannot control the
+   presentation. Desktop receives the pairing request over its existing socket.
+5. Both devices display the matching phrase. The presenter compares the phrase,
+   then approves or rejects the request on desktop. Labels are user-supplied;
+   labels alone do not verify identity.
+6. Approval activates the existing phone token, consumes the code, and rejects
+   all competing requests. **No second socket or new phone token is needed.**
+7. Either approved participant can end the session. Disconnects permit a short
+   reconnect using the same token; clients handle reconnect attempts themselves.
+
+Four digits identify a pending session, not permission to control it. Only
+desktop approval activates the phone. Each presentation requires fresh pairing.
+
+## HTTP API
+
+All request bodies use `Content-Type: application/json`. Timestamps are Unix
+epoch **milliseconds**. Credential-bearing responses use `Cache-Control: no-store`.
+Keep tokens in trusted client state and out of URLs, logs, and page DOM.
+
+### Create a session
+
+`POST /v1/sessions` — no body or account required. Returns **201**:
+
+```json
+{
+  "sessionId": "<session-id>",
+  "desktopToken": "<random-desktop-credential>",
+  "code": "0042",
+  "codeExpiresAt": 1790950000000,
+  "sessionExpiresAt": 1790964280000
+}
 ```
+
+The code is a string; preserve leading zeros. The session ID is not a credential.
+
+### Request pairing
+
+`POST /v1/pairing-requests`:
+
+```json
+{"code":"0042","deviceLabel":"Henry's phone"}
+```
+
+Returns **202**:
+
+```json
+{
+  "sessionId": "<session-id>",
+  "requestId": "<request-id>",
+  "phoneToken": "<random-pending-phone-credential>",
+  "matchingPhrase": "maple-river-cloud",
+  "expiresAt": 1790950000000
+}
+```
+
+Labels must contain 1–80 printable characters after trimming. A successful
+response means approval is pending, not that pairing has completed.
+
+### Approve or reject
+
+`POST /v1/sessions/{sessionId}/pairing-requests/{requestId}/decision`
+
+```http
+Authorization: Bearer <desktopToken>
+Content-Type: application/json
+```
+
+```json
+{"approved":true}
+```
+
+Use `false` to reject. Returns **204**. The desktop must have an active authenticated
+socket. Decisions are atomic: only one competing phone can be approved. Rejection
+revokes that phone's token but leaves the code available until its original expiry.
+The presenter can create a new session when a code expires; regeneration is not
+implemented.
+
+### End the session
+
+`DELETE /v1/sessions/{sessionId}` with `Authorization: Bearer <desktopToken>` or
+the approved phone token. Returns **204**, revokes every credential in that
+session, and closes its sockets. Pending phones cannot end sessions.
+
+### Errors and limits
+
+Errors have a JSON body such as:
+
+```json
+{"error":"invalid_code","message":"Code is invalid or expired"}
+```
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Malformed JSON or invalid device label |
+| 401 | Missing, invalid, revoked, or expired credential |
+| 403 | Wrong session/role or unapproved phone |
+| 404 | Invalid/expired code or unavailable pairing request |
+| 409 | Desktop offline when deciding |
+| 413 | HTTP request body exceeds 8 KiB |
+| 429 | Rate limit or pending request capacity reached |
+| 503 | Backend session capacity reached |
+
+Default limits: 10 session creations/minute/IP, 20 pairing attempts/minute/IP,
+5 pairing attempts/minute/code, and 30 WebSocket upgrades/minute/IP. Rate-limit
+responses include `Retry-After: 60` (pending-request-capacity errors are separate).
+Counters use fixed one-minute windows. Maximum 1,000 sessions and 5 pending
+requests/session. Rate limiter memory is also bounded.
+
+IP limits use the immediate network peer, **not** untrusted `X-Forwarded-For`
+headers. Behind a reverse proxy all clients may share its budget. Before public
+deployment, configure per-client limits at the trusted proxy or explicitly add
+trusted-proxy-aware IP handling. Tune limits for shared classroom networks.
+
+## WebSocket protocol (connection lifecycle only)
+
+Connect to `/v1/ws`. Within **five seconds**, send this first text frame:
+
+```json
+{"v":1,"type":"authenticate","payload":{"token":"<desktopToken-or-phoneToken>"}}
+```
+
+The token determines session, role, and pending/approved status. Clients cannot
+choose a role or room. Only one live socket per credential is allowed. Connecting
+twice yields `already_connected`; wait for the old socket to disconnect before
+retrying. Do not pass credentials in query parameters. The old unrestricted
+`/ws/{roomCode}` endpoint has been removed.
+
+Server frames have this envelope:
+
+```json
+{
+  "type": "connection.ready",
+  "payload": {
+    "sessionId": "<session-id>",
+    "role": "phone",
+    "state": "pending"
+  },
+  "v": 1
+}
+```
+
+`connection.ready` means authenticated, not necessarily approved. State is
+`waiting` for an unpaired desktop, `pending` for an unapproved phone, or `approved`
+for either participant after pairing. Consumers should dispatch by `type`; JSON
+property ordering is irrelevant. Optional payload fields are omitted when absent.
+
+| Server type | Payload / behavior |
+| --- | --- |
+| `connection.ready` | `sessionId`, `role`, `state` |
+| `pairing.requested` | Desktop only: `sessionId`, `requestId`, `deviceLabel`, `matchingPhrase` |
+| `pairing.approved` | Both participants: `sessionId`, `requestId`, `state: "approved"` |
+| `pairing.rejected` | Desktop and affected pending phone: `sessionId`, `requestId`; pending socket closes |
+| `pairing.expired` | Same recipients as rejection; pending socket closes |
+| `peer.status` | Approved participant availability: `sessionId`, `peerConnected`; desktop initially receives `false` |
+| `heartbeat.ack` | `sessionId` |
+| `session.ended` | `sessionId`, `reason`; socket closes |
+| `connection.error` | `error`, `reason`; socket closes with policy violation (1008) |
+
+On desktop reconnect, still-pending requests are replayed after `connection.ready`.
+Approved peers receive current availability, not a replay of old pairing events.
+A phone approved while disconnected sees `state: "approved"` when it connects.
+
+After authentication, send an application heartbeat every **20 seconds**:
+
+```json
+{"v":1,"type":"heartbeat"}
+```
+
+Both pending and approved clients can exchange heartbeats. The server also uses
+WebSocket protocol pings every 15 seconds with a 15-second timeout. Application
+heartbeats produce visible messages for the Chrome service worker; protocol
+ping/pong frames alone should not be relied on for extension lifetime management.
+
+Malformed JSON, binary data, unsupported versions, repeated authentication, and
+all unspecified application messages are rejected. Slide and pointer handlers
+will be added once their schemas are decided; **there is no arbitrary-message
+relay**. WebSocket frames are limited to 64 KiB and each outbound event queue to
+32 messages. Slow consumers are disconnected rather than retaining unbounded
+data. Clients must reconcile state after reconnecting.
+
+## Expiry, storage, and future integration
+
+- Codes last two minutes; requests last one minute or until the code expires,
+  whichever comes first. An unpaired session ends when its code expires.
+- An approved session lasts at most four hours. If either approved peer
+  disconnects, both must reconnect within two minutes. Reconnecting only one
+  peer does not extend the deadline. Rejection, expiry, and explicit ending
+  revoke the affected credentials immediately.
+- Cleanup runs every second and before store operations. Terminal event delivery
+  is best effort: already-disconnected or slow clients may miss it and should
+  handle invalid credentials on reconnect.
+- `SessionStore` owns atomic pairing and authorization transitions.
+  `InMemorySessionStore` stores only credential hashes and temporary metadata.
+  Application shutdown closes all sessions; process restart requires re-pairing.
+  No Redis or Supabase is needed for this single-instance implementation.
+- `SessionPolicy` configures capacities and expiry durations in code.
+  `ConnectionRateLimiter` configures request budgets at route call sites.
+- `Protocol.kt` defines only connection lifecycle DTOs. Add presentation-specific
+  types and an authorized dispatch path in `ConnectionSocket.kt` later. That
+  path must recheck active session/role permissions on every application message;
+  pending phones must never be permitted to control a presentation.
+- `SessionStore` provides the future storage boundary. Scaling to multiple
+  backend instances also requires cross-instance socket routing; replacing the
+  metadata store with Redis alone does not provide that routing.
+
+Tests cover state transitions, concurrent approval, expiry, reconnect deadlines,
+role/session authorization, HTTP validation/rate limits, and the WebSocket
+pairing lifecycle. The initial implementation was also checked against a running
+Netty server with a JavaScript WebSocket client for pairing, approval, heartbeat,
+reconnect, and termination. Public hosting, TLS termination, and mobile/extension behavior
+must be tested separately when those components are integrated.

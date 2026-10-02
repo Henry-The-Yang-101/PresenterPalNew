@@ -13,7 +13,13 @@ data class SessionPolicy(
     val sessionLifetimeMillis: Long = 14_400_000,
     val maxSessions: Int = 1_000,
     val maxPendingRequests: Int = 5,
-)
+) {
+    init {
+        require(maxSessions in 1..10_000) { "Session capacity must fit the four-digit code space" }
+        require(maxPendingRequests > 0)
+        require(codeLifetimeMillis > 0 && requestLifetimeMillis > 0 && reconnectGraceMillis > 0 && sessionLifetimeMillis > 0)
+    }
+}
 
 class ClientConnection internal constructor(
     internal val credentialHash: String,

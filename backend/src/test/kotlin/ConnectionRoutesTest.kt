@@ -176,6 +176,44 @@ class ConnectionRoutesTest {
         socket.send(Frame.Text("x".repeat(70_000)))
         val reason = withTimeout(3_000) { socket.closeReason.await() }
         assertNotNull(reason)
+        assertEquals(CloseReason.Codes.TOO_BIG.code, reason.code)
+    }
+
+    @Test
+    fun `pairing attempts are limited per code even with available IP budget`() = testApplication {
+        backend()
+        val api = apiClient()
+        repeat(5) {
+            assertEquals(HttpStatusCode.NotFound, api.post("/v1/pairing-requests") {
+                contentType(ContentType.Application.Json)
+                setBody(PairingRequest("1234", "Phone"))
+            }.status)
+        }
+        val limited = api.post("/v1/pairing-requests") {
+            contentType(ContentType.Application.Json)
+            setBody(PairingRequest("1234", "Phone"))
+        }
+        assertEquals(HttpStatusCode.TooManyRequests, limited.status)
+        assertEquals("60", limited.headers[HttpHeaders.RetryAfter])
+    }
+
+    @Test
+    fun `phone credentials cannot approve and desktop credentials cannot cross sessions`() = testApplication {
+        backend()
+        val api = apiClient()
+        val first = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val second = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val phone = api.pair(first.code)
+        assertEquals(HttpStatusCode.Forbidden, api.post(
+            "/v1/sessions/${first.sessionId}/pairing-requests/${phone.requestId}/decision") {
+            bearerAuth(phone.phoneToken)
+            contentType(ContentType.Application.Json)
+            setBody(PairingDecision(true))
+        }.status)
+        assertEquals(HttpStatusCode.Forbidden, api.delete("/v1/sessions/${second.sessionId}") {
+            bearerAuth(first.desktopToken)
+        }.status)
+        assertEquals(HttpStatusCode.NotFound, api.get("/ws/${first.code}").status)
     }
 
     private fun ApplicationTestBuilder.backend(
