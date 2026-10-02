@@ -121,7 +121,7 @@ class ConnectionRoutesTest {
     @Test
     fun `expired requests and sessions notify sockets`() = testApplication {
         var time = 0L
-        val store = InMemorySessionStore(now = { time })
+        val store = InMemorySessionStore(testConnectionConfig().session, now = { time })
         backend(store)
         val api = apiClient()
         val session = api.post("/v1/sessions").body<CreateSessionResponse>()
@@ -130,11 +130,11 @@ class ConnectionRoutesTest {
         val pairing = api.pair(session.code)
         val phone = api.connect(pairing.phoneToken)
         phone.awaitEvent("connection.ready")
-        time = 60_000
+        time = 300_000
         store.sweep()
         phone.awaitEvent("pairing.expired")
         desktop.awaitEvent("pairing.expired")
-        time = 120_000
+        time = 600_000
         store.sweep()
         assertEquals("code_expired", desktop.awaitEvent("session.ended").payload.reason)
     }
@@ -159,7 +159,7 @@ class ConnectionRoutesTest {
             contentType(ContentType.Application.Json); setBody("x".repeat(9_000))
         }
         assertEquals(HttpStatusCode.PayloadTooLarge, oversized.status)
-        repeat(10) { assertEquals(HttpStatusCode.Created, api.post("/v1/sessions").status) }
+        repeat(40) { assertEquals(HttpStatusCode.Created, api.post("/v1/sessions").status) }
         val limited = api.post("/v1/sessions")
         assertEquals(HttpStatusCode.TooManyRequests, limited.status)
         assertEquals("60", limited.headers[HttpHeaders.RetryAfter])
@@ -183,7 +183,7 @@ class ConnectionRoutesTest {
     fun `pairing attempts are limited per code even with available IP budget`() = testApplication {
         backend()
         val api = apiClient()
-        repeat(5) {
+        repeat(20) {
             assertEquals(HttpStatusCode.NotFound, api.post("/v1/pairing-requests") {
                 contentType(ContentType.Application.Json)
                 setBody(PairingRequest("1234", "Phone"))
@@ -216,14 +216,41 @@ class ConnectionRoutesTest {
         assertEquals(HttpStatusCode.NotFound, api.get("/ws/${first.code}").status)
     }
 
+    @Test
+    fun `route budgets retry timing and body limits use configuration overrides`() = testApplication {
+        backend(settings = testConnectionConfig(mapOf(
+            "rateLimits.windowSeconds" to "7",
+            "rateLimits.sessionCreationsPerIp" to "2",
+            "rateLimits.websocketConnectionsPerIp" to "1",
+            "httpMaxBodyBytes" to "256",
+        )))
+        val api = apiClient()
+        val first = api.post("/v1/sessions").body<CreateSessionResponse>()
+        assertEquals(HttpStatusCode.Created, api.post("/v1/sessions").status)
+        val limited = api.post("/v1/sessions")
+        assertEquals(HttpStatusCode.TooManyRequests, limited.status)
+        assertEquals("7", limited.headers[HttpHeaders.RetryAfter])
+        val oversized = api.post("/v1/pairing-requests") {
+            contentType(ContentType.Application.Json); setBody("x".repeat(257))
+        }
+        assertEquals(HttpStatusCode.PayloadTooLarge, oversized.status)
+        val desktop = api.connect(first.desktopToken)
+        desktop.awaitEvent("connection.ready")
+        val socketLimited = api.webSocketSession("/v1/ws")
+        assertEquals("rate_limited", socketLimited.awaitEvent("connection.error").payload.error)
+        desktop.close()
+    }
+
     private fun ApplicationTestBuilder.backend(
-        store: SessionStore = InMemorySessionStore(),
-        authenticationTimeoutMillis: Long = 5_000,
+        store: SessionStore? = null,
+        settings: ConnectionConfig = testConnectionConfig(),
+        authenticationTimeoutMillis: Long = settings.authenticationTimeoutMillis,
     ) {
         environment { config = MapApplicationConfig() }
         application {
-            configureWebsockets()
-            configureConnectionRoutes(store, authenticationTimeoutMillis = authenticationTimeoutMillis)
+            val effectiveConfig = settings.copy(authenticationTimeoutMillis = authenticationTimeoutMillis)
+            configureConnectionWebsockets(effectiveConfig)
+            configureConnectionRoutes(store ?: InMemorySessionStore(effectiveConfig.session), effectiveConfig)
         }
     }
 

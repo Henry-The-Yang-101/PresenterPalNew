@@ -23,6 +23,32 @@ client. Public deployment requires **HTTPS/WSS**, a proxy that supports WebSocke
 upgrades, and an idle timeout above the heartbeat interval. TLS is not configured
 in this repository. Do not expose unencrypted credentials over the internet.
 
+## Connection configuration
+
+Edit [`src/main/resources/application.yaml`](src/main/resources/application.yaml)
+under `presenterpal.connection` and restart the backend. Settings are validated at
+startup; missing, non-positive, invalid, or overflowing values fail startup.
+Session capacity cannot exceed the 10,000 possible four-digit codes.
+
+| Setting | Default |
+| --- | --- |
+| `session.codeLifetimeSeconds` | 600 (10 minutes) |
+| `session.requestLifetimeSeconds` | 300 (5 minutes, capped by code expiry) |
+| `session.reconnectGraceSeconds` | 300 (5 minutes) |
+| `session.sessionLifetimeSeconds` | 14400 (4 hours) |
+| `rateLimits.windowSeconds` | 60 |
+| `rateLimits.sessionCreationsPerIp` | 40 per window |
+| `rateLimits.pairingAttemptsPerIp` | 80 per window |
+| `rateLimits.pairingAttemptsPerCode` | 20 per window |
+| `rateLimits.websocketConnectionsPerIp` | 120 per window |
+
+The same section configures maximum sessions, pending requests, device-label
+length, outbound queue capacity, tracked rate-limit keys, authentication/ping/pong
+timeouts, maximum HTTP body and WebSocket frame sizes, and cleanup frequency.
+Values below describe the bundled defaults. Changing the rate-limit window also
+updates HTTP `Retry-After` headers. The maximum five pending requests is a capacity
+limit, separate from the rate of pairing attempts.
+
 ## Pairing flow
 
 1. Extension creates a session via `POST /v1/sessions` and displays the code.
@@ -57,7 +83,7 @@ Keep tokens in trusted client state and out of URLs, logs, and page DOM.
   "desktopToken": "<random-desktop-credential>",
   "code": "0042",
   "codeExpiresAt": 1790950000000,
-  "sessionExpiresAt": 1790964280000
+  "sessionExpiresAt": 1790963800000
 }
 ```
 
@@ -130,8 +156,8 @@ Errors have a JSON body such as:
 | 429 | Rate limit or pending request capacity reached |
 | 503 | Backend session capacity reached |
 
-Default limits: 10 session creations/minute/IP, 20 pairing attempts/minute/IP,
-5 pairing attempts/minute/code, and 30 WebSocket upgrades/minute/IP. Rate-limit
+Default limits: 40 session creations/minute/IP, 80 pairing attempts/minute/IP,
+20 pairing attempts/minute/code, and 120 WebSocket upgrades/minute/IP. Rate-limit
 responses include `Retry-After: 60` (pending-request-capacity errors are separate).
 Counters use fixed one-minute windows. Maximum 1,000 sessions and 5 pending
 requests/session. Rate limiter memory is also bounded.
@@ -210,10 +236,10 @@ data. Clients must reconcile state after reconnecting.
 
 ## Expiry, storage, and future integration
 
-- Codes last two minutes; requests last one minute or until the code expires,
+- Codes last ten minutes; requests last five minutes or until the code expires,
   whichever comes first. An unpaired session ends when its code expires.
 - An approved session lasts at most four hours. If either approved peer
-  disconnects, both must reconnect within two minutes. Reconnecting only one
+  disconnects, both must reconnect within five minutes. Reconnecting only one
   peer does not extend the deadline. Rejection, expiry, and explicit ending
   revoke the affected credentials immediately.
 - Cleanup runs every second and before store operations. Terminal event delivery
@@ -223,8 +249,10 @@ data. Clients must reconcile state after reconnecting.
   `InMemorySessionStore` stores only credential hashes and temporary metadata.
   Application shutdown closes all sessions; process restart requires re-pairing.
   No Redis or Supabase is needed for this single-instance implementation.
-- `SessionPolicy` configures capacities and expiry durations in code.
-  `ConnectionRateLimiter` configures request budgets at route call sites.
+- All deployment settings come from `presenterpal.connection` in
+  `src/main/resources/application.yaml`, loaded through `ConnectionConfig`.
+  `SessionPolicy` and `RateLimitPolicy` carry those values to the store and routes;
+  defaults are not duplicated in Kotlin.
 - `Protocol.kt` defines only connection lifecycle DTOs. Add presentation-specific
   types and an authorized dispatch path in `ConnectionSocket.kt` later. That
   path must recheck active session/role permissions on every application message;

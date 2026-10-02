@@ -17,13 +17,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 fun Application.configureRouting() {
-    configureConnectionRoutes(InMemorySessionStore())
+    val config = ConnectionConfig.from(environment.config)
+    configureConnectionRoutes(InMemorySessionStore(config.session), config)
 }
 
 fun Application.configureConnectionRoutes(
     store: SessionStore,
-    limiter: ConnectionRateLimiter = ConnectionRateLimiter(),
-    authenticationTimeoutMillis: Long = 5_000,
+    config: ConnectionConfig,
+    limiter: ConnectionRateLimiter = ConnectionRateLimiter(config.rateLimits),
 ) {
     install(ContentNegotiation) { json(protocolJson) }
     install(StatusPages) {
@@ -38,13 +39,13 @@ fun Application.configureConnectionRoutes(
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("invalid_request", "Expected a valid JSON request"))
         }
         exception<PayloadTooLargeException> { call, _ ->
-            call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("request_too_large", "Request exceeds 8 KiB"))
+            call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("request_too_large", "Request exceeds ${config.httpMaxBodyBytes} bytes"))
         }
     }
 
     val cleanup = launch {
         while (isActive) {
-            delay(1_000)
+            delay(config.cleanupIntervalMillis)
             store.sweep()
             limiter.sweep()
         }
@@ -55,10 +56,10 @@ fun Application.configureConnectionRoutes(
         get("/") { call.respondText("Presenter Pal Backend is Running!") }
         // Scope HTTP body limits away from the WebSocket upgrade transport.
         route("/v1/sessions") {
-            install(RequestBodyLimit) { bodyLimit { 8_192 } }
+            install(RequestBodyLimit) { bodyLimit { config.httpMaxBodyBytes } }
             post {
                 call.noStore()
-                call.limit(limiter, "create", 10)
+                call.limit(limiter, "create", config.rateLimits.sessionCreationsPerIp, config.rateLimits.retryAfterSeconds)
                 call.respond(HttpStatusCode.Created, store.create())
             }
             post("/{id}/pairing-requests/{requestId}/decision") {
@@ -75,36 +76,38 @@ fun Application.configureConnectionRoutes(
             }
         }
         route("/v1/pairing-requests") {
-            install(RequestBodyLimit) { bodyLimit { 8_192 } }
+            install(RequestBodyLimit) { bodyLimit { config.httpMaxBodyBytes } }
             post {
                 call.noStore()
-                call.limit(limiter, "pair", 20)
+                call.limit(limiter, "pair", config.rateLimits.pairingAttemptsPerIp, config.rateLimits.retryAfterSeconds)
                 val request = call.receive<PairingRequest>()
                 if (request.code.matches(Regex("[0-9]{4}"))) {
-                    if (!limiter.allow("code:${request.code}", 5)) call.rateLimited()
+                    if (!limiter.allow("code:${request.code}", config.rateLimits.pairingAttemptsPerCode)) {
+                        call.rateLimited(config.rateLimits.retryAfterSeconds)
+                    }
                 }
                 call.respond(HttpStatusCode.Accepted, store.requestPairing(request))
             }
         }
         webSocket("/v1/ws") {
-            if (!limiter.allow("socket:${call.request.local.remoteHost}", 30)) {
+            if (!limiter.allow("socket:${call.request.local.remoteHost}", config.rateLimits.websocketConnectionsPerIp)) {
                 rejectConnection("rate_limited", "Please try again later")
                 return@webSocket
             }
-            establishConnection(store, authenticationTimeoutMillis)
+            establishConnection(store, config.authenticationTimeoutMillis)
         }
     }
 }
 
 private fun ApplicationCall.noStore() = response.header(HttpHeaders.CacheControl, "no-store")
 
-private fun ApplicationCall.limit(limiter: ConnectionRateLimiter, operation: String, maximum: Int) {
-    if (!limiter.allow("$operation:${request.local.remoteHost}", maximum)) rateLimited()
+private fun ApplicationCall.limit(limiter: ConnectionRateLimiter, operation: String, maximum: Int, retryAfterSeconds: Long) {
+    if (!limiter.allow("$operation:${request.local.remoteHost}", maximum)) rateLimited(retryAfterSeconds)
 }
 
-private fun ApplicationCall.rateLimited(): Nothing {
-    response.header(HttpHeaders.RetryAfter, "60")
-    throw ConnectionFailure(429, "rate_limited", "Please try again in 60 seconds")
+private fun ApplicationCall.rateLimited(retryAfterSeconds: Long): Nothing {
+    response.header(HttpHeaders.RetryAfter, retryAfterSeconds.toString())
+    throw ConnectionFailure(429, "rate_limited", "Please try again in $retryAfterSeconds seconds")
 }
 
 private fun ApplicationCall.bearerToken(): String {

@@ -7,16 +7,19 @@ import java.util.Base64
 import java.util.UUID
 
 data class SessionPolicy(
-    val codeLifetimeMillis: Long = 120_000,
-    val requestLifetimeMillis: Long = 60_000,
-    val reconnectGraceMillis: Long = 120_000,
-    val sessionLifetimeMillis: Long = 14_400_000,
-    val maxSessions: Int = 1_000,
-    val maxPendingRequests: Int = 5,
+    val codeLifetimeMillis: Long,
+    val requestLifetimeMillis: Long,
+    val reconnectGraceMillis: Long,
+    val sessionLifetimeMillis: Long,
+    val maxSessions: Int,
+    val maxPendingRequests: Int,
+    val maxDeviceLabelCharacters: Int,
+    val outboundQueueCapacity: Int,
 ) {
     init {
         require(maxSessions in 1..10_000) { "Session capacity must fit the four-digit code space" }
         require(maxPendingRequests > 0)
+        require(maxDeviceLabelCharacters > 0 && outboundQueueCapacity > 0)
         require(codeLifetimeMillis > 0 && requestLifetimeMillis > 0 && reconnectGraceMillis > 0 && sessionLifetimeMillis > 0)
     }
 }
@@ -25,8 +28,9 @@ class ClientConnection internal constructor(
     internal val credentialHash: String,
     val sessionId: String,
     val role: String,
+    outboundQueueCapacity: Int,
 ) {
-    val events = Channel<ConnectionEvent>(32)
+    val events = Channel<ConnectionEvent>(outboundQueueCapacity)
 
     internal fun emit(type: String, payload: EventPayload) {
         // Slow consumers cannot block other sessions or accumulate unbounded data.
@@ -53,7 +57,7 @@ interface SessionStore {
 // All transitions are atomic under one short-lived lock. Socket I/O happens
 // outside it; only bounded, non-suspending channel writes happen inside it.
 class InMemorySessionStore(
-    private val policy: SessionPolicy = SessionPolicy(),
+    private val policy: SessionPolicy,
     private val now: () -> Long = System::currentTimeMillis,
 ) : SessionStore {
     private data class Request(
@@ -102,8 +106,8 @@ class InMemorySessionStore(
         sweepLocked()
         if (!request.code.matches(Regex("[0-9]{4}"))) invalidCode()
         val label = request.deviceLabel.trim()
-        if (label.isEmpty() || label.length > 80 || label.any { it.isISOControl() }) {
-            fail(400, "invalid_label", "Device label must contain 1 to 80 printable characters")
+        if (label.isEmpty() || label.length > policy.maxDeviceLabelCharacters || label.any { it.isISOControl() }) {
+            fail(400, "invalid_label", "Device label must contain 1 to ${policy.maxDeviceLabelCharacters} printable characters")
         }
         val session = codes[request.code]?.let(sessions::get) ?: invalidCode()
         if (session.requests.size >= policy.maxPendingRequests) {
@@ -157,7 +161,7 @@ class InMemorySessionStore(
         val credential = credentials[hash] ?: fail(401, "invalid_token", "Credential is invalid or expired")
         val session = sessions.getValue(credential.sessionId)
         if (hash in session.connections) fail(409, "already_connected", "This device already has an active socket")
-        val connection = ClientConnection(hash, session.id, credential.role)
+        val connection = ClientConnection(hash, session.id, credential.role, policy.outboundQueueCapacity)
         session.connections[hash] = connection
         connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
             state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))

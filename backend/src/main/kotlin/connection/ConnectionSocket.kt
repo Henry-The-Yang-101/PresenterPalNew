@@ -16,7 +16,7 @@ suspend fun DefaultWebSocketServerSession.rejectConnection(error: String, reason
 suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStore, authenticationTimeoutMillis: Long) {
     val frame = withTimeoutOrNull(authenticationTimeoutMillis) { incoming.receiveCatching().getOrNull() }
     if (frame == null) {
-        rejectConnection("authentication_timeout", "Authenticate within five seconds")
+        rejectConnection("authentication_timeout", "Authentication deadline exceeded (${authenticationTimeoutMillis} ms)")
         return
     }
     val authentication = decode(frame)

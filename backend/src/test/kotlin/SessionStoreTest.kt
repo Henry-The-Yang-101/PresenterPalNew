@@ -6,7 +6,7 @@ import kotlin.test.*
 class SessionStoreTest {
     @Test
     fun `approval activates one phone and invalidates code and competing credentials`() {
-        val store = InMemorySessionStore()
+        val store = InMemorySessionStore(testConnectionConfig().session)
         val session = store.create()
         val desktop = store.connect(session.desktopToken)
         val first = store.requestPairing(PairingRequest(session.code, "Phone one"))
@@ -28,41 +28,61 @@ class SessionStoreTest {
     @Test
     fun `requests expire independently and rejected phones cannot reconnect`() {
         var time = 0L
-        val store = InMemorySessionStore(now = { time })
+        val store = InMemorySessionStore(testConnectionConfig().session, now = { time })
         val session = store.create()
         store.connect(session.desktopToken)
         val rejected = store.requestPairing(PairingRequest(session.code, "Rejected"))
         store.decide(session.desktopToken, session.sessionId, rejected.requestId, false)
         assertFailsWith<ConnectionFailure> { store.connect(rejected.phoneToken) }
         val expired = store.requestPairing(PairingRequest(session.code, "Expired"))
-        time = 60_000
+        time = 300_000
         store.sweep()
         assertFailsWith<ConnectionFailure> { store.connect(expired.phoneToken) }
         assertNotNull(store.requestPairing(PairingRequest(session.code, "New")))
-        time = 120_000
+        time = 600_000
         assertFailsWith<ConnectionFailure> { store.connect(session.desktopToken) }
+    }
+
+    @Test
+    fun `requests remain valid for five minutes and late requests are capped by ten minute code expiry`() {
+        var time = 0L
+        val store = InMemorySessionStore(testConnectionConfig().session, now = { time })
+        val session = store.create()
+        val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
+        assertEquals(600_000, session.codeExpiresAt)
+        assertEquals(300_000, pending.expiresAt)
+        time = 299_999
+        store.disconnect(store.connect(pending.phoneToken))
+        time = 300_000
+        assertFailsWith<ConnectionFailure> { store.connect(pending.phoneToken) }
+        time = 599_999
+        val late = store.requestPairing(PairingRequest(session.code, "Late phone"))
+        assertEquals(session.codeExpiresAt, late.expiresAt)
+        time = 600_000
+        assertFailsWith<ConnectionFailure> { store.requestPairing(PairingRequest(session.code, "Too late")) }
+        assertFailsWith<ConnectionFailure> { store.connect(late.phoneToken) }
     }
 
     @Test
     fun `reconnect grace preserves credentials but cannot be extended by one peer`() {
         var time = 0L
-        val store = InMemorySessionStore(now = { time })
+        val store = InMemorySessionStore(testConnectionConfig().session, now = { time })
         val session = store.create()
         val desktop = store.connect(session.desktopToken)
         val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
         val phone = store.connect(pending.phoneToken)
         store.decide(session.desktopToken, session.sessionId, pending.requestId, true)
         store.disconnect(phone)
-        time = 100_000
+        time = 290_000
         store.disconnect(desktop)
         store.connect(session.desktopToken)
-        time = 120_000
+        time = 300_000
         assertFailsWith<ConnectionFailure> { store.connect(pending.phoneToken) }
     }
 
     @Test
     fun `credentials are role and session scoped and duplicate sockets are rejected`() {
-        val store = InMemorySessionStore()
+        val store = InMemorySessionStore(testConnectionConfig().session)
         val first = store.create()
         val second = store.create()
         store.connect(first.desktopToken)
@@ -78,7 +98,7 @@ class SessionStoreTest {
     @Test
     fun `maximum session lifetime applies even while both devices are connected`() {
         var time = 0L
-        val store = InMemorySessionStore(now = { time })
+        val store = InMemorySessionStore(testConnectionConfig().session, now = { time })
         val session = store.create()
         store.connect(session.desktopToken)
         val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
@@ -90,7 +110,7 @@ class SessionStoreTest {
 
     @Test
     fun `generated codes remain unique and malformed requests fail`() {
-        val store = InMemorySessionStore()
+        val store = InMemorySessionStore(testConnectionConfig().session)
         val codes = List(100) { store.create().code }
         assertEquals(100, codes.toSet().size)
         assertTrue(codes.all { it.matches(Regex("[0-9]{4}")) })
@@ -101,7 +121,7 @@ class SessionStoreTest {
 
     @Test
     fun `simultaneous approvals admit exactly one controller`() {
-        val store = InMemorySessionStore()
+        val store = InMemorySessionStore(testConnectionConfig().session)
         val session = store.create()
         store.connect(session.desktopToken)
         val requests = List(2) { store.requestPairing(PairingRequest(session.code, "Phone $it")) }

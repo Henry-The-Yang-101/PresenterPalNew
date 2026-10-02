@@ -5,3 +5,30 @@ ktor:
     modules:
       - com.presenterpal.WebsocketsKt.configureWebsockets
       - com.presenterpal.RoutingKt.configureRouting
+
+# Connection settings are read at startup. Restart the backend after edits.
+presenterpal:
+  connection:
+    session:
+      codeLifetimeSeconds: 600 # 10 minutes
+      requestLifetimeSeconds: 300 # 5 minutes, capped by code expiry
+      reconnectGraceSeconds: 300 # 5 minutes after either peer disconnects
+      sessionLifetimeSeconds: 14400 # 4 hours
+      maxSessions: 1000
+      maxPendingRequests: 5
+      maxDeviceLabelCharacters: 80
+      outboundQueueCapacity: 32
+    rateLimits:
+      windowSeconds: 60
+      sessionCreationsPerIp: 40
+      pairingAttemptsPerIp: 80
+      pairingAttemptsPerCode: 20
+      websocketConnectionsPerIp: 120
+      maxTrackedKeys: 10000
+    websocket:
+      authenticationTimeoutSeconds: 5
+      pingIntervalSeconds: 15
+      pongTimeoutSeconds: 15
+      maxFrameBytes: 65536
+    httpMaxBodyBytes: 8192
+    cleanupIntervalMillis: 1000
