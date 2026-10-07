@@ -31,6 +31,7 @@ class ConnectionConfigTest {
             "session.requestLifetimeSeconds" to "-1",
             "rateLimits.windowSeconds" to "0",
             "rateLimits.sessionCreationsPerIp" to "2147483648",
+            "rateLimits.trustLoopbackProxy" to "not-a-boolean",
             "websocket.authenticationTimeoutSeconds" to "not-a-number",
             "websocket.pingIntervalSeconds" to Long.MAX_VALUE.toString(),
             "httpMaxBodyBytes" to "0",

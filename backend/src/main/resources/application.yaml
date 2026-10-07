@@ -25,6 +25,7 @@ presenterpal:
       pairingAttemptsPerCode: 20
       websocketConnectionsPerIp: 120
       maxTrackedKeys: 10000
+      trustLoopbackProxy: false # Enable only behind a local proxy that overwrites X-Real-IP.
     websocket:
       authenticationTimeoutSeconds: 5
       pingIntervalSeconds: 15

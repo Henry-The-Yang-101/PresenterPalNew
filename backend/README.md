@@ -20,8 +20,9 @@ The local server listens on port 8080. `GET /` is a health check. Use
 A physical phone must use the reachable development machine address instead of
 `localhost`; local networking/TLS settings will need to be configured in that
 client. Public deployment requires **HTTPS/WSS**, a proxy that supports WebSocket
-upgrades, and an idle timeout above the heartbeat interval. TLS is not configured
-in this repository. Do not expose unencrypted credentials over the internet.
+upgrades, and an idle timeout above the heartbeat interval. See
+[`deploy/README.md`](deploy/README.md) for the Caddy/systemd deployment and remote
+update command. Do not expose unencrypted credentials over the internet.
 
 ## Connection configuration
 
@@ -162,10 +163,12 @@ responses include `Retry-After: 60` (pending-request-capacity errors are separat
 Counters use fixed one-minute windows. Maximum 1,000 sessions and 5 pending
 requests/session. Rate limiter memory is also bounded.
 
-IP limits use the immediate network peer, **not** untrusted `X-Forwarded-For`
-headers. Behind a reverse proxy all clients may share its budget. Before public
-deployment, configure per-client limits at the trusted proxy or explicitly add
-trusted-proxy-aware IP handling. Tune limits for shared classroom networks.
+IP limits use the immediate network peer by default. Set
+`rateLimits.trustLoopbackProxy: true` only when binding the backend to loopback
+behind a local proxy that overwrites `X-Real-IP`. In that mode a numeric client IP
+from that header is accepted only from a loopback peer; remote peers cannot select
+their own rate-limit identity. The deployment config enables this for Caddy.
+Tune limits for shared classroom networks.
 
 ## WebSocket protocol (connection lifecycle only)
 
