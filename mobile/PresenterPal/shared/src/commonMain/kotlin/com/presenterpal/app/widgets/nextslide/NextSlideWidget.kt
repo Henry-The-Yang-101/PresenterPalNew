@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -20,11 +22,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
+
+// Set to true to rotate the FULL slide view 90° into a landscape-style layout.
+private const val ROTATE_FULL_SCREEN = true
 
 object NextSlideWidget : PresenterWidget {
     override val id = "next-slide"
@@ -36,21 +42,33 @@ object NextSlideWidget : PresenterWidget {
         modifier: Modifier
     ) {
         when (size) {
-            WidgetSize.FULL -> NextSlideContent(
-                modifier = modifier,
-                labelSize = 20,
-                padding = 12
-            )
+            WidgetSize.FULL -> {
+                if (ROTATE_FULL_SCREEN) {
+                    RotatedFullScreenSlide(
+                        modifier = modifier
+                    )
+                } else {
+                    NextSlideContent(
+                        modifier = modifier,
+                        labelSize = 20,
+                        padding = 12
+                    )
+                }
+            }
 
-            WidgetSize.HALF -> NextSlideHalfContent(
-                modifier = modifier
-            )
+            WidgetSize.HALF -> {
+                NextSlideHalfContent(
+                    modifier = modifier
+                )
+            }
 
-            WidgetSize.QUARTER -> NextSlideContent(
-                modifier = modifier,
-                labelSize = 13,
-                padding = 4
-            )
+            WidgetSize.QUARTER -> {
+                NextSlideContent(
+                    modifier = modifier,
+                    labelSize = 13,
+                    padding = 4
+                )
+            }
         }
     }
 }
@@ -95,6 +113,65 @@ private fun NextSlideContent(
 }
 
 @Composable
+private fun RotatedFullScreenSlide(
+    modifier: Modifier
+) {
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        /*
+         * Current container is portrait:
+         *
+         * portraitWidth  = visible width
+         * portraitHeight = visible height
+         *
+         * Before rotating, create a landscape rectangle whose width and
+         * height are swapped.
+         */
+        val portraitWidth = maxWidth
+        val portraitHeight = maxHeight
+
+        val landscapeWidth = portraitHeight
+        val landscapeHeight = portraitWidth
+
+        /*
+         * Find the largest 16:9 rectangle that fits inside the
+         * landscape-sized space.
+         */
+        val slideWidth =
+            if (landscapeWidth / landscapeHeight > 16f / 9f) {
+                landscapeHeight * (16f / 9f)
+            } else {
+                landscapeWidth
+            }
+
+        val slideHeight =
+            if (landscapeWidth / landscapeHeight > 16f / 9f) {
+                landscapeHeight
+            } else {
+                landscapeWidth * (9f / 16f)
+            }
+
+        /*
+         * requiredWidth / requiredHeight are important here.
+         *
+         * The slide is wider than the portrait parent BEFORE rotation,
+         * so normal width()/height() would constrain it back to the
+         * portrait parent's width.
+         */
+        SlideCard(
+            modifier = Modifier
+                .requiredWidth(slideWidth)
+                .requiredHeight(slideHeight)
+                .rotate(90f),
+            label = "Slide Preview",
+            fontSize = 20
+        )
+    }
+}
+
+@Composable
 private fun NextSlideHalfContent(
     modifier: Modifier
 ) {
@@ -114,8 +191,7 @@ private fun NextSlideHalfContent(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
             val previewWidth = maxWidth
@@ -139,7 +215,9 @@ private fun NextSlideHalfContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             items(slides) { slide ->
-                GalleryThumbnail(label = slide)
+                GalleryThumbnail(
+                    label = slide
+                )
             }
         }
     }
