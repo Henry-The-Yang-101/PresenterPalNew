@@ -102,7 +102,8 @@ fun Application.configureConnectionRoutes(
 private fun ApplicationCall.noStore() = response.header(HttpHeaders.CacheControl, "no-store")
 
 private fun ApplicationCall.clientIp(policy: RateLimitPolicy): String = rateLimitClientIp(
-    request.local.remoteHost, request.headers["X-Real-IP"], policy.trustLoopbackProxy,
+    // remoteHost may reverse-resolve 127.0.0.1 to "localhost" in Netty.
+    request.local.remoteAddress, request.headers["X-Real-IP"], policy.trustLoopbackProxy,
 )
 
 private fun ApplicationCall.limit(limiter: ConnectionRateLimiter, operation: String, maximum: Int, policy: RateLimitPolicy) {
