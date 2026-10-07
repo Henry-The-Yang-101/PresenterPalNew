@@ -25,21 +25,27 @@ object NextSlideWidget : PresenterWidget {
     override val displayName = "Next Slide"
 
     @Composable
-    override fun Content(size: WidgetSize, modifier: Modifier) {
+    override fun Content(
+        size: WidgetSize,
+        modifier: Modifier
+    ) {
         when (size) {
             WidgetSize.FULL -> NextSlideContent(
                 modifier = modifier,
-                labelSize = 20
+                labelSize = 20,
+                padding = 12
             )
 
             WidgetSize.HALF -> NextSlideContent(
                 modifier = modifier,
-                labelSize = 16
+                labelSize = 16,
+                padding = 10
             )
 
             WidgetSize.QUARTER -> NextSlideContent(
                 modifier = modifier,
-                labelSize = 13
+                labelSize = 13,
+                padding = 6
             )
         }
     }
@@ -48,12 +54,13 @@ object NextSlideWidget : PresenterWidget {
 @Composable
 private fun NextSlideContent(
     modifier: Modifier,
-    labelSize: Int
+    labelSize: Int,
+    padding: Int
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(12.dp),
+            .padding(padding.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
@@ -62,13 +69,16 @@ private fun NextSlideContent(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 8.dp)
+                .padding(bottom = 6.dp)
         )
 
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .fillMaxSize()
+                .aspectRatio(
+                    ratio = 16f / 9f,
+                    matchHeightConstraintsFirst = true
+                )
                 .background(
                     color = Color.White,
                     shape = RoundedCornerShape(8.dp)
@@ -82,7 +92,8 @@ private fun NextSlideContent(
         ) {
             Text(
                 text = "Slide Preview",
-                color = Color.Gray
+                color = Color.Gray,
+                fontSize = labelSize.sp
             )
         }
     }
