@@ -28,7 +28,7 @@ update command. Do not expose unencrypted credentials over the internet.
 
 Edit [`src/main/resources/application.yaml`](src/main/resources/application.yaml)
 under `presenterpal.connection` and restart the backend. Settings are validated at
-startup; missing, non-positive, invalid, or overflowing values fail startup.
+startup; missing required settings, non-positive, invalid, or overflowing values fail startup.
 Session capacity cannot exceed the 10,000 possible four-digit codes.
 
 | Setting | Default |
@@ -168,7 +168,8 @@ IP limits use the immediate network peer by default. Set
 behind a local proxy that overwrites `X-Real-IP`. In that mode a numeric client IP
 from that header is accepted only from a loopback peer; remote peers cannot select
 their own rate-limit identity. The deployment config enables this for Caddy.
-Tune limits for shared classroom networks.
+The optional proxy-trust setting defaults to false when absent. Tune limits for
+shared classroom networks.
 
 ## WebSocket protocol (connection lifecycle only)
 

@@ -1,0 +1,12 @@
+# Merged over the release's application.yaml by EngineMain.
+ktor:
+  deployment:
+    host: 127.0.0.1
+    port: 8080
+    connectionGroupSize: 1
+    workerGroupSize: 2
+    callGroupSize: 2
+presenterpal:
+  connection:
+    rateLimits:
+      trustLoopbackProxy: true

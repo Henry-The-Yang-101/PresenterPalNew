@@ -74,7 +74,8 @@ data class ConnectionConfig(
                     pairingAttemptsPerCode = positiveInt("rateLimits.pairingAttemptsPerCode"),
                     websocketConnectionsPerIp = positiveInt("rateLimits.websocketConnectionsPerIp"),
                     maxTrackedKeys = positiveInt("rateLimits.maxTrackedKeys"),
-                    trustLoopbackProxy = config.property("rateLimits.trustLoopbackProxy").getString().toBooleanStrict(),
+                    // Optional for older local config files; proxy trust is opt-in.
+                    trustLoopbackProxy = config.propertyOrNull("rateLimits.trustLoopbackProxy")?.getString()?.toBooleanStrict() ?: false,
                 ),
                 authenticationTimeoutMillis = millis("websocket.authenticationTimeoutSeconds"),
                 pingIntervalMillis = millis("websocket.pingIntervalSeconds"),
