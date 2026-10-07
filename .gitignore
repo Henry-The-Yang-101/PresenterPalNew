@@ -1,0 +1,24 @@
+# Local agent guidance
+/AGENTS.md
+
+# macOS and IDE files
+.DS_Store
+.idea/
+*.iml
+*.iws
+
+# Gradle / Kotlin / Android generated files and local configuration
+.gradle/
+.kotlin/
+build/
+out/
+local.properties
+.externalNativeBuild/
+.cxx/
+
+# JavaScript dependencies
+node_modules/
+
+# Xcode user state
+xcuserdata/
+*.xcuserstate
