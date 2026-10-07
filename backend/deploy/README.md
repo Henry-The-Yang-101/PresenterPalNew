@@ -129,9 +129,10 @@ Do not run both proxies on ports 80/443 at once.
 
 The deployment was checked on the shared VM: Java 21/systemd startup, loopback
 binding, valid HTTPS for both domains, and the existing Gunicorn processes on
-port 5000. Presenter Pal passed 28 backend tests and a public WSS test with two
+port 5000. Presenter Pal passed 29 backend tests and a public WSS test with two
 independent pairs, desktop approval, heartbeat, reconnect, session termination,
-and rejection of a credential used for the wrong session. LeetCode Friends
+and rejection of a credential used for the wrong session. Per-client proxy rate
+limits were checked against real Netty sockets and on the deployed VM. LeetCode Friends
 passed its HTTPS health check and a Socket.IO/Engine.IO 4 WebSocket handshake.
 
 The remote update command passed build/upload/restart/local-health/public-health
