@@ -21,17 +21,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val GlassInk = Color(0xFF1C1C1E)
+val GlassInk = Color.White
 
 private val GlassShape = RoundedCornerShape(28.dp)
 private val GlassFill = Brush.verticalGradient(
-    listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.32f)),
+    listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.04f)),
 )
 private val GlassEdge = Brush.verticalGradient(
-    listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.25f)),
+    listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f)),
 )
 
-/** Frosted, light, iOS-style panel. Reads best on top of [GlassBackdrop]. */
+/** Frosted, dark panel. Reads best on top of [GlassBackdrop]. */
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
@@ -61,26 +61,6 @@ fun GlassButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
-/** Soft pastel backdrop with coloured blobs, so the glass panels in front of it have something to frost. */
+/** Deep black backdrop for a sleek dark mode. */
 fun Modifier.glassBackdrop(): Modifier = this
-    .background(Brush.linearGradient(listOf(Color(0xFFEDE7FF), Color(0xFFDDF0FF))))
-    .drawBehind {
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color(0xFFB9A6FF).copy(alpha = 0.55f), Color.Transparent),
-                center = Offset(size.width * 0.15f, size.height * 0.2f),
-                radius = size.width * 0.8f,
-            ),
-            radius = size.width * 0.8f,
-            center = Offset(size.width * 0.15f, size.height * 0.2f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color(0xFF8FD3FF).copy(alpha = 0.55f), Color.Transparent),
-                center = Offset(size.width * 0.9f, size.height * 0.75f),
-                radius = size.width * 0.9f,
-            ),
-            radius = size.width * 0.9f,
-            center = Offset(size.width * 0.9f, size.height * 0.75f),
-        )
-    }
+    .background(Color.Black)
