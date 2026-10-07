@@ -20,7 +20,7 @@ Requirements: `gcloud` signed into an account with VM SSH/sudo access, and a Jav
 21 JDK available to Gradle. Run from the repository root:
 
 ```sh
-bash backend/deploy/deploy.sh
+./backend/deploy/deploy.sh
 ```
 
 This is the remote trigger: it tests and builds your **current local backend**,
@@ -37,10 +37,10 @@ same script later from an authenticated CI runner if you choose to automate it.
 Updates normally need no Caddy reload and do not restart LeetCode Friends.
 
 ```sh
-bash backend/deploy/deploy.sh status
-bash backend/deploy/deploy.sh logs
-bash backend/deploy/deploy.sh rollback            # last successful release
-bash backend/deploy/deploy.sh rollback RELEASE_ID # retained specific release
+./backend/deploy/deploy.sh status
+./backend/deploy/deploy.sh logs
+./backend/deploy/deploy.sh rollback            # last successful release
+./backend/deploy/deploy.sh rollback RELEASE_ID # retained specific release
 ```
 
 Release IDs include UTC time and Git revision; tracked local edits add `-dirty`.
@@ -58,7 +58,7 @@ Gradle-provisioned Java 21 JDK under `~/.gradle/jdks/`. You can also set
 
 ```sh
 export JAVA_HOME="$HOME/.gradle/jdks/azul_systems__inc_-21-aarch64-os_x.2/zulu21.50.19-ca-jdk21.0.11-macosx_aarch64/Contents/Home"
-bash backend/deploy/deploy.sh
+./backend/deploy/deploy.sh
 ```
 
 ## Configuration and files on the VM
@@ -96,7 +96,7 @@ node backend/deploy/smoke-test.mjs
 
 Install Debian's `openjdk-21-jre-headless` and `caddy` packages on the VM. Keep
 Caddy stopped/masked while Nginx owns ports 80/443. Upload this directory and run
-`sudo bash install-service.sh`; it preserves existing VM configuration and enables
+`sudo ./install-service.sh`; it preserves existing VM configuration and enables
 Presenter Pal on boot without starting it before a release exists.
 
 Before switching the proxy, verify the backend locally, save `/etc/nginx` and the
