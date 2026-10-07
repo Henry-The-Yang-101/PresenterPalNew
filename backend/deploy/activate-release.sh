@@ -27,7 +27,8 @@ point_to() {
 
 activate() {
     local target=$1 old
-    old=$(readlink -f "$base/current" || true)
+    old=''
+    [[ ! -L $base/current ]] || old=$(readlink -f "$base/current" || true)
     [[ $target != "$old" ]] || { echo "Already active: ${target##*/}"; return; }
     [[ -f $target/app.jar && -f $target/application.yaml ]] || { echo 'Release is incomplete.' >&2; exit 1; }
     point_to "$target"

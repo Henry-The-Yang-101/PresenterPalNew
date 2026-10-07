@@ -12,6 +12,19 @@ case ${1:-deploy} in
     deploy)
         [[ $# -le 1 ]] || exit 2
         cd "$backend_dir"
+        if [[ -z ${JAVA_HOME:-} && $(uname -s) == Darwin ]]; then
+            jdk=$(/usr/libexec/java_home -v 21 2>/dev/null || true)
+            if [[ -z $jdk ]]; then
+                for candidate in "$HOME"/.gradle/jdks/*/Contents/Home; do
+                    if [[ -x $candidate/bin/java && -f $candidate/release ]] &&
+                       [[ $(<"$candidate/release") == *'JAVA_VERSION="21.'* ]]; then
+                        jdk=$candidate
+                        break
+                    fi
+                done
+            fi
+            [[ -z $jdk ]] || export JAVA_HOME="$jdk"
+        fi
         # Avoid incremental compiler cache failures; nothing is compiled on the VM.
         bash ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process -Pkotlin.incremental=false test shadowJar --console=plain
         jar="$backend_dir/build/libs/backend-all.jar"

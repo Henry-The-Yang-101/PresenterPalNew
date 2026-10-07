@@ -52,8 +52,9 @@ deployment has no earlier version to restore: failure stops the service.
 state. Devices must pair again.** This is a single-process deployment with brief
 downtime during updates. A rollback restores code/config, not session state.
 
-If your Mac has no system JDK, set `JAVA_HOME` to an existing Gradle-provisioned
-Java 21 JDK (under `~/.gradle/jdks/`) before running the command. For this Mac:
+On macOS the command detects an installed Java 21 JDK or an existing
+Gradle-provisioned Java 21 JDK under `~/.gradle/jdks/`. You can also set
+`JAVA_HOME` explicitly. For this Mac:
 
 ```sh
 export JAVA_HOME="$HOME/.gradle/jdks/azul_systems__inc_-21-aarch64-os_x.2/zulu21.50.19-ca-jdk21.0.11-macosx_aarch64/Contents/Home"
@@ -87,6 +88,12 @@ you change the port. Never expose port 8080 or enable proxy trust for a public b
 
 ## First-time setup and proxy recovery
 
+The live protocol check requires Node 22+ and cleans up its temporary pairs:
+
+```sh
+node backend/deploy/smoke-test.mjs
+```
+
 Install Debian's `openjdk-21-jre-headless` and `caddy` packages on the VM. Keep
 Caddy stopped/masked while Nginx owns ports 80/443. Upload this directory and run
 `sudo bash install-service.sh`; it preserves existing VM configuration and enables
@@ -107,6 +114,12 @@ sudo systemctl disable --now caddy
 sudo systemctl enable --now nginx
 sudo systemctl enable --now certbot.timer
 ```
+
+`switch-to-caddy.sh` implements this guarded cutover for this VM's single Nginx
+site. It validates both upstreams, backs up the proxy configuration under
+`/var/backups/presenter-pal-proxy-UTC_TIMESTAMP/`, checks both HTTPS routes, and
+restores Nginx if the switch fails. It is run once with sudo from the uploaded
+deployment directory.
 
 The Nginx configuration and original certificates are kept for recovery.
 Presenter Pal will no longer have a public route until its routing is restored.
