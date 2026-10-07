@@ -3,11 +3,13 @@ package com.presenterpal.app.widgets.nextslide
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,13 +41,13 @@ object NextSlideWidget : PresenterWidget {
             WidgetSize.HALF -> NextSlideContent(
                 modifier = modifier,
                 labelSize = 16,
-                padding = 10
+                padding = 8
             )
 
             WidgetSize.QUARTER -> NextSlideContent(
                 modifier = modifier,
                 labelSize = 13,
-                padding = 6
+                padding = 4
             )
         }
     }
@@ -69,32 +71,53 @@ private fun NextSlideContent(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 6.dp)
+                .padding(bottom = 4.dp)
         )
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxSize()
-                .aspectRatio(
-                    ratio = 16f / 9f,
-                    matchHeightConstraintsFirst = true
-                )
-                .background(
-                    color = Color.White,
-                    shape = RoundedCornerShape(8.dp)
-                )
-                .border(
-                    width = 1.dp,
-                    color = Color.LightGray,
-                    shape = RoundedCornerShape(8.dp)
-                ),
+                .fillMaxWidth()
+                .fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "Slide Preview",
-                color = Color.Gray,
-                fontSize = labelSize.sp
-            )
+            val availableWidth = maxWidth
+            val availableHeight = maxHeight
+
+            val previewWidth =
+                if (availableWidth / availableHeight > 16f / 9f) {
+                    availableHeight * (16f / 9f)
+                } else {
+                    availableWidth
+                }
+
+            val previewHeight =
+                if (availableWidth / availableHeight > 16f / 9f) {
+                    availableHeight
+                } else {
+                    availableWidth * (9f / 16f)
+                }
+
+            Box(
+                modifier = Modifier
+                    .width(previewWidth)
+                    .height(previewHeight)
+                    .background(
+                        color = Color.White,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.LightGray,
+                        shape = RoundedCornerShape(8.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Slide Preview",
+                    color = Color.Gray,
+                    fontSize = labelSize.sp
+                )
+            }
         }
     }
 }
