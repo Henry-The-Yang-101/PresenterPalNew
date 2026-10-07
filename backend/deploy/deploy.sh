@@ -15,7 +15,7 @@ case ${1:-deploy} in
         if [[ -z ${JAVA_HOME:-} && $(uname -s) == Darwin ]]; then
             jdk=$(/usr/libexec/java_home -v 21 2>/dev/null || true)
             if [[ -z $jdk ]]; then
-                for candidate in "$HOME"/.gradle/jdks/*/Contents/Home; do
+                for candidate in "$HOME"/.gradle/jdks/*/Contents/Home "$HOME"/.gradle/jdks/*/*/Contents/Home; do
                     if [[ -x $candidate/bin/java && -f $candidate/release ]] &&
                        [[ $(<"$candidate/release") == *'JAVA_VERSION="21.'* ]]; then
                         jdk=$candidate
@@ -40,9 +40,10 @@ case ${1:-deploy} in
         }
         trap cleanup EXIT
         cp "$jar" "$staging/app.jar"
-        cp "$backend_dir/src/main/resources/application.yaml" "$staging/application.yaml"
+        # Ship the settings from the built artifact, even if source files change later.
+        unzip -p "$jar" application.yaml >"$staging/application.yaml"
         # Disable macOS metadata/resource-fork members in the release archive.
-        COPYFILE_DISABLE=1 tar -czf "$staging/release.tar.gz" -C "$staging" app.jar application.yaml
+        COPYFILE_DISABLE=1 tar --format=ustar -czf "$staging/release.tar.gz" -C "$staging" app.jar application.yaml
         digest=$(shasum -a 256 "$staging/release.tar.gz" | awk '{print $1}')
         remote_dir=$(remote 'mktemp -d /tmp/presenter-pal.XXXXXXXXXX')
         [[ $remote_dir =~ ^/tmp/presenter-pal\.[a-zA-Z0-9]+$ ]] || { remote_dir=''; echo 'Unexpected staging path.' >&2; exit 1; }

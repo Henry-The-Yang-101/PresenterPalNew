@@ -124,3 +124,22 @@ deployment directory.
 The Nginx configuration and original certificates are kept for recovery.
 Presenter Pal will no longer have a public route until its routing is restored.
 Do not run both proxies on ports 80/443 at once.
+
+## Verification on October 7, 2026
+
+The deployment was checked on the shared VM: Java 21/systemd startup, loopback
+binding, valid HTTPS for both domains, and the existing Gunicorn processes on
+port 5000. Presenter Pal passed 28 backend tests and a public WSS test with two
+independent pairs, desktop approval, heartbeat, reconnect, session termination,
+and rejection of a credential used for the wrong session. LeetCode Friends
+passed its HTTPS health check and a Socket.IO/Engine.IO 4 WebSocket handshake.
+
+The remote update command passed build/upload/restart/local-health/public-health
+checks. A deliberately invalid JAR failed activation and automatically restored
+the healthy release. These are deployment and protocol checks; classroom load
+and real extension/mobile integration remain to be measured.
+
+Caddy and Presenter Pal are enabled on boot. Nginx and the sole Certbot timer
+are disabled, with recovery files retained under
+`/var/backups/presenter-pal-proxy-20261007T164245Z/`. A normal update leaves Caddy
+and the existing LeetCode Friends process running.
