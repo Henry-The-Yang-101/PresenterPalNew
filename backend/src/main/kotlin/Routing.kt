@@ -59,7 +59,7 @@ fun Application.configureConnectionRoutes(
             install(RequestBodyLimit) { bodyLimit { config.httpMaxBodyBytes } }
             post {
                 call.noStore()
-                call.limit(limiter, "create", config.rateLimits.sessionCreationsPerIp, config.rateLimits.retryAfterSeconds)
+                call.limit(limiter, "create", config.rateLimits.sessionCreationsPerIp, config.rateLimits)
                 call.respond(HttpStatusCode.Created, store.create())
             }
             post("/{id}/pairing-requests/{requestId}/decision") {
@@ -79,7 +79,7 @@ fun Application.configureConnectionRoutes(
             install(RequestBodyLimit) { bodyLimit { config.httpMaxBodyBytes } }
             post {
                 call.noStore()
-                call.limit(limiter, "pair", config.rateLimits.pairingAttemptsPerIp, config.rateLimits.retryAfterSeconds)
+                call.limit(limiter, "pair", config.rateLimits.pairingAttemptsPerIp, config.rateLimits)
                 val request = call.receive<PairingRequest>()
                 if (request.code.matches(Regex("[0-9]{4}"))) {
                     if (!limiter.allow("code:${request.code}", config.rateLimits.pairingAttemptsPerCode)) {
@@ -90,7 +90,7 @@ fun Application.configureConnectionRoutes(
             }
         }
         webSocket("/v1/ws") {
-            if (!limiter.allow("socket:${call.request.local.remoteHost}", config.rateLimits.websocketConnectionsPerIp)) {
+            if (!limiter.allow("socket:${call.clientIp(config.rateLimits)}", config.rateLimits.websocketConnectionsPerIp)) {
                 rejectConnection("rate_limited", "Please try again later")
                 return@webSocket
             }
@@ -101,8 +101,13 @@ fun Application.configureConnectionRoutes(
 
 private fun ApplicationCall.noStore() = response.header(HttpHeaders.CacheControl, "no-store")
 
-private fun ApplicationCall.limit(limiter: ConnectionRateLimiter, operation: String, maximum: Int, retryAfterSeconds: Long) {
-    if (!limiter.allow("$operation:${request.local.remoteHost}", maximum)) rateLimited(retryAfterSeconds)
+private fun ApplicationCall.clientIp(policy: RateLimitPolicy): String = rateLimitClientIp(
+    // remoteHost may reverse-resolve 127.0.0.1 to "localhost" in Netty.
+    request.local.remoteAddress, request.headers["X-Real-IP"], policy.trustLoopbackProxy,
+)
+
+private fun ApplicationCall.limit(limiter: ConnectionRateLimiter, operation: String, maximum: Int, policy: RateLimitPolicy) {
+    if (!limiter.allow("$operation:${clientIp(policy)}", maximum)) rateLimited(policy.retryAfterSeconds)
 }
 
 private fun ApplicationCall.rateLimited(retryAfterSeconds: Long): Nothing {

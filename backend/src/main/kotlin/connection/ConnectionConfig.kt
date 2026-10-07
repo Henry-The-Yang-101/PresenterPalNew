@@ -9,6 +9,7 @@ data class RateLimitPolicy(
     val pairingAttemptsPerCode: Int,
     val websocketConnectionsPerIp: Int,
     val maxTrackedKeys: Int,
+    val trustLoopbackProxy: Boolean,
 ) {
     init {
         require(windowMillis > 0)
@@ -73,6 +74,8 @@ data class ConnectionConfig(
                     pairingAttemptsPerCode = positiveInt("rateLimits.pairingAttemptsPerCode"),
                     websocketConnectionsPerIp = positiveInt("rateLimits.websocketConnectionsPerIp"),
                     maxTrackedKeys = positiveInt("rateLimits.maxTrackedKeys"),
+                    // Optional for older local config files; proxy trust is opt-in.
+                    trustLoopbackProxy = config.propertyOrNull("rateLimits.trustLoopbackProxy")?.getString()?.toBooleanStrict() ?: false,
                 ),
                 authenticationTimeoutMillis = millis("websocket.authenticationTimeoutSeconds"),
                 pingIntervalMillis = millis("websocket.pingIntervalSeconds"),

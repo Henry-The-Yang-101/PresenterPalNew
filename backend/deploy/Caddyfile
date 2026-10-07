@@ -1,0 +1,16 @@
+leetcode-friends.duckdns.org {
+	# Match the existing Nginx 10M upload limit.
+	request_body {
+		max_size 10485760
+	}
+	reverse_proxy 127.0.0.1:5000 {
+		header_up X-Real-IP {remote_host}
+	}
+}
+
+presenter-pal.duckdns.org {
+	reverse_proxy 127.0.0.1:8080 {
+		# Overwrite any client-supplied identity before reaching Ktor.
+		header_up X-Real-IP {remote_host}
+	}
+}
