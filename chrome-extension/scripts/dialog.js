@@ -44,6 +44,125 @@ export function openPresenterPalDialog(trigger) {
   closeButton.append(icon);
   header.append(title, closeButton);
   dialog.append(header);
+
+  const body = document.createElement("div");
+  body.className = "presenter-pal-dialog-body";
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  const code = document.createElement("div");
+  code.className = "presenter-pal-code";
+  code.setAttribute("aria-label", "Pairing code");
+  const instructions = document.createElement("p");
+  const requests = document.createElement("div");
+  const error = document.createElement("p");
+  error.className = "presenter-pal-error";
+  error.setAttribute("role", "alert");
+  const action = document.createElement("button");
+  action.type = "button";
+  action.className = "presenter-pal-action";
+  body.append(status, code, instructions, requests, error, action);
+  dialog.append(body);
+
+  let port;
+  let state;
+  let busy = false;
+  let disposed = false;
+  let expiryInterval;
+
+  function command(message) {
+    busy = true;
+    render();
+    try { port.postMessage(message); }
+    catch {
+      busy = false;
+      error.textContent = "The extension was reloaded. Refresh this Slides tab to reconnect.";
+    }
+  }
+
+  function render() {
+    if (!state) {
+      status.textContent = "Connecting to Presenter Pal…";
+      action.hidden = true;
+      return;
+    }
+    const ready = state.status === "ready";
+    const hasSession = ["connecting", "reconnecting", "ready"].includes(state.status);
+    status.textContent = state.status === "creating" ? "Creating your pairing code…"
+      : state.status === "connecting" ? "Authenticating desktop connection…"
+      : state.status === "reconnecting" ? "Reconnecting to Presenter Pal…"
+      : ready && state.approved ? (state.peerConnected ? "Phone connected" : "Phone approved · waiting for phone connection")
+      : ready ? "Ready to pair" : "Pair your phone";
+    code.hidden = !ready || state.approved;
+    code.textContent = state.code ?? "";
+    const remaining = Math.max(0, Math.ceil((state.codeExpiresAt - Date.now()) / 60_000));
+    instructions.textContent = ready && !state.approved
+      ? `Enter this code on your phone. Expires in ${remaining} ${remaining === 1 ? "minute" : "minutes"}.`
+      : state.approved ? "Your phone is paired. Slide controls will be added next."
+      : "Open Presenter Pal on your phone to pair with this presentation.";
+    error.textContent = state.error;
+    action.hidden = state.status === "creating";
+    action.textContent = hasSession ? "End session" : "Create new code";
+    action.disabled = busy;
+
+    // Rebuild only when requests change so heartbeat/presence updates do not
+    // discard the keyboard focus on Approve/Reject.
+    const signature = JSON.stringify(state.requests);
+    if (requests.dataset.signature !== signature) {
+      requests.dataset.signature = signature;
+      requests.replaceChildren();
+      for (const request of state.requests) {
+        const panel = document.createElement("section");
+        panel.className = "presenter-pal-request";
+        const label = document.createElement("h3");
+        label.textContent = request.deviceLabel;
+        const hint = document.createElement("p");
+        hint.textContent = "Approve only if this phrase matches the one on your phone:";
+        const phrase = document.createElement("strong");
+        phrase.textContent = request.matchingPhrase;
+        const controls = document.createElement("div");
+        controls.className = "presenter-pal-request-actions";
+        for (const approved of [false, true]) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "presenter-pal-action";
+          button.textContent = approved ? "Approve" : "Reject";
+          button.addEventListener("click", () => command({ type: "decision", requestId: request.requestId, approved }));
+          controls.append(button);
+        }
+        panel.append(label, hint, phrase, controls);
+        requests.append(panel);
+      }
+    }
+    for (const button of requests.querySelectorAll("button")) button.disabled = busy || !ready;
+  }
+
+  action.addEventListener("click", () => command({ type: ["connecting", "reconnecting", "ready"].includes(state?.status) ? "end" : "start" }));
+  try {
+    port = chrome.runtime.connect({ name: "presenter-pal" });
+    port.onMessage.addListener(message => {
+      if (message.type === "state") state = message.state;
+      if (message.type === "complete") busy = false;
+      if (message.type === "error") {
+        busy = false;
+        state = { status: "ended", requests: [], error: message.error };
+      }
+      render();
+    });
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      if (disposed) return;
+      busy = false;
+      state = { status: "ended", requests: [], error: "The extension connection was interrupted. Close this dialog and reopen it; refresh the tab if you reloaded the extension." };
+      render();
+      action.disabled = true;
+    });
+    command({ type: "start" });
+    expiryInterval = setInterval(render, 30_000);
+  } catch {
+    state = { status: "ended", requests: [], error: "The extension was reloaded. Refresh this Slides tab to reconnect." };
+    render();
+    action.disabled = true;
+  }
   document.body.append(dialog);
   activeDialog = dialog;
 
@@ -65,6 +184,9 @@ export function openPresenterPalDialog(trigger) {
     close();
   });
   dialog.addEventListener("close", () => {
+    disposed = true;
+    clearInterval(expiryInterval);
+    port?.disconnect();
     window.removeEventListener("keydown", onEscape, true);
     dialog.remove();
     activeDialog = undefined;
