@@ -5,6 +5,51 @@ import kotlin.test.*
 
 class SessionStoreTest {
     @Test
+    fun `slide authorization rechecks active socket revocation and expiry on each command`() {
+        var time = 0L
+        val store = InMemorySessionStore(testConnectionConfig().session, now = { time })
+        val session = store.create()
+        store.connect(session.desktopToken)
+        val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
+        val phone = store.connect(pending.phoneToken)
+        store.decide(session.desktopToken, session.sessionId, pending.requestId, true)
+        store.disconnect(phone)
+        assertEquals("connection_inactive", assertFailsWith<ConnectionFailure> {
+            store.relaySlide(phone, SlideCommand.NEXT)
+        }.error)
+        val resumed = store.connect(pending.phoneToken)
+        time = session.sessionExpiresAt
+        assertEquals("session_ended", assertFailsWith<ConnectionFailure> {
+            store.relaySlide(resumed, SlideCommand.PREV)
+        }.error)
+        store.close()
+    }
+
+    @Test
+    fun `rejected competing phone cannot relay and slow desktop queue stays bounded`() {
+        val capacity = 8
+        val store = InMemorySessionStore(testConnectionConfig().session.copy(outboundQueueCapacity = capacity))
+        val session = store.create()
+        val desktop = store.connect(session.desktopToken)
+        val approved = store.requestPairing(PairingRequest(session.code, "Approved"))
+        val rejected = store.requestPairing(PairingRequest(session.code, "Competing"))
+        val phone = store.connect(approved.phoneToken)
+        val competing = store.connect(rejected.phoneToken)
+        store.decide(session.desktopToken, session.sessionId, approved.requestId, true)
+        assertEquals("invalid_token", assertFailsWith<ConnectionFailure> {
+            store.relaySlide(competing, SlideCommand.NEXT)
+        }.error)
+        while (desktop.events.tryReceive().isSuccess) { /* Drain lifecycle events. */ }
+        repeat(capacity) { store.relaySlide(phone, SlideCommand.NEXT) }
+        assertEquals("desktop_busy", assertFailsWith<ConnectionFailure> {
+            store.relaySlide(phone, SlideCommand.PREV)
+        }.error)
+        repeat(capacity) { assertEquals("slides.next", desktop.events.tryReceive().getOrThrow().type) }
+        assertTrue(desktop.events.tryReceive().isClosed)
+        store.close()
+    }
+
+    @Test
     fun `approval activates one phone and invalidates code and competing credentials`() {
         val store = InMemorySessionStore(testConnectionConfig().session)
         val session = store.create()

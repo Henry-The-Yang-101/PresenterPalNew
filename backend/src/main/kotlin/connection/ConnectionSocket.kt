@@ -6,7 +6,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.SerializationException
 
 suspend fun DefaultWebSocketServerSession.rejectConnection(error: String, reason: String) {
     sendEvent(ConnectionEvent("connection.error", EventPayload(error = error, reason = reason)))
@@ -19,13 +18,12 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
         rejectConnection("authentication_timeout", "Authentication deadline exceeded (${authenticationTimeoutMillis} ms)")
         return
     }
-    val authentication = decode(frame)
-    if (authentication == null || authentication.v != 1 || authentication.type != "authenticate" ||
-        authentication.payload?.token.isNullOrBlank() || authentication.payload.token.length > 128) {
+    val authentication = try { decode(frame) as? ClientCommand.Authenticate } catch (_: ConnectionFailure) { null }
+    if (authentication == null) {
         rejectConnection("invalid_authentication", "First message must be a v1 authenticate message with a credential")
         return
     }
-    val connection = try { store.connect(authentication.payload.token) }
+    val connection = try { store.connect(authentication.token) }
     catch (failure: ConnectionFailure) {
         rejectConnection(failure.error, failure.message)
         return
@@ -39,18 +37,28 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
             }
             try {
                 for (incomingFrame in incoming) {
-                    val message = decode(incomingFrame)
-                    if (message == null || message.v != 1) {
-                        rejectConnection("invalid_message", "Expected a v1 JSON text message")
+                    val message = try { decode(incomingFrame) }
+                    catch (failure: ConnectionFailure) {
+                        rejectConnection(failure.error, failure.message)
                         break
                     }
-                    when {
-                        message.type == "heartbeat" && message.payload == null ->
+                    when (message) {
+                        ClientCommand.Heartbeat ->
                             connection.emit("heartbeat.ack", EventPayload(sessionId = connection.sessionId))
-                        else -> {
-                            // Neither pending nor approved clients can relay arbitrary
-                            // data. Presentation message schemas will be added later.
-                            rejectConnection("unsupported_message", "Only heartbeat is supported after authentication")
+                        is ClientCommand.Navigate -> try { store.relaySlide(connection, message.command) }
+                        catch (failure: ConnectionFailure) {
+                            if (failure.error in setOf("desktop_offline", "desktop_busy")) {
+                                // Temporary receiver failure does not revoke an approved
+                                // phone. Commands are never replayed after reconnect.
+                                connection.emit("command.error", EventPayload(sessionId = connection.sessionId,
+                                    error = failure.error, reason = failure.message))
+                            } else {
+                                rejectConnection(failure.error, failure.message)
+                                break
+                            }
+                        }
+                        is ClientCommand.Authenticate -> {
+                            rejectConnection("unsupported_message", "Socket is already authenticated")
                             break
                         }
                     }
@@ -60,11 +68,9 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
     } finally { store.disconnect(connection) }
 }
 
-private fun decode(frame: Frame): ClientMessage? {
-    if (frame !is Frame.Text) return null
-    return try { protocolJson.decodeFromString<ClientMessage>(frame.readText()) }
-    catch (_: SerializationException) { null }
-    catch (_: IllegalArgumentException) { null }
+private fun decode(frame: Frame): ClientCommand {
+    if (frame !is Frame.Text) throw ConnectionFailure(400, "invalid_message", "Expected a JSON text frame")
+    return decodeClientCommand(frame.readText())
 }
 
 private suspend fun DefaultWebSocketServerSession.sendEvent(event: ConnectionEvent) {

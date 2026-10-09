@@ -42,12 +42,18 @@ class ConnectionRoutesTest {
         desktop.awaitEvent("peer.status")
         phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         phone.awaitEvent("heartbeat.ack")
+        for (type in listOf("slides.next", "slides.prev")) {
+            phone.send(Frame.Text("""{"v":1,"type":"$type"}"""))
+            assertEquals(EventPayload(sessionId = session.sessionId), desktop.awaitEvent(type).payload)
+        }
         phone.close()
         assertEquals(false, desktop.awaitEvent("peer.status").payload.peerConnected)
         val resumed = api.connect(pairing.phoneToken)
         assertEquals("approved", resumed.awaitEvent("connection.ready").payload.state)
         resumed.awaitEvent("peer.status")
         desktop.awaitEvent("peer.status")
+        resumed.send(Frame.Text("""{"v":1,"type":"slides.next"}"""))
+        desktop.awaitEvent("slides.next")
         assertEquals(HttpStatusCode.NoContent, api.delete("/v1/sessions/${session.sessionId}") {
             bearerAuth(pairing.phoneToken)
         }.status)
@@ -116,6 +122,91 @@ class ConnectionRoutesTest {
         backend(authenticationTimeoutMillis = 100)
         val socket = apiClient().webSocketSession("/v1/ws")
         assertEquals("authentication_timeout", socket.awaitEvent("connection.error").payload.error)
+    }
+
+    @Test
+    fun `pending phones and desktops cannot send slide commands`() = testApplication {
+        backend()
+        val api = apiClient()
+        val session = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val desktop = api.connect(session.desktopToken)
+        desktop.awaitEvent("connection.ready")
+        val pairing = api.pair(session.code)
+        val pending = api.connect(pairing.phoneToken)
+        pending.awaitEvent("connection.ready")
+        pending.send(Frame.Text("""{"v":1,"type":"slides.next"}"""))
+        assertEquals("pairing_pending", pending.awaitEvent("connection.error").payload.error)
+        assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, withTimeout(3_000) { pending.closeReason.await() }?.code)
+        desktop.send(Frame.Text("""{"v":1,"type":"slides.prev"}"""))
+        assertEquals("forbidden", desktop.awaitEvent("connection.error").payload.error)
+    }
+
+    @Test
+    fun `slide routing stays within its pair and forwards only canonical server fields`() = testApplication {
+        backend()
+        val api = apiClient()
+        val first = api.approvedPair()
+        val second = api.approvedPair()
+        first.phone.send(Frame.Text("""{"v":1,"type":"slides.next"}"""))
+        assertEquals(ConnectionEvent("slides.next", EventPayload(sessionId = first.session.sessionId)), first.desktop.nextEvent())
+        second.phone.send(Frame.Text("""{"v":1,"type":"slides.prev"}"""))
+        assertEquals(ConnectionEvent("slides.prev", EventPayload(sessionId = second.session.sessionId)), second.desktop.nextEvent())
+        // Heartbeats act as ordering barriers: unexpected cross-pair commands
+        // or command echoes would be read here rather than silently skipped.
+        for (pair in listOf(first, second)) {
+            for (socket in listOf(pair.desktop, pair.phone)) {
+                socket.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+                assertEquals("heartbeat.ack", socket.nextEvent().type)
+                socket.close()
+            }
+        }
+    }
+
+    @Test
+    fun `invalid commands on approved phone sockets are rejected without reaching desktop`() = testApplication {
+        backend()
+        val api = apiClient()
+        val invalid = listOf(
+            """{"v":1,"type":"slides.jump"}""" to "unsupported_message",
+            """{"v":2,"type":"slides.next"}""" to "invalid_message",
+            """{"v":1,"type":"slides.next","payload":{"token":"fake"}}""" to "invalid_message",
+            """{"v":1,"type":"slides.prev","recipient":"other"}""" to "invalid_message",
+            """{"v":1,"type":"authenticate","payload":{"token":"fake"}}""" to "unsupported_message",
+        )
+        for ((message, error) in invalid) {
+            val pair = api.approvedPair()
+            pair.phone.send(Frame.Text(message))
+            assertEquals(error, pair.phone.nextEvent().payload.error)
+            assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, withTimeout(3_000) { pair.phone.closeReason.await() }?.code)
+            // No slide command precedes the resulting phone-offline notification.
+            assertEquals(ConnectionEvent("peer.status", EventPayload(sessionId = pair.session.sessionId, peerConnected = false)),
+                pair.desktop.nextEvent())
+            api.delete("/v1/sessions/${pair.session.sessionId}") { bearerAuth(pair.session.desktopToken) }
+            pair.desktop.close()
+        }
+    }
+
+    @Test
+    fun `desktop offline reports command failure and phone remains authenticated`() = testApplication {
+        backend()
+        val api = apiClient()
+        val pair = api.approvedPair()
+        pair.desktop.close()
+        assertEquals(false, pair.phone.awaitEvent("peer.status").payload.peerConnected)
+        pair.phone.send(Frame.Text("""{"v":1,"type":"slides.next"}"""))
+        assertEquals("desktop_offline", pair.phone.nextEvent().payload.error)
+        pair.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+        assertEquals("heartbeat.ack", pair.phone.nextEvent().type)
+        val resumed = api.connect(pair.session.desktopToken)
+        resumed.awaitEvent("connection.ready")
+        resumed.awaitEvent("peer.status")
+        pair.phone.awaitEvent("peer.status")
+        resumed.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+        assertEquals("heartbeat.ack", resumed.nextEvent().type) // Offline command was not replayed.
+        pair.phone.send(Frame.Text("""{"v":1,"type":"slides.prev"}"""))
+        assertEquals("slides.prev", resumed.nextEvent().type)
+        resumed.close()
+        pair.phone.close()
     }
 
     @Test
@@ -276,6 +367,30 @@ class ConnectionRoutesTest {
             contentType(ContentType.Application.Json)
             setBody(PairingDecision(approved))
         }
+
+    private data class ApprovedPair(val session: CreateSessionResponse,
+        val desktop: DefaultClientWebSocketSession, val phone: DefaultClientWebSocketSession)
+
+    private suspend fun HttpClient.approvedPair(): ApprovedPair {
+        val session = post("/v1/sessions").body<CreateSessionResponse>()
+        val desktop = connect(session.desktopToken)
+        desktop.awaitEvent("connection.ready")
+        desktop.awaitEvent("peer.status")
+        val pairing = pair(session.code)
+        desktop.awaitEvent("pairing.requested")
+        val phone = connect(pairing.phoneToken)
+        phone.awaitEvent("connection.ready")
+        assertEquals(HttpStatusCode.NoContent, decide(session, pairing, true).status)
+        desktop.awaitEvent("pairing.approved")
+        desktop.awaitEvent("peer.status")
+        phone.awaitEvent("pairing.approved")
+        phone.awaitEvent("peer.status")
+        return ApprovedPair(session, desktop, phone)
+    }
+
+    private suspend fun DefaultClientWebSocketSession.nextEvent(): ConnectionEvent = withTimeout(3_000) {
+        protocolJson.decodeFromString<ConnectionEvent>((incoming.receive() as Frame.Text).readText())
+    }
 
     private suspend fun DefaultClientWebSocketSession.awaitEvent(type: String): ConnectionEvent = withTimeout(3_000) {
         while (true) {

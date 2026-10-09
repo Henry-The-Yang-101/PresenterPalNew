@@ -1,9 +1,9 @@
 # Presenter Pal backend
 
 Kotlin/Ktor 3.6.0 backend for temporary desktop/phone pairing and authenticated
-WebSocket connections. The mobile app and extension are not connected yet.
-Presentation commands and pointer message schemas are intentionally deferred:
-the server currently accepts authentication and heartbeat messages only.
+WebSocket connections. The extension now implements pairing; mobile integration
+and frontend slide handling remain future work. The server accepts authentication,
+heartbeat, and approved-phone `slides.next` / `slides.prev` commands.
 
 ## Run and test
 
@@ -213,6 +213,8 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 | `pairing.expired` | Same recipients as rejection; pending socket closes |
 | `peer.status` | Approved participant availability: `sessionId`, `peerConnected`; desktop initially receives `false` |
 | `heartbeat.ack` | `sessionId` |
+| `slides.next`, `slides.prev` | Approved phone → paired desktop only: `sessionId` |
+| `command.error` | Sending phone only: `sessionId`, `error`, `reason`; socket stays open |
 | `session.ended` | `sessionId`, `reason`; socket closes |
 | `connection.error` | `error`, `reason`; socket closes with policy violation (1008) |
 
@@ -231,10 +233,61 @@ WebSocket protocol pings every 15 seconds with a 15-second timeout. Application
 heartbeats produce visible messages for the Chrome service worker; protocol
 ping/pong frames alone should not be relied on for extension lifetime management.
 
-Malformed JSON, binary data, unsupported versions, repeated authentication, and
-all unspecified application messages are rejected. Slide and pointer handlers
-will be added once their schemas are decided; **there is no arbitrary-message
-relay**. WebSocket frames are limited to 64 KiB and each outbound event queue to
+### Slide commands and validation
+
+After desktop approval, send either of these on the phone's existing socket:
+
+```json
+{"v":1,"type":"slides.next"}
+{"v":1,"type":"slides.prev"}
+```
+
+These commands have no payload. `ClientProtocol.kt` is the explicit application
+allowlist: it accepts `authenticate`, `heartbeat`, `slides.next`, and `slides.prev`
+and validates each message's shape/version before dispatch. Ktor handles WebSocket
+transport; it does not define Presenter Pal's message types or permissions.
+Malformed JSON, binary data, unknown fields/types, unsupported versions, repeated
+authentication, and extra payloads on slide commands are rejected with
+`connection.error`, then the socket closes with code 1008.
+
+`SessionStore.relaySlide` rechecks the active socket, credential, approval, and
+session lifetime for every command. Only the approved phone can send slide
+commands; pending phones receive `pairing_pending` and desktop senders receive
+`forbidden`. The backend selects the recipient from its own session state and
+builds a canonical event; clients cannot specify a role, session, or recipient.
+The paired desktop receives:
+
+```json
+{"v":1,"type":"slides.next","payload":{"sessionId":"<session-id>"}}
+```
+
+`slides.prev` has the same envelope with its own type. Other sessions and the
+sending phone do not receive these events. No token is included in relayed data.
+If the desktop is disconnected, the phone receives `command.error` with
+`desktop_offline`. If its bounded outbound queue cannot accept the command,
+the phone receives `desktop_busy` and the slow desktop is disconnected. These
+temporary delivery failures leave the phone's authenticated socket open.
+
+Commands are best effort, ordered on each active socket, and never saved or
+replayed after reconnect. Enqueueing does not prove that Slides executed the
+command; there is no execution acknowledgement or automatic command retry.
+Pointer, notes, and other presentation commands are still unsupported.
+
+### Credentials
+
+Each token is a random 256-bit bearer credential; the backend keeps its SHA-256
+hash associated with a session and role. The phone token initially represents a
+pending request; approval activates that same token and socket. The four-digit
+code locates a session and never authorizes commands by itself.
+
+Send the token only in the initial WebSocket `authenticate` message. Later
+heartbeats and slide commands use the socket's bound identity and do not include
+the token. Every newly opened/reconnected socket must authenticate again. Protected
+HTTP operations (approval and session termination) still require
+`Authorization: Bearer <token>` on each request. Expiry, rejection, or session
+termination revoke the relevant credentials. Keep tokens private and use HTTPS/WSS.
+
+WebSocket frames are limited to 64 KiB and each outbound event queue to
 32 messages. Slow consumers are disconnected rather than retaining unbounded
 data. Clients must reconcile state after reconnecting.
 
@@ -257,17 +310,18 @@ data. Clients must reconcile state after reconnecting.
   `src/main/resources/application.yaml`, loaded through `ConnectionConfig`.
   `SessionPolicy` and `RateLimitPolicy` carry those values to the store and routes;
   defaults are not duplicated in Kotlin.
-- `Protocol.kt` defines only connection lifecycle DTOs. Add presentation-specific
-  types and an authorized dispatch path in `ConnectionSocket.kt` later. That
-  path must recheck active session/role permissions on every application message;
-  pending phones must never be permitted to control a presentation.
+- `Protocol.kt` defines wire DTOs; `ClientProtocol.kt` validates accepted command
+  types and shapes; `ConnectionSocket.kt` dispatches them. `SessionStore.relaySlide`
+  atomically authorizes and routes slide commands. Add future types to the
+  explicit allowlist with their own payload validation and authorization rules.
 - `SessionStore` provides the future storage boundary. Scaling to multiple
   backend instances also requires cross-instance socket routing; replacing the
   metadata store with Redis alone does not provide that routing.
 
 Tests cover state transitions, concurrent approval, expiry, reconnect deadlines,
-role/session authorization, HTTP validation/rate limits, and the WebSocket
-pairing lifecycle. The initial implementation was also checked against a running
+role/session authorization, HTTP validation/rate limits, the WebSocket pairing
+lifecycle, strict command validation, approved-phone routing, isolation between
+pairs, stale sockets, expiry, and offline/slow desktops. The initial implementation was also checked against a running
 Netty server with a JavaScript WebSocket client for pairing, approval, heartbeat,
 reconnect, and termination. Public hosting, TLS termination, and mobile/extension behavior
 must be tested separately when those components are integrated.

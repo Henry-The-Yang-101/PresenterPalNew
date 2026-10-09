@@ -32,8 +32,8 @@ data class PairingDecision(val approved: Boolean)
 @Serializable
 data class ErrorResponse(val error: String, val message: String)
 
-// Only connection establishment messages are defined here. Presentation messages
-// will get their own schema and dispatch path rather than unrestricted relaying.
+// Strict wire envelope. ClientProtocol validates the allowlist and each type's
+// payload before dispatch; slide commands do not carry tokens or routing fields.
 @Serializable
 data class ClientMessage(val v: Int, val type: String, val payload: ClientPayload? = null)
 

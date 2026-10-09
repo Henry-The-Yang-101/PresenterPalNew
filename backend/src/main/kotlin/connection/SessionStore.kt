@@ -32,9 +32,11 @@ class ClientConnection internal constructor(
 ) {
     val events = Channel<ConnectionEvent>(outboundQueueCapacity)
 
-    internal fun emit(type: String, payload: EventPayload) {
+    internal fun emit(type: String, payload: EventPayload): Boolean {
         // Slow consumers cannot block other sessions or accumulate unbounded data.
-        if (!events.trySend(ConnectionEvent(type, payload)).isSuccess) events.close()
+        val queued = events.trySend(ConnectionEvent(type, payload)).isSuccess
+        if (!queued) events.close()
+        return queued
     }
 
     internal fun finish(type: String, payload: EventPayload) {
@@ -50,6 +52,7 @@ interface SessionStore {
     fun end(token: String, sessionId: String)
     fun connect(token: String): ClientConnection
     fun disconnect(connection: ClientConnection)
+    fun relaySlide(connection: ClientConnection, command: SlideCommand)
     fun sweep()
     fun close()
 }
@@ -179,6 +182,28 @@ class InMemorySessionStore(
         connection.events.close()
         if (connection.credentialHash == session.desktopHash || connection.credentialHash == session.phoneHash) {
             updatePresence(session)
+        }
+    }
+
+    override fun relaySlide(connection: ClientConnection, command: SlideCommand): Unit = synchronized(lock) {
+        // Approval/revocation and enqueueing share the same lock. Authentication
+        // binds identity to the socket, but permissions are rechecked per command.
+        sweepLocked()
+        val session = sessions[connection.sessionId]
+            ?: fail(401, "session_ended", "Session is no longer active")
+        val credential = credentials[connection.credentialHash]
+            ?: fail(401, "invalid_token", "Credential is no longer active")
+        if (credential.sessionId != session.id || session.connections[connection.credentialHash] !== connection) {
+            fail(401, "connection_inactive", "Socket is no longer the active connection")
+        }
+        if (credential.role != "phone") fail(403, "forbidden", "Only the approved phone can send slide commands")
+        if (credential.requestId != null || session.phoneHash != connection.credentialHash) {
+            fail(403, "pairing_pending", "Desktop approval is required before sending slide commands")
+        }
+        val desktop = session.connections[session.desktopHash]
+            ?: fail(409, "desktop_offline", "Desktop is disconnected; this command was not queued")
+        if (!desktop.emit(command.wireType, EventPayload(sessionId = session.id))) {
+            fail(503, "desktop_busy", "Desktop cannot receive commands; this command was not queued")
         }
     }
 
