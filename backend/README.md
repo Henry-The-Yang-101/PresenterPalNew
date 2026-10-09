@@ -325,3 +325,13 @@ pairs, stale sockets, expiry, and offline/slow desktops. The initial implementat
 Netty server with a JavaScript WebSocket client for pairing, approval, heartbeat,
 reconnect, and termination. Public hosting, TLS termination, and mobile/extension behavior
 must be tested separately when those components are integrated.
+
+### Relay verification on October 9, 2026
+
+All 37 backend tests passed. The updated deployment smoke test also passed against
+a locally running Netty server (`http://127.0.0.1:8080`), covering two isolated
+pairs, pending-phone rejection, approval, both slide commands, authenticated
+reconnect, offline-desktop errors without command replay, unknown-type rejection,
+heartbeats, and termination. Temporary pairs were deleted and the local server
+was stopped afterward. This relay change has not yet been deployed to DuckDNS
+or wired into frontend slide controls.
