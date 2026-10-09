@@ -1,0 +1,129 @@
+package com.presenterpal.app.pairing
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.presenterpal.app.getPlatform
+import com.presenterpal.app.harness.WidgetHarness
+import com.presenterpal.app.ui.GlassInk
+import com.presenterpal.app.ui.GlassPanel
+import com.presenterpal.app.ui.glassBackdrop
+
+@Composable
+expect fun KeepScreenAwake(enabled: Boolean)
+
+@Composable
+fun PairingGate(store: CredentialStore) {
+    val model = viewModel { PairingViewModel(store) }
+    val controller = model.controller
+    val state by controller.state.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var visible by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycle, controller) {
+        fun updateVisibility() {
+            visible = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            controller.setForeground(visible)
+        }
+        val observer = LifecycleEventObserver { _, _ -> updateVisibility() }
+        lifecycle.addObserver(observer)
+        updateVisibility()
+        onDispose { lifecycle.removeObserver(observer); controller.setForeground(false) }
+    }
+    KeepScreenAwake(state.presentationOpen && visible)
+
+    if (state.presentationOpen) {
+        Column(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) "Connected to desktop"
+                        else "Connection interrupted", color = GlassInk, style = MaterialTheme.typography.titleSmall)
+                    if (state.message.isNotEmpty()) Text(state.message, color = GlassInk, style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = controller::leave, enabled = !state.busy) { Text("End session") }
+            }
+            if (state.phase == PairingPhase.RECONNECTING) {
+                Row(Modifier.padding(horizontal = 16.dp)) {
+                    TextButton(onClick = controller::reconnect, enabled = !state.busy) { Text("Retry connection") }
+                    TextButton(onClick = controller::forgetLocally, enabled = !state.busy) { Text("Forget pairing") }
+                }
+            }
+            if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk,
+                modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            Box(Modifier.weight(1f)) { WidgetHarness() }
+        }
+    } else {
+        PairingScreen(state, onPair = { controller.pair(it, "Presenter Pal · ${getPlatform().name}") },
+            onCancel = controller::leave, onRetry = controller::reconnect, onForget = controller::forgetLocally)
+    }
+}
+
+@Composable
+private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
+    onCancel: () -> Unit, onRetry: () -> Unit, onForget: () -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    var forgetConfirmation by remember { mutableStateOf(false) }
+    val canPair = state.phase == PairingPhase.ENTER_CODE && !state.busy
+    Column(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding().imePadding()
+        .verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Presenter Pal", color = GlassInk, style = MaterialTheme.typography.headlineLarge)
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (state.hasCredential) "Pairing with your desktop" else "Connect to your presentation",
+                    color = GlassInk, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                if (!state.hasCredential) {
+                    Text("Open Presenter Pal in Google Slides on your computer, then enter its four-digit code.",
+                        color = GlassInk, textAlign = TextAlign.Center)
+                    OutlinedTextField(value = code, onValueChange = { value ->
+                        code = value.filter { it in '0'..'9' }.take(4)
+                    }, enabled = canPair, singleLine = true, label = { Text("Four-digit code") },
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (canPair && code.length == 4) onPair(code) }),
+                        textStyle = MaterialTheme.typography.headlineMedium.copy(color = GlassInk, textAlign = TextAlign.Center),
+                        colors = OutlinedTextFieldDefaults.colors(unfocusedTextColor = GlassInk, focusedTextColor = GlassInk,
+                            unfocusedLabelColor = GlassInk, focusedLabelColor = GlassInk))
+                    Button(onClick = { onPair(code) }, enabled = canPair && code.length == 4,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                        Text(if (state.busy) "Connecting…" else "Connect")
+                    }
+                } else {
+                    if (state.phase in listOf(PairingPhase.CONNECTING, PairingPhase.RECONNECTING)) CircularProgressIndicator()
+                    if (state.matchingPhrase.isNotEmpty()) {
+                        Text("Check that this phrase matches the extension:", color = GlassInk, textAlign = TextAlign.Center)
+                        Text(state.matchingPhrase, color = GlassInk, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                    }
+                    Text("Approve this phone in the Chrome extension to continue.", color = GlassInk, textAlign = TextAlign.Center)
+                    if (state.phase == PairingPhase.RECONNECTING) {
+                        TextButton(onClick = onRetry, enabled = !state.busy) { Text("Retry connection") }
+                        TextButton(onClick = { forgetConfirmation = true }, enabled = !state.busy) { Text("Use another code") }
+                    } else TextButton(onClick = onCancel, enabled = !state.busy) { Text("Cancel pairing") }
+                }
+                if (state.message.isNotEmpty()) Text(state.message, color = GlassInk, textAlign = TextAlign.Center)
+                if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk, textAlign = TextAlign.Center)
+            }
+        }
+    }
+    if (forgetConfirmation) AlertDialog(onDismissRequest = { forgetConfirmation = false },
+        title = { Text("Forget this pairing?") },
+        text = { Text("This removes pairing from this phone. The desktop session may remain until it expires.") },
+        confirmButton = { TextButton(onClick = { forgetConfirmation = false; code = ""; onForget() }) { Text("Forget pairing") } },
+        dismissButton = { TextButton(onClick = { forgetConfirmation = false }) { Text("Keep pairing") } })
+}

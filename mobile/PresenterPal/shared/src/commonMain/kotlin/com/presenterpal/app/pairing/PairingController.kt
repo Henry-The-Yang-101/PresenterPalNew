@@ -1,0 +1,247 @@
+package com.presenterpal.app.pairing
+
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.time.Clock
+
+enum class PairingPhase { ENTER_CODE, REQUESTING, CONNECTING, WAITING_APPROVAL, PRESENTING, RECONNECTING, BACKGROUNDED }
+
+data class PairingState(
+    val phase: PairingPhase = PairingPhase.ENTER_CODE,
+    val matchingPhrase: String = "",
+    val presentationOpen: Boolean = false,
+    val desktopConnected: Boolean = false,
+    val message: String = "",
+    val storageWarning: String = "",
+    val busy: Boolean = false,
+    val hasCredential: Boolean = false,
+)
+
+/** Owns one phone pair. Calls run on the UI dispatcher; socket tasks never log tokens. */
+class PairingController(
+    private val scope: CoroutineScope,
+    private val backend: PhoneBackend,
+    private val store: CredentialStore,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val heartbeatMillis: Long = 20_000,
+    private val reconnectMillis: Long = 300_000,
+) {
+    private val mutableState = MutableStateFlow(PairingState())
+    val state = mutableState.asStateFlow()
+    private var credential: PhoneCredential? = null
+    private var foreground = false
+    private var task: Job? = null
+    private var generation = 0
+
+    init {
+        val saved = runCatching { store.read() }.getOrNull()
+        if (saved != null) {
+            credential = runCatching { pairingJson.decodeFromString<PhoneCredential>(saved) }.getOrNull()
+                ?.takeIf { it.phoneToken.isNotBlank() && it.sessionId.isNotBlank() }
+            if (credential == null) store.clear()
+            else update { copy(phase = PairingPhase.CONNECTING, hasCredential = true, matchingPhrase = credential!!.matchingPhrase) }
+        }
+    }
+
+    private fun update(change: PairingState.() -> PairingState) { mutableState.value = state.value.change() }
+
+    fun setForeground(active: Boolean) {
+        if (active == foreground) return
+        foreground = active
+        if (!active) {
+            generation++
+            task?.cancel()
+            update { copy(phase = if (credential != null) PairingPhase.BACKGROUNDED else PairingPhase.ENTER_CODE,
+                desktopConnected = false, busy = false,
+                message = if (credential != null) "Connection paused while the app is in the background." else message) }
+        } else if (credential != null) reconnect()
+    }
+
+    fun pair(code: String, deviceLabel: String) {
+        if (!foreground || state.value.busy || credential != null) return
+        if (!code.matches(Regex("[0-9]{4}"))) {
+            update { copy(message = "Enter the four-digit code shown in the Chrome extension.") }
+            return
+        }
+        val id = ++generation
+        update { copy(phase = PairingPhase.REQUESTING, busy = true, message = "") }
+        task = scope.launch {
+            try {
+                val response = backend.requestPairing(code, deviceLabel)
+                if (id != generation) return@launch
+                credential = response
+                saveCredential()
+                update { copy(phase = PairingPhase.CONNECTING, busy = false, hasCredential = true,
+                    matchingPhrase = response.matchingPhrase) }
+                runConnection(id)
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
+                if (id == generation && credential == null) {
+                    update { copy(phase = PairingPhase.ENTER_CODE, busy = false,
+                        message = (error as? PairingFailure)?.displayMessage ?: "Could not reach Presenter Pal. Check your connection and try again.") }
+                }
+            }
+        }
+    }
+
+    fun reconnect() {
+        if (!foreground || credential == null || state.value.busy) return
+        val old = task
+        old?.cancel()
+        val id = ++generation
+        task = scope.launch {
+            old?.join() // Close the previous socket before using the same credential.
+            if (id == generation) runConnection(id)
+        }
+    }
+
+    private suspend fun runConnection(id: Int) {
+        var attempt = 0
+        var retryDeadline: Long? = null
+        while (foreground && id == generation && credential != null) {
+            update { copy(phase = if (attempt == 0) PairingPhase.CONNECTING else PairingPhase.RECONNECTING,
+                desktopConnected = false, message = if (attempt == 0) "Connecting to your presentation…" else "Reconnecting to your presentation…") }
+            var socket: PhoneSocket? = null
+            try {
+                socket = backend.connect(credential!!)
+                val ready = withTimeout(10_000) { socket.receive() }
+                    ?: throw PairingFailure("Connection closed before authentication.")
+                handleEvent(ready, id, requireReady = true)
+                retryDeadline = null
+                attempt = 0
+                coroutineScope {
+                    var lastAck = now()
+                    val heartbeat = launch {
+                        while (isActive) {
+                            delay(heartbeatMillis)
+                            if (now() - lastAck > heartbeatMillis * 2) throw PairingFailure("Connection stopped responding.")
+                            socket.heartbeat()
+                        }
+                    }
+                    try {
+                        while (isActive) {
+                            val event = socket.receive() ?: throw PairingFailure("Connection closed.")
+                            if (event.type == "heartbeat.ack") lastAck = now()
+                            handleEvent(event, id)
+                        }
+                    } finally { heartbeat.cancel() }
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException && !currentCoroutineContext().isActive) throw error
+                if (id != generation) return
+                if (error is PairingFailure && error.terminal) {
+                    forget(error.displayMessage)
+                    return
+                }
+                update { copy(phase = PairingPhase.RECONNECTING, desktopConnected = false,
+                    message = "Connection lost. Reconnecting…") }
+                if (retryDeadline == null) retryDeadline = now() + reconnectMillis
+            } finally {
+                withContext(NonCancellable) { withTimeoutOrNull(2_000) { runCatching { socket?.close() } } }
+            }
+            if (now() >= requireNotNull(retryDeadline)) {
+                update { copy(message = "Could not reconnect. Retry, or pair with a new code.") }
+                return
+            }
+            delay(minOf(1_000L * (1L shl minOf(attempt++, 4)), 10_000L))
+        }
+    }
+
+    private fun handleEvent(event: PhoneEvent, id: Int, requireReady: Boolean = false) {
+        if (id != generation) return
+        val current = credential ?: return
+        if (event.v != 1 || (event.payload.sessionId != null && event.payload.sessionId != current.sessionId)) {
+            throw PairingFailure("Unexpected server response. Pair again.", terminal = true)
+        }
+        val payload = event.payload
+        if (requireReady && event.type !in listOf("connection.ready", "connection.error")) {
+            throw PairingFailure("Expected an authentication response.", terminal = true)
+        }
+        when (event.type) {
+            "connection.error" -> {
+                if (payload.error == "already_connected") throw PairingFailure("Previous connection is still closing.")
+                throw PairingFailure(when (payload.error) {
+                    "invalid_token", "session_ended" -> "Your pairing expired or ended. Get a new code from the extension."
+                    else -> "The connection was rejected. Pair again with a new code."
+                }, terminal = true)
+            }
+            "connection.ready" -> {
+                if (payload.sessionId != current.sessionId || payload.role != "phone" || payload.state !in listOf("pending", "approved")) {
+                    throw PairingFailure("Unexpected authentication response. Pair again.", terminal = true)
+                }
+                if (payload.state == "approved") approve()
+                else {
+                    // A saved approval flag never authorizes the UI on a cold start.
+                    credential = current.copy(approved = false)
+                    saveCredential()
+                    update { copy(phase = PairingPhase.WAITING_APPROVAL, presentationOpen = false,
+                        desktopConnected = false, message = "Compare the phrase and approve this phone in Chrome.") }
+                }
+            }
+            "pairing.approved" -> approve()
+            "peer.status" -> update { copy(desktopConnected = payload.peerConnected == true,
+                message = if (payload.peerConnected == true) "" else "Desktop disconnected. Waiting for it to return…") }
+            "pairing.rejected" -> throw PairingFailure("The desktop rejected this phone. Enter a code to try again.", terminal = true)
+            "pairing.expired" -> throw PairingFailure("Approval timed out. Get a code from the extension and try again.", terminal = true)
+            "session.ended" -> throw PairingFailure(when (payload.reason) {
+                "reconnect_expired" -> "A device was disconnected for too long. Pair again with a new code."
+                "server_shutdown" -> "The backend restarted. Pair again with a new code."
+                else -> "Your presentation session ended. Pair again with a new code."
+            }, terminal = true)
+            else -> if (requireReady) throw PairingFailure("Expected an authentication response.", terminal = true)
+        }
+    }
+
+    private fun approve() {
+        credential = credential?.copy(approved = true)
+        saveCredential()
+        update { copy(phase = PairingPhase.PRESENTING, presentationOpen = true, message = "", busy = false) }
+    }
+
+    private fun saveCredential() {
+        val current = credential ?: return
+        if (!runCatching { store.write(pairingJson.encodeToString(current)) }.getOrDefault(false)) {
+            update { copy(storageWarning = "Pairing could not be saved securely. Reopening the app may require a new code.") }
+        }
+    }
+
+    /** Cancels a pending request locally; backend expires it. Approved pairs end via HTTP. */
+    fun leave() {
+        if (state.value.busy) return
+        val current = credential
+        val old = task
+        old?.cancel()
+        val id = ++generation
+        update { copy(busy = true) }
+        task = scope.launch {
+            old?.join()
+            try {
+                if (current?.approved == true) backend.end(current)
+                if (id == generation) forget("")
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) {
+                if (id == generation) {
+                    update { copy(busy = false, phase = PairingPhase.RECONNECTING,
+                        desktopConnected = false, message = "Could not end the session. Reconnect and try again, or forget this pairing on this phone.") }
+                }
+            }
+        }
+    }
+
+    fun forgetLocally() {
+        generation++
+        task?.cancel()
+        task = null
+        forget("Pairing removed from this phone. The desktop session may remain until it expires.")
+    }
+
+    private fun forget(message: String) {
+        credential = null
+        val cleared = runCatching { store.clear() }.getOrDefault(false)
+        mutableState.value = PairingState(message = message,
+            storageWarning = if (cleared) "" else "Saved pairing could not be removed. Close the session in Chrome before restarting the app.")
+    }
+
+    fun dispose() { generation++; task?.cancel(); backend.close() }
+}

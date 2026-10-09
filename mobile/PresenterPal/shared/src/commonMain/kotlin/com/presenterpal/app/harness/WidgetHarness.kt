@@ -20,8 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,8 +41,9 @@ import com.presenterpal.app.widgets.core.allWidgets
  */
 @Composable
 fun WidgetHarness(widgets: List<PresenterWidget> = allWidgets) {
-    var widgetIndex by remember { mutableIntStateOf(0) }
-    var size by remember { mutableStateOf(WidgetSize.FULL) }
+    var widgetIndex by rememberSaveable { mutableIntStateOf(0) }
+    var sizeIndex by rememberSaveable { mutableIntStateOf(WidgetSize.FULL.ordinal) }
+    val size = WidgetSize.entries[sizeIndex]
     val widget = widgets[widgetIndex]
     val heightFraction by animateFloatAsState(
         targetValue = size.heightFraction,
@@ -85,7 +85,7 @@ fun WidgetHarness(widgets: List<PresenterWidget> = allWidgets) {
             )
             GlassButton(
                 label = size.name.lowercase().replaceFirstChar { it.uppercase() },
-                onClick = { size = size.next() },
+                onClick = { sizeIndex = size.next().ordinal },
                 modifier = Modifier.weight(1f),
             )
         }

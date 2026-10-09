@@ -2,13 +2,12 @@ package com.presenterpal.app
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.tooling.preview.Preview
-import com.presenterpal.app.harness.WidgetHarness
+import com.presenterpal.app.pairing.CredentialStore
+import com.presenterpal.app.pairing.PairingGate
 
 @Composable
-@Preview
-fun App() {
+fun App(store: CredentialStore) {
     MaterialTheme {
-        WidgetHarness()
+        PairingGate(store)
     }
 }

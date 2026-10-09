@@ -9,6 +9,8 @@ import androidx.compose.ui.tooling.preview.Preview
 
 import android.graphics.Color
 import androidx.activity.SystemBarStyle
+import androidx.compose.material3.MaterialTheme
+import com.presenterpal.app.harness.WidgetHarness
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -17,9 +19,10 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        val credentialStore = AndroidCredentialStore(applicationContext)
 
         setContent {
-            App()
+            App(credentialStore)
         }
     }
 }
@@ -27,5 +30,5 @@ class MainActivity : ComponentActivity() {
 @Preview
 @Composable
 fun AppAndroidPreview() {
-    App()
+    MaterialTheme { WidgetHarness() }
 }

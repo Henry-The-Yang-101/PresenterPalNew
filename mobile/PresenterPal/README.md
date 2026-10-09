@@ -1,4 +1,11 @@
-This is a Kotlin Multiplatform project targeting Android, iOS.
+Presenter Pal's Kotlin Multiplatform app targets Android and iOS. It opens with
+four-digit code entry, authenticates its phone WebSocket with the deployed backend,
+shows the matching phrase for Chrome approval, and opens the existing widget UI
+only after approval. Saved pairing is revalidated when the app restarts.
+
+See [PAIRING_LIFECYCLE.md](PAIRING_LIFECYCLE.md) for the agreed lock/background,
+reconnect, expiry, storage, and termination behaviors and their edge cases.
+The shared implementation is in `shared/src/commonMain/kotlin/com/presenterpal/app/pairing/`.
 
 * [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,
   you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
@@ -16,15 +23,21 @@ This is a Kotlin Multiplatform project targeting Android, iOS.
 
 Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
 
-- Android app: `./gradlew :androidApp:assembleDebug`
+- Android app (Java 21 and Android SDK required): `bash ./gradlew :androidApp:assembleDebug`
 - iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
 
 ### Running tests
 
 Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 
-- Android tests: `./gradlew :shared:testAndroidHostTest`
-- iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
+- Android tests: `bash ./gradlew :shared:testAndroidHostTest`
+- iOS tests: `bash ./gradlew :shared:iosSimulatorArm64Test`
+
+The common pairing tests use a fake backend/socket/store to cover approval gating,
+leading-zero codes, saved-token recovery, background/foreground transitions,
+approval while away, rejection/expiry, reconnects, heartbeat suspension, and secure
+storage failures. Platform secure-storage and lifecycle integration should also
+be exercised on devices.
 
 ---
 
