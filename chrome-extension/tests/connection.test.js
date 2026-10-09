@@ -38,6 +38,23 @@ function harness(stored) {
   return { connection, requests, sockets, scheduled, snapshots, saves, session, tick: amount => { time += amount; } };
 }
 
+test("default fetch retains its browser global receiver", async () => {
+  const original = globalThis.fetch;
+  const h = harness();
+  try {
+    globalThis.fetch = function () {
+      assert.equal(this, globalThis, "browser fetch must not receive the connection object as this");
+      return Promise.resolve({ ok: true, status: 201, json: async () => h.session });
+    };
+    const connection = new PresenterConnection({ WebSocket: h.connection.WebSocket,
+      timers: h.connection.timers, now: h.connection.now });
+    await connection.start();
+    assert.equal(connection.state.status, "connecting");
+    assert.equal(connection.session.code, "0042");
+    connection.finish();
+  } finally { globalThis.fetch = original; }
+});
+
 test("creates leading-zero code and authenticates before ready without exposing credentials", async () => {
   const h = harness();
   await h.connection.start();

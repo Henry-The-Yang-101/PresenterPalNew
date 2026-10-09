@@ -5,7 +5,7 @@ const RECONNECT_GRACE_MS = 300_000;
 // One instance per Slides tab. Credentials stay in the worker, never in the DOM
 // or messages sent to content scripts. Dependencies also allow protocol tests.
 export class PresenterConnection {
-  constructor({ fetch = globalThis.fetch, WebSocket = globalThis.WebSocket,
+  constructor({ fetch = globalThis.fetch.bind(globalThis), WebSocket = globalThis.WebSocket,
     save = async () => {}, publish = () => {}, now = Date.now,
     timers = globalThis } = {}) {
     Object.assign(this, { fetch, WebSocket, save, publish, now, timers });

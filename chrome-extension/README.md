@@ -65,3 +65,21 @@ phrase and lifecycle events without printing the token. Compare the phrase and
 click **Approve** within three minutes. It passes after approval, desktop peer
 presence, and a heartbeat acknowledgement, then closes its phone socket. End
 the session in the extension afterward to clean up the temporary pair.
+
+### Live verification on October 9, 2026
+
+Reloaded this unpacked extension in Chrome and refreshed the existing Google
+Slides presentation. The dialog displayed a backend-generated code after desktop
+socket authentication. `verify-phone.mjs` submitted that exact code through curl
+and authenticated the simulated phone socket in the pending state. The request
+and matching phrase appeared in Slides; closing/reopening the dialog preserved
+both. Clicking **Approve** showed **Phone connected**. The phone received
+`pairing.approved`, `peer.status` with `peerConnected: true`, and `heartbeat.ack`.
+
+After the helper closed its phone socket, the dialog showed that the phone was
+approved but disconnected. Refreshing Slides preserved that session state.
+**End session** cleared the temporary pair and returned to **Create new code**.
+Browser testing also caught a native fetch receiver issue, corrected by binding
+the default fetch to the worker global and covered by a regression test. Socket
+retry/expiry/error behavior has automated coverage; network-outage and browser
+restart recovery have not been exercised manually.

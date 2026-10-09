@@ -8,10 +8,17 @@ if (!/^\d{4}$/.test(code ?? "")) {
   console.error("Usage: node chrome-extension/scripts/verify-phone.mjs FOUR_DIGIT_CODE");
   process.exit(1);
 }
-const raw = execFileSync("curl", ["--fail-with-body", "--silent", "--show-error", "--max-time", "15",
-  "--request", "POST", `${BACKEND_URL}/v1/pairing-requests`,
-  "--header", "Content-Type: application/json",
-  "--data", JSON.stringify({ code, deviceLabel: "Curl test phone" })], { encoding: "utf8", timeout: 20_000 });
+let raw;
+try {
+  raw = execFileSync("curl", ["--fail-with-body", "--silent", "--show-error", "--max-time", "15",
+    "--request", "POST", `${BACKEND_URL}/v1/pairing-requests`,
+    "--header", "Content-Type: application/json",
+    "--data", JSON.stringify({ code, deviceLabel: "Curl test phone" })], { encoding: "utf8", timeout: 20_000 });
+} catch {
+  // Do not print child-process error objects, which can contain raw responses.
+  console.error("Curl pairing failed. Check the current code and your connection.");
+  process.exit(1);
+}
 const pairing = JSON.parse(raw);
 console.log(JSON.stringify({ test: "curl pairing accepted", sessionId: pairing.sessionId,
   requestId: pairing.requestId, matchingPhrase: pairing.matchingPhrase }));
