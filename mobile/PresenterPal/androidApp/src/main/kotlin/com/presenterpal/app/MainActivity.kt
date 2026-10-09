@@ -10,6 +10,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import android.graphics.Color
 import androidx.activity.SystemBarStyle
 
+import android.view.KeyEvent
+import com.presenterpal.app.events.VolumeEvent
+import com.presenterpal.app.events.VolumeEventBus
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -20,6 +24,20 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             App()
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                VolumeEventBus.sendEvent(VolumeEvent.UP)
+                true
+            }
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                VolumeEventBus.sendEvent(VolumeEvent.DOWN)
+                true
+            }
+            else -> super.onKeyDown(keyCode, event)
         }
     }
 }
