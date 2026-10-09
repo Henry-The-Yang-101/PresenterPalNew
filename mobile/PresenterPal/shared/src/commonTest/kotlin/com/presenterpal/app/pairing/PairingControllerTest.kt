@@ -181,7 +181,7 @@ class PairingControllerTest {
     }
 
     @Test
-    fun `secure storage failure is visible and corrupt saved state is discarded`() = runTest {
+    fun `storage failure is visible and corrupt saved state is discarded`() = runTest {
         val backend = Backend(); val store = MemoryStore("bad-json")
         val controller = controller(backend, store)
         assertNull(store.value)

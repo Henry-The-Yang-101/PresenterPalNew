@@ -51,26 +51,26 @@ server decides whether the session is still valid.
 | Desktop socket drops while phone is connected | Keep UI visible and show a desktop-disconnected notice. | Phone socket stays authenticated; desktop must reconnect before the server's grace expires. |
 | Extension ends the session | Clear credential and return to code entry. | Backend revokes both tokens. |
 | Backend restarts / session expires | Clear credential after `session.ended` or rejected authentication; require a new code. | Backend session state is in memory. |
-| Force quit, app crash, or OS kills the process | Keep the securely saved token. On next launch, show reconnecting until a fresh server response confirms approval. | No reliable termination callback is assumed; server grace still applies. |
-| Device reboot | Try to resume after unlock when secure storage is available. | Token usually expires if the device stays absent beyond server grace. |
+| Force quit, app crash, or OS kills the process | Keep the locally saved token. On next launch, show reconnecting until a fresh server response confirms approval. | No reliable termination callback is assumed; server grace still applies. |
+| Device reboot | Try to resume after unlock when the local file is available. | Token usually expires if the device stays absent beyond server grace. |
 | App rotation / view recreation | ViewModel retains pairing; saveable harness selection preserves widget and size where platform restoration applies. | No duplicate socket should remain; recovery closes the old socket before authenticating a new one. |
 | Cold launch with a saved approved flag | Do not open the widget UI until the backend authenticates the new socket as approved. | Local saved data never grants authorization. |
 | Temporary `already_connected` during reconnection | Retry after the previous connection finishes closing. | Do not discard an otherwise-valid token solely for this race. |
-| Secure storage write fails | Keep the current in-memory connection, but warn that app restart may require re-pairing. | No plaintext fallback is used. |
-| Saved storage is corrupt or device-bound key is missing | Discard unreadable local data and start at code entry. | Old remote pair, if any, expires normally. |
+| Local file write fails | Keep the current in-memory connection, but warn that app restart may require re-pairing. | Restart recovery requires a successful file write. |
+| Saved storage is corrupt or unreadable | Discard unreadable local data and start at code entry. | Old remote pair, if any, expires normally. |
 | End session from approved UI | Use the phone token in HTTP DELETE, then clear storage and return to code entry. | Session and both credentials are revoked. |
 | End session cannot reach backend | Keep credential/UI and show recovery actions; do not pretend remote termination succeeded. | User can reconnect and retry, end from Chrome, or forget locally. |
 | Forget pairing during an outage | Remove local credential and return to code entry; explain that desktop session may remain. | This is local forgetting, not remote termination. |
-| App uninstall / reinstall | Android device-bound data is discarded. iOS Keychain can outlive uninstall, so any saved token is revalidated before use. | Stale credentials must be rejected by the backend. |
+| App uninstall / reinstall | Removing the app's data deletes the local credential file; a fresh install shows code entry. | Old remote pair expires normally. |
 
 ## Credentials and scope
 
 The phone token is sent in the first WebSocket authentication message, not in
 every heartbeat. Protected HTTP termination sends it as a bearer credential.
-Tokens never enter visible UI, URLs, or logs. iOS uses a non-synchronizing,
-device-only Keychain item accessible while unlocked. Android encrypts the saved
-credential with an AES-GCM key in Android Keystore and keeps the ciphertext in
-the app's no-backup directory. Pairing is temporary; credentials are cleared on
+Tokens never enter visible UI, URLs, or logs. Both platforms store the credential
+as plain JSON in an app-private file, using atomic writes. iOS uses Application
+Support and excludes the file from backups; Android uses its no-backup directory.
+No Keychain or Keystore is used. Pairing is temporary; credentials are cleared on
 known rejection, expiry, or successful termination.
 
 The existing widgets remain prototypes. This change implements pairing and

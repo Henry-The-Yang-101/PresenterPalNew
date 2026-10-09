@@ -202,7 +202,7 @@ class PairingController(
     private fun saveCredential() {
         val current = credential ?: return
         if (!runCatching { store.write(pairingJson.encodeToString(current)) }.getOrDefault(false)) {
-            update { copy(storageWarning = "Pairing could not be saved securely. Reopening the app may require a new code.") }
+            update { copy(storageWarning = "Pairing could not be saved on this phone. Reopening the app may require a new code.") }
         }
     }
 

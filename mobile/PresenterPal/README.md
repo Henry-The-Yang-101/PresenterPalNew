@@ -35,8 +35,8 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 
 The common pairing tests use a fake backend/socket/store to cover approval gating,
 leading-zero codes, saved-token recovery, background/foreground transitions,
-approval while away, rejection/expiry, reconnects, heartbeat suspension, and secure
-storage failures. Platform secure-storage and lifecycle integration should also
+approval while away, rejection/expiry, reconnects, heartbeat suspension, and
+storage failures. Platform file-storage and lifecycle integration should also
 be exercised on devices.
 
 ---

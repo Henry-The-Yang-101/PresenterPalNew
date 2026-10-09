@@ -1,47 +1,47 @@
 import UIKit
 import SwiftUI
 import Shared
-import Security
 
-final class KeychainCredentialStore: NSObject, CredentialStore {
-    private var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "com.presenterpal.app.phone-pairing",
-         kSecAttrAccount as String: "phone",
-         kSecAttrSynchronizable as String: false]
-    }
+final class FileCredentialStore: NSObject, CredentialStore {
+    private let fileURL = try? FileManager.default.url(
+        for: .applicationSupportDirectory, in: .userDomainMask,
+        appropriateFor: nil, create: true
+    ).appendingPathComponent("presenter-pal-phone.json")
 
     func read() -> String? {
-        var request = query
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        guard let fileURL else { return nil }
+        return try? String(contentsOf: fileURL, encoding: .utf8)
     }
 
     func write(value: String) -> Bool {
-        let attributes: [String: Any] = [
-            kSecValueData as String: Data(value.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        ]
-        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            return SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil) == errSecSuccess
+        guard let fileURL else { return false }
+        do {
+            try Data(value.utf8).write(to: fileURL, options: .atomic)
+            var savedURL = fileURL
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try savedURL.setResourceValues(values)
+            return true
+        } catch {
+            return false
         }
-        return status == errSecSuccess
     }
 
     func clear() -> Bool {
-        let status = SecItemDelete(query as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
+        guard let fileURL else { return false }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return true }
+        do {
+            try FileManager.default.removeItem(at: fileURL)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 
 struct ComposeView: UIViewControllerRepresentable {
     func makeUIViewController(context: Self.Context) -> UIViewController {
-        MainViewControllerKt.MainViewController(store: KeychainCredentialStore())
+        MainViewControllerKt.MainViewController(store: FileCredentialStore())
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Self.Context) {}
