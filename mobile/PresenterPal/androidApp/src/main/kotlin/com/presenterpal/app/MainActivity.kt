@@ -12,6 +12,10 @@ import androidx.activity.SystemBarStyle
 import androidx.compose.material3.MaterialTheme
 import com.presenterpal.app.harness.WidgetHarness
 
+import android.view.KeyEvent
+import com.presenterpal.app.events.VolumeEvent
+import com.presenterpal.app.events.VolumeEventBus
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -23,6 +27,20 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             App(credentialStore)
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                VolumeEventBus.sendEvent(VolumeEvent.UP)
+                true
+            }
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                VolumeEventBus.sendEvent(VolumeEvent.DOWN)
+                true
+            }
+            else -> super.onKeyDown(keyCode, event)
         }
     }
 }
