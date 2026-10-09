@@ -1,0 +1,204 @@
+export const BACKEND_URL = "https://presenter-pal.duckdns.org";
+const HEARTBEAT_MS = 20_000;
+const RECONNECT_GRACE_MS = 300_000;
+
+// One instance per Slides tab. Credentials stay in the worker, never in the DOM
+// or messages sent to content scripts. Dependencies also allow protocol tests.
+export class PresenterConnection {
+  constructor({ fetch = globalThis.fetch.bind(globalThis), WebSocket = globalThis.WebSocket,
+    save = async () => {}, publish = () => {}, now = Date.now,
+    timers = globalThis } = {}) {
+    Object.assign(this, { fetch, WebSocket, save, publish, now, timers });
+    this.state = { status: "idle", approved: false, peerConnected: false, requests: [], error: "" };
+    this.session = null;
+    this.socket = null;
+    this.retry = 0;
+    this.reconnectUntil = 0;
+    this.writes = Promise.resolve();
+  }
+
+  snapshot() {
+    return { ...this.state, requests: this.state.requests.map(request => ({ ...request })),
+      code: this.state.approved ? null : this.session?.code ?? null,
+      codeExpiresAt: this.session?.codeExpiresAt ?? null };
+  }
+
+  update(patch = {}) {
+    Object.assign(this.state, patch);
+    this.publish(this.snapshot());
+    const stored = this.session ? { session: { ...this.session }, approved: this.state.approved } : null;
+    this.writes = this.writes.catch(() => {}).then(() => this.save(stored));
+    // A storage error must not become an unhandled rejection or expose tokens.
+    this.writes.catch(() => {
+      this.state.error = "Connection recovery could not be saved. Keep this tab open.";
+      this.publish(this.snapshot());
+    });
+  }
+
+  async request(path, { method = "POST", body, authenticated = false } = {}) {
+    const response = await this.fetch(`${BACKEND_URL}${path}`, {
+      method, cache: "no-store", signal: AbortSignal.timeout(15_000),
+      headers: { ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(authenticated ? { Authorization: `Bearer ${this.session.desktopToken}` } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!response.ok) {
+      const error = new Error(response.status === 429 ? "Too many attempts. Please wait a minute and retry."
+        : response.status === 409 ? "The desktop connection is unavailable. Wait for it to reconnect."
+        : response.status === 404 ? "This pairing request has expired. Ask the phone to try again."
+        : "The backend could not complete the request. Please try again.");
+      error.status = response.status;
+      throw error;
+    }
+    return response.status === 204 ? null : response.json();
+  }
+
+  restore(stored) {
+    if (!stored?.session) return;
+    this.session = stored.session;
+    this.state.approved = stored.approved === true;
+    if (this.expired()) this.finish("Session expired. Create a new code.");
+    else this.connect();
+  }
+
+  expired() {
+    return this.session && (this.now() >= this.session.sessionExpiresAt ||
+      (!this.state.approved && this.now() >= this.session.codeExpiresAt));
+  }
+
+  async start() {
+    if (this.session && !this.expired()) {
+      if (!this.socket && !this.retryTimer) this.connect();
+      this.update();
+      return;
+    }
+    if (this.state.status === "creating") return;
+    this.finish();
+    this.update({ status: "creating", error: "" });
+    try {
+      const session = await this.request("/v1/sessions");
+      if (!/^\d{4}$/.test(session.code) || !session.sessionId || !session.desktopToken ||
+        !Number.isFinite(session.codeExpiresAt) || !Number.isFinite(session.sessionExpiresAt)) {
+        throw new Error("The backend returned an invalid session. Please try again.");
+      }
+      this.session = session;
+      this.update();
+      await this.writes;
+      this.connect();
+    } catch (error) {
+      this.finish(error.message === "The backend returned an invalid session. Please try again."
+        ? error.message : "Could not create a code. Check your connection and retry.");
+    }
+  }
+
+  connect() {
+    if (!this.session || this.socket) return;
+    if (this.expired()) return this.finish("Session expired. Create a new code.");
+    this.update({ status: "connecting", peerConnected: false });
+    const socket = new this.WebSocket(`${BACKEND_URL.replace("https:", "wss:")}/v1/ws`);
+    this.socket = socket;
+    const current = () => this.socket === socket;
+    this.authTimer = this.timers.setTimeout(() => { if (current()) socket.close(); }, 10_000);
+    socket.onopen = () => {
+      if (current()) socket.send(JSON.stringify({ v: 1, type: "authenticate",
+        payload: { token: this.session.desktopToken } }));
+    };
+    socket.onmessage = ({ data }) => {
+      if (!current()) return;
+      let event;
+      try { event = JSON.parse(data); } catch { socket.close(); return; }
+      if (event.v !== 1 || !event.payload) { socket.close(); return; }
+      const payload = event.payload;
+      if (payload.sessionId && payload.sessionId !== this.session.sessionId) { socket.close(); return; }
+      switch (event.type) {
+        case "connection.ready":
+          if (payload.role !== "desktop") return this.finish("Unexpected connection role. Create a new code.");
+          this.clearTimer("authTimer");
+          this.retry = 0;
+          this.reconnectUntil = 0;
+          this.lastAck = this.now();
+          this.update({ status: "ready", approved: payload.state === "approved", requests: [], error: "" });
+          this.heartbeatTimer = this.timers.setInterval(() => {
+            if (!current()) return;
+            if (this.now() - this.lastAck > HEARTBEAT_MS * 2) socket.close();
+            else socket.send(JSON.stringify({ v: 1, type: "heartbeat" }));
+          }, HEARTBEAT_MS);
+          this.expiryTimer = this.timers.setTimeout(() => {
+            if (current()) this.finish("Session expired. Create a new code.");
+          }, (this.state.approved ? this.session.sessionExpiresAt : this.session.codeExpiresAt) - this.now());
+          break;
+        case "heartbeat.ack": this.lastAck = this.now(); break;
+        case "pairing.requested":
+          if (!this.state.requests.some(request => request.requestId === payload.requestId)) {
+            this.update({ requests: [...this.state.requests, {
+              requestId: payload.requestId, deviceLabel: payload.deviceLabel, matchingPhrase: payload.matchingPhrase,
+            }] });
+          }
+          break;
+        case "pairing.approved":
+          this.clearTimer("expiryTimer");
+          this.expiryTimer = this.timers.setTimeout(() => this.finish("Session expired. Create a new code."),
+            this.session.sessionExpiresAt - this.now());
+          this.update({ approved: true, requests: [], error: "" });
+          break;
+        case "pairing.rejected":
+        case "pairing.expired":
+          this.update({ requests: this.state.requests.filter(request => request.requestId !== payload.requestId) });
+          break;
+        case "peer.status": this.update({ peerConnected: payload.peerConnected === true }); break;
+        case "session.ended": this.finish("Session ended. Create a new code to pair again."); break;
+        case "connection.error": this.finish("Connection was rejected. Create a new code to pair again."); break;
+      }
+    };
+    socket.onerror = () => {}; // onclose owns reconnect; no credentials in logs.
+    socket.onclose = () => {
+      if (!current()) return;
+      this.socket = null;
+      for (const name of ["authTimer", "heartbeatTimer", "expiryTimer"]) this.clearTimer(name);
+      if (this.expired()) return this.finish("Session expired. Create a new code.");
+      if (!this.reconnectUntil) this.reconnectUntil = this.now() + RECONNECT_GRACE_MS;
+      if (this.now() >= this.reconnectUntil) return this.finish("Could not reconnect. Create a new code.");
+      this.update({ status: "reconnecting", peerConnected: false, requests: [], error: "" });
+      this.retryTimer = this.timers.setTimeout(() => {
+        this.retryTimer = null;
+        this.connect();
+      }, Math.min(1_000 * 2 ** this.retry++, 10_000));
+    };
+  }
+
+  async decide(requestId, approved) {
+    if (this.state.status !== "ready" || !this.state.requests.some(request => request.requestId === requestId)) {
+      throw new Error("Wait for an active pairing request before deciding.");
+    }
+    await this.request(`/v1/sessions/${encodeURIComponent(this.session.sessionId)}/pairing-requests/${encodeURIComponent(requestId)}/decision`,
+      { authenticated: true, body: { approved } });
+  }
+
+  async end() {
+    if (this.session) {
+      try {
+        await this.request(`/v1/sessions/${encodeURIComponent(this.session.sessionId)}`,
+          { method: "DELETE", authenticated: true });
+      } catch (error) { if (![401, 404].includes(error.status)) throw error; }
+    }
+    this.finish();
+    await this.writes;
+  }
+
+  clearTimer(name) {
+    this.timers.clearTimeout(this[name]);
+    this.timers.clearInterval(this[name]);
+    this[name] = null;
+  }
+
+  finish(error = "") {
+    for (const name of ["authTimer", "heartbeatTimer", "expiryTimer", "retryTimer"]) this.clearTimer(name);
+    const socket = this.socket;
+    this.socket = null;
+    socket?.close();
+    this.session = null;
+    this.retry = 0;
+    this.reconnectUntil = 0;
+    this.update({ status: error ? "ended" : "idle", approved: false, peerConnected: false, requests: [], error });
+  }
+}

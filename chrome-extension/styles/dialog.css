@@ -54,3 +54,45 @@
   outline: 2px solid #0b57d0;
   outline-offset: 2px;
 }
+
+#presenter-pal-dialog .presenter-pal-dialog-body {
+  padding: 0 24px 24px;
+  font: 400 14px/1.5 Roboto, Arial, sans-serif;
+}
+
+#presenter-pal-dialog .presenter-pal-dialog-body p { margin: 0 0 16px; }
+#presenter-pal-dialog [hidden] { display: none; }
+
+#presenter-pal-dialog .presenter-pal-code {
+  margin-bottom: 16px;
+  font: 500 48px/1.2 "Google Sans", Roboto, Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 12px;
+}
+
+#presenter-pal-dialog .presenter-pal-request {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #dadce0;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+#presenter-pal-dialog .presenter-pal-request h3 { margin: 0 0 8px; font-size: 16px; }
+#presenter-pal-dialog .presenter-pal-request-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+#presenter-pal-dialog .presenter-pal-error { color: #b3261e; }
+#presenter-pal-dialog .presenter-pal-error:empty { display: none; }
+
+#presenter-pal-dialog .presenter-pal-action {
+  padding: 8px 16px;
+  border: 1px solid #dadce0;
+  border-radius: 20px;
+  background: #fff;
+  color: #0b57d0;
+  font: 500 14px/20px Roboto, Arial, sans-serif;
+  cursor: pointer;
+}
+
+#presenter-pal-dialog .presenter-pal-action:hover { background: #f0f4f9; }
+#presenter-pal-dialog .presenter-pal-action:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
+#presenter-pal-dialog .presenter-pal-action:disabled { opacity: 0.5; cursor: default; }

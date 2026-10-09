@@ -94,6 +94,15 @@ The live protocol check requires Node 22+ and cleans up its temporary pairs:
 node backend/deploy/smoke-test.mjs
 ```
 
+This check now requires the backend version supporting `slides.next` and
+`slides.prev`. It verifies approval gates, both slide commands, isolation between
+two pairs, heartbeat, reconnect, offline-desktop errors, unknown-type rejection,
+and termination. To run the same check against a local backend instead:
+
+```sh
+node backend/deploy/smoke-test.mjs http://127.0.0.1:8080
+```
+
 Install Debian's `openjdk-21-jre-headless` and `caddy` packages on the VM. Keep
 Caddy stopped/masked while Nginx owns ports 80/443. Upload this directory and run
 `sudo ./install-service.sh`; it preserves existing VM configuration and enables

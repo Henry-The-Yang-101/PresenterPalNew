@@ -26,6 +26,7 @@ async function connect(token) {
   sockets.push(ws);
   const inbox = [];
   const waiters = [];
+  const closed = new Promise(resolve => ws.addEventListener('close', resolve, { once: true }));
   ws.addEventListener('message', ({ data }) => {
     const message = JSON.parse(data);
     assert.equal(message.v, 1);
@@ -54,12 +55,17 @@ async function connect(token) {
     ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('WebSocket failed')); }, { once: true });
   });
   ws.send(JSON.stringify({ v: 1, type: 'authenticate', payload: { token } }));
-  return { ws, event, ready: await event('connection.ready') };
+  return { ws, event, closed, inbox, ready: await event('connection.ready') };
 }
 
 async function heartbeat(socket, sessionId) {
   socket.ws.send(JSON.stringify({ v: 1, type: 'heartbeat' }));
   assert.equal((await socket.event('heartbeat.ack')).sessionId, sessionId);
+}
+
+async function navigate(pair, type) {
+  pair.phone.ws.send(JSON.stringify({ v: 1, type }));
+  assert.deepEqual(await pair.desktop.event(type), { sessionId: pair.session.sessionId });
 }
 
 try {
@@ -89,6 +95,14 @@ try {
   // A desktop credential cannot approve a phone belonging to the other pair.
   await api(`/v1/sessions/${pairs[1].session.sessionId}/pairing-requests/${pairs[1].request.requestId}/decision`,
     'POST', 403, { approved: true }, pairs[0].session.desktopToken);
+  // Recognized commands still require approval. Reconnect with the same pending
+  // credential after policy rejection, then approve the existing request.
+  const pending = pairs[0].phone;
+  pending.ws.send(JSON.stringify({ v: 1, type: 'slides.next' }));
+  assert.equal((await pending.event('connection.error')).error, 'pairing_pending');
+  await pending.closed;
+  pairs[0].phone = await connect(pairs[0].request.phoneToken);
+  assert.equal(pairs[0].phone.ready.state, 'pending');
   for (const pair of pairs) {
     await api(`/v1/sessions/${pair.session.sessionId}/pairing-requests/${pair.request.requestId}/decision`,
       'POST', 204, { approved: true }, pair.session.desktopToken);
@@ -97,22 +111,52 @@ try {
     assert.equal((await pair.desktop.event('peer.status')).peerConnected, true);
     assert.equal((await pair.phone.event('peer.status')).peerConnected, true);
     await heartbeat(pair.phone, pair.session.sessionId);
+    await navigate(pair, 'slides.next');
+    await navigate(pair, 'slides.prev');
+  }
+  for (const pair of pairs) {
+    await heartbeat(pair.desktop, pair.session.sessionId);
+    await heartbeat(pair.phone, pair.session.sessionId);
+    assert.equal(pair.desktop.inbox.filter(event => event.type.startsWith('slides.')).length, 0,
+      'Commands must not reach another session');
+    assert.equal(pair.phone.inbox.filter(event => event.type.startsWith('slides.')).length, 0,
+      'Commands must not echo to the phone');
   }
   const first = pairs[0];
   first.phone.ws.close();
+  await first.phone.closed;
   assert.equal((await first.desktop.event('peer.status')).peerConnected, false);
   first.phone = await connect(first.request.phoneToken);
   assert.equal(first.phone.ready.state, 'approved');
   assert.equal((await first.phone.event('peer.status')).peerConnected, true);
   assert.equal((await first.desktop.event('peer.status')).peerConnected, true);
+  await navigate(first, 'slides.next');
+  // Commands fail visibly while the desktop is absent, with no offline replay.
+  first.desktop.ws.close();
+  await first.desktop.closed;
+  assert.equal((await first.phone.event('peer.status')).peerConnected, false);
+  first.phone.ws.send(JSON.stringify({ v: 1, type: 'slides.next' }));
+  assert.equal((await first.phone.event('command.error')).error, 'desktop_offline');
+  await heartbeat(first.phone, first.session.sessionId);
+  first.desktop = await connect(first.session.desktopToken);
+  assert.equal(first.desktop.ready.state, 'approved');
+  assert.equal((await first.desktop.event('peer.status')).peerConnected, true);
+  assert.equal((await first.phone.event('peer.status')).peerConnected, true);
+  await heartbeat(first.desktop, first.session.sessionId);
+  assert.equal(first.desktop.inbox.filter(event => event.type.startsWith('slides.')).length, 0);
+  await navigate(first, 'slides.prev');
+  // An unknown command is rejected even on an approved socket.
+  first.phone.ws.send(JSON.stringify({ v: 1, type: 'slides.jump' }));
+  assert.equal((await first.phone.event('connection.error')).error, 'unsupported_message');
+  await first.phone.closed;
+  assert.equal((await first.desktop.event('peer.status')).peerConnected, false);
   await api(`/v1/sessions/${first.session.sessionId}`, 'DELETE', 204, undefined, first.session.desktopToken);
   await first.desktop.event('session.ended');
-  await first.phone.event('session.ended');
   await heartbeat(pairs[1].phone, pairs[1].session.sessionId);
   await api(`/v1/sessions/${pairs[1].session.sessionId}`, 'DELETE', 204, undefined, pairs[1].session.desktopToken);
   await pairs[1].desktop.event('session.ended');
   await pairs[1].phone.event('session.ended');
-  console.log('PASS: HTTPS, two isolated pairs, approval, WSS heartbeat, reconnect, and termination');
+  console.log(`PASS: ${base.protocol === 'https:' ? 'HTTPS/WSS' : 'HTTP/WS'}, two isolated pairs, approval gates, next/prev relay, heartbeat, reconnect, offline errors, allowlist, and termination`);
 } finally {
   for (const session of sessions) {
     await fetch(new URL(`/v1/sessions/${session.sessionId}`, base), {
