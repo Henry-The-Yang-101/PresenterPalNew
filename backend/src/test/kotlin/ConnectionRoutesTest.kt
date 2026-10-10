@@ -42,9 +42,10 @@ class ConnectionRoutesTest {
         desktop.awaitEvent("peer.status")
         phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         phone.awaitEvent("heartbeat.ack")
-        for (type in listOf("slide.next", "slide.previous")) {
+        for ((type, relayed) in listOf("slide.next" to "slide.next", "slide.previous" to "slide.previous",
+            "slides.next" to "slide.next", "slides.prev" to "slide.previous")) {
             phone.send(Frame.Text("""{"v":1,"type":"$type"}"""))
-            assertEquals(EventPayload(sessionId = session.sessionId), desktop.awaitEvent(type).payload)
+            assertEquals(EventPayload(sessionId = session.sessionId), desktop.awaitEvent(relayed).payload)
         }
         phone.close()
         assertEquals(false, desktop.awaitEvent("peer.status").payload.peerConnected)
@@ -112,7 +113,7 @@ class ConnectionRoutesTest {
         val pairing = api.pair(session.code)
         val pending = api.connect(pairing.phoneToken)
         pending.awaitEvent("connection.ready")
-        pending.send(Frame.Text("""{"v":1,"type":"slide.next"}"""))
+        pending.send(Frame.Text("""{"v":1,"type":"slide.jump"}"""))
         assertEquals("unsupported_message", pending.awaitEvent("connection.error").payload.error)
         desktop.close()
     }
