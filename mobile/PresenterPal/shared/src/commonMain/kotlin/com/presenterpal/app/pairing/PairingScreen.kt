@@ -23,6 +23,8 @@ import com.presenterpal.app.harness.WidgetHarness
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.ui.GlassPanel
 import com.presenterpal.app.ui.glassBackdrop
+import com.presenterpal.app.widgets.core.LocalSlideControls
+import com.presenterpal.app.widgets.core.SlideControls
 
 @Composable
 expect fun KeepScreenAwake(enabled: Boolean)
@@ -64,7 +66,13 @@ fun PairingGate(store: CredentialStore) {
             }
             if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk,
                 modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-            Box(Modifier.weight(1f)) { WidgetHarness() }
+            CompositionLocalProvider(LocalSlideControls provides SlideControls(
+                enabled = visible && state.phase == PairingPhase.PRESENTING && state.desktopConnected && !state.busy,
+                next = { controller.navigate(PhoneSlideCommand.NEXT) },
+                previous = { controller.navigate(PhoneSlideCommand.PREVIOUS) },
+            )) {
+                Box(Modifier.weight(1f)) { WidgetHarness() }
+            }
         }
     } else {
         PairingScreen(state, onPair = { controller.pair(it, "Presenter Pal · ${getPlatform().name}") },

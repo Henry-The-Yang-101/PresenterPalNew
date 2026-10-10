@@ -17,10 +17,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
+import com.presenterpal.app.widgets.core.LocalSlideControls
 
 // TODO: Replace with live presentation state from WebSocket relay
 private val dummyNotes = listOf(
@@ -37,10 +40,10 @@ object SpeakerNotesWidget : PresenterWidget {
     override fun Content(size: WidgetSize, modifier: Modifier) {
         val fontSizeMultipliers = remember { mutableStateMapOf<WidgetSize, Float>() }
         val fontSizeMultiplier = fontSizeMultipliers[size] ?: 1f
-        var currentSlideIndex by remember { mutableStateOf(0) }
+        val controls = LocalSlideControls.current
         
         val baseFontSize = 18.sp
-        val currentNotes = dummyNotes[currentSlideIndex]
+        val currentNotes = dummyNotes.first()
 
         Column(
             modifier = modifier
@@ -91,28 +94,28 @@ object SpeakerNotesWidget : PresenterWidget {
                     )
 
                     Button(
-                        onClick = { if (currentSlideIndex > 0) currentSlideIndex-- },
-                        enabled = currentSlideIndex > 0,
+                        onClick = controls.previous,
+                        enabled = controls.enabled,
                         colors = navButtonColors,
                         contentPadding = PaddingValues(vertical = 12.dp),
-                        modifier = Modifier.width(88.dp)
+                        modifier = Modifier.width(88.dp).semantics { contentDescription = "Previous slide" }
                     ) {
                         Text("<", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Text(
-                        text = "Slide ${currentSlideIndex + 1} / ${dummyNotes.size}",
+                        text = "Sample notes",
                         color = Color(0xFFE0E0E0),
-                        fontSize = 16.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
 
                     Button(
-                        onClick = { if (currentSlideIndex < dummyNotes.size - 1) currentSlideIndex++ },
-                        enabled = currentSlideIndex < dummyNotes.size - 1,
+                        onClick = controls.next,
+                        enabled = controls.enabled,
                         colors = navButtonColors,
                         contentPadding = PaddingValues(vertical = 12.dp),
-                        modifier = Modifier.width(88.dp)
+                        modifier = Modifier.width(88.dp).semantics { contentDescription = "Next slide" }
                     ) {
                         Text(">", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }

@@ -73,8 +73,14 @@ Support and excludes the file from backups; Android uses its no-backup directory
 No Keychain or Keystore is used. Pairing is temporary; credentials are cleared on
 known rejection, expiry, or successful termination.
 
-The existing widgets remain prototypes. This change implements pairing and
-connection lifecycle; it does not add slide command controls, notes, a background
-service, or lock-screen controls. Future network actions should be disabled
-unless the phone is approved, authenticated, and the desktop is connected. Never
-queue or replay slide taps after suspension or network loss.
+The buttons below speaker notes send `{"v":1,"type":"slide.next"}` or
+`{"v":1,"type":"slide.previous"}` on the approved phone's current WebSocket.
+They are disabled unless the foreground phone is approved, authenticated, and
+the desktop is connected. Taps are never queued or replayed after suspension or
+network loss. Delivery failures appear in the connection notice.
+
+The extension displays a temporary “Next slide” or “Previous slide” toast in its
+open Presenter Pal dialog to demonstrate relay delivery. It does not navigate
+Google Slides yet. Speaker notes remain sample text; their label no longer claims
+to show the presentation's current slide. No background service or lock-screen
+controls are added.

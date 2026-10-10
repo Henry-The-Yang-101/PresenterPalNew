@@ -33,6 +33,28 @@ class PairingController(
     private var foreground = false
     private var task: Job? = null
     private var generation = 0
+    private var activeSocket: PhoneSocket? = null
+    private var connectionScope: CoroutineScope? = null
+
+    /** Send once on the current approved connection. Never retain taps for a reconnect. */
+    fun navigate(command: PhoneSlideCommand) {
+        val socket = activeSocket ?: return
+        val sender = connectionScope ?: return
+        val id = generation
+        fun canSend() = foreground && id == generation && activeSocket === socket &&
+            credential?.approved == true && state.value.phase == PairingPhase.PRESENTING &&
+            state.value.desktopConnected && !state.value.busy
+        if (!canSend()) return
+        sender.launch {
+            if (!canSend()) return@launch
+            try {
+                socket.navigate(command)
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) {
+                if (id == generation) update { copy(message = "Could not send the slide command. It will not be retried automatically.") }
+            }
+        }
+    }
 
     init {
         val saved = runCatching { store.read() }.getOrNull()
@@ -111,6 +133,8 @@ class PairingController(
                 retryDeadline = null
                 attempt = 0
                 coroutineScope {
+                    activeSocket = socket
+                    connectionScope = this
                     var lastAck = now()
                     val heartbeat = launch {
                         while (isActive) {
@@ -138,6 +162,7 @@ class PairingController(
                     message = "Connection lost. Reconnecting…") }
                 if (retryDeadline == null) retryDeadline = now() + reconnectMillis
             } finally {
+                if (activeSocket === socket) { activeSocket = null; connectionScope = null }
                 withContext(NonCancellable) { withTimeoutOrNull(2_000) { runCatching { socket?.close() } } }
             }
             if (now() >= requireNotNull(retryDeadline)) {
@@ -182,6 +207,11 @@ class PairingController(
             "pairing.approved" -> approve()
             "peer.status" -> update { copy(desktopConnected = payload.peerConnected == true,
                 message = if (payload.peerConnected == true) "" else "Desktop disconnected. Waiting for it to return…") }
+            "command.error" -> update { copy(message = when (payload.error) {
+                "desktop_offline" -> "Desktop disconnected. The slide command was not delivered."
+                "desktop_busy" -> "Desktop could not receive the slide command. Try again when it reconnects."
+                else -> "The slide command could not be delivered."
+            }) }
             "pairing.rejected" -> throw PairingFailure("The desktop rejected this phone. Enter a code to try again.", terminal = true)
             "pairing.expired" -> throw PairingFailure("Approval timed out. Get a code from the extension and try again.", terminal = true)
             "session.ended" -> throw PairingFailure(when (payload.reason) {

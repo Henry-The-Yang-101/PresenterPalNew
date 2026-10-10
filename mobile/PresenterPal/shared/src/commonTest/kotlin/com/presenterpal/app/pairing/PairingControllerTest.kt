@@ -18,12 +18,14 @@ class PairingControllerTest {
         val events = Channel<PhoneEvent>(Channel.UNLIMITED)
         var closed = false
         var heartbeats = 0
+        val commands = mutableListOf<PhoneSlideCommand>()
         fun emit(type: String, state: String? = null, peerConnected: Boolean? = null, error: String? = null) {
             events.trySend(PhoneEvent(type, PhoneEventPayload(sessionId = "session", role = "phone",
                 state = state, peerConnected = peerConnected, error = error)))
         }
         override suspend fun receive() = events.receiveCatching().getOrNull()
         override suspend fun heartbeat() { heartbeats++ }
+        override suspend fun navigate(command: PhoneSlideCommand) { commands += command }
         override suspend fun close() { closed = true; events.close() }
     }
 
@@ -49,6 +51,33 @@ class PairingControllerTest {
 
     private fun TestScope.controller(backend: Backend, store: MemoryStore = MemoryStore()) =
         PairingController(backgroundScope, backend, store, now = { testScheduler.currentTime })
+
+    @Test
+    fun `slide commands require approval and connected desktop and are never replayed`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        controller.navigate(PhoneSlideCommand.NEXT); runCurrent()
+        assertTrue(socket.commands.isEmpty())
+        socket.emit("pairing.approved"); runCurrent()
+        controller.navigate(PhoneSlideCommand.NEXT); runCurrent()
+        assertTrue(socket.commands.isEmpty())
+        socket.emit("peer.status", peerConnected = true); runCurrent()
+        controller.navigate(PhoneSlideCommand.NEXT); controller.navigate(PhoneSlideCommand.PREVIOUS); runCurrent()
+        assertEquals(listOf(PhoneSlideCommand.NEXT, PhoneSlideCommand.PREVIOUS), socket.commands)
+        socket.emit("peer.status", peerConnected = false); runCurrent()
+        controller.navigate(PhoneSlideCommand.NEXT); runCurrent()
+        assertEquals(2, socket.commands.size)
+        socket.emit("peer.status", peerConnected = true); runCurrent()
+        controller.navigate(PhoneSlideCommand.NEXT)
+        controller.setForeground(false); runCurrent() // Cancel a scheduled tap before it can send.
+        assertEquals(2, socket.commands.size)
+        backend.readyState = "approved"
+        controller.setForeground(true); runCurrent()
+        val resumed = backend.sockets.last()
+        resumed.emit("peer.status", peerConnected = true); runCurrent()
+        assertTrue(resumed.commands.isEmpty())
+    }
 
     @Test
     fun `code preserves leading zeros and UI opens only after server approval`() = runTest {
