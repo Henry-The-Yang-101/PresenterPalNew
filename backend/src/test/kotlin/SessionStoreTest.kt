@@ -44,7 +44,7 @@ class SessionStoreTest {
         assertEquals("desktop_busy", assertFailsWith<ConnectionFailure> {
             store.relaySlide(phone, SlideCommand.PREV)
         }.error)
-        repeat(capacity) { assertEquals("slides.next", desktop.events.tryReceive().getOrThrow().type) }
+        repeat(capacity) { assertEquals("slide.next", desktop.events.tryReceive().getOrThrow().type) }
         assertTrue(desktop.events.tryReceive().isClosed)
         store.close()
     }

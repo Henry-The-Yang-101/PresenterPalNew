@@ -94,8 +94,8 @@ The live protocol check requires Node 22+ and cleans up its temporary pairs:
 node backend/deploy/smoke-test.mjs
 ```
 
-This check now requires the backend version supporting `slides.next` and
-`slides.prev`. It verifies approval gates, both slide commands, isolation between
+This check now requires the backend version supporting `slide.next` and
+`slide.previous`. It verifies approval gates, both slide commands, isolation between
 two pairs, heartbeat, reconnect, offline-desktop errors, unknown-type rejection,
 and termination. To run the same check against a local backend instead:
 

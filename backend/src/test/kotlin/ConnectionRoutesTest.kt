@@ -42,7 +42,7 @@ class ConnectionRoutesTest {
         desktop.awaitEvent("peer.status")
         phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         phone.awaitEvent("heartbeat.ack")
-        for (type in listOf("slides.next", "slides.prev")) {
+        for (type in listOf("slide.next", "slide.previous")) {
             phone.send(Frame.Text("""{"v":1,"type":"$type"}"""))
             assertEquals(EventPayload(sessionId = session.sessionId), desktop.awaitEvent(type).payload)
         }
@@ -52,8 +52,8 @@ class ConnectionRoutesTest {
         assertEquals("approved", resumed.awaitEvent("connection.ready").payload.state)
         resumed.awaitEvent("peer.status")
         desktop.awaitEvent("peer.status")
-        resumed.send(Frame.Text("""{"v":1,"type":"slides.next"}"""))
-        desktop.awaitEvent("slides.next")
+        resumed.send(Frame.Text("""{"v":1,"type":"slide.next"}"""))
+        desktop.awaitEvent("slide.next")
         assertEquals(HttpStatusCode.NoContent, api.delete("/v1/sessions/${session.sessionId}") {
             bearerAuth(pairing.phoneToken)
         }.status)
@@ -134,10 +134,10 @@ class ConnectionRoutesTest {
         val pairing = api.pair(session.code)
         val pending = api.connect(pairing.phoneToken)
         pending.awaitEvent("connection.ready")
-        pending.send(Frame.Text("""{"v":1,"type":"slides.next"}"""))
+        pending.send(Frame.Text("""{"v":1,"type":"slide.next"}"""))
         assertEquals("pairing_pending", pending.awaitEvent("connection.error").payload.error)
         assertEquals(CloseReason.Codes.VIOLATED_POLICY.code, withTimeout(3_000) { pending.closeReason.await() }?.code)
-        desktop.send(Frame.Text("""{"v":1,"type":"slides.prev"}"""))
+        desktop.send(Frame.Text("""{"v":1,"type":"slide.previous"}"""))
         assertEquals("forbidden", desktop.awaitEvent("connection.error").payload.error)
     }
 
@@ -147,10 +147,10 @@ class ConnectionRoutesTest {
         val api = apiClient()
         val first = api.approvedPair()
         val second = api.approvedPair()
-        first.phone.send(Frame.Text("""{"v":1,"type":"slides.next"}"""))
-        assertEquals(ConnectionEvent("slides.next", EventPayload(sessionId = first.session.sessionId)), first.desktop.nextEvent())
-        second.phone.send(Frame.Text("""{"v":1,"type":"slides.prev"}"""))
-        assertEquals(ConnectionEvent("slides.prev", EventPayload(sessionId = second.session.sessionId)), second.desktop.nextEvent())
+        first.phone.send(Frame.Text("""{"v":1,"type":"slide.next"}"""))
+        assertEquals(ConnectionEvent("slide.next", EventPayload(sessionId = first.session.sessionId)), first.desktop.nextEvent())
+        second.phone.send(Frame.Text("""{"v":1,"type":"slide.previous"}"""))
+        assertEquals(ConnectionEvent("slide.previous", EventPayload(sessionId = second.session.sessionId)), second.desktop.nextEvent())
         // Heartbeats act as ordering barriers: unexpected cross-pair commands
         // or command echoes would be read here rather than silently skipped.
         for (pair in listOf(first, second)) {
@@ -168,9 +168,9 @@ class ConnectionRoutesTest {
         val api = apiClient()
         val invalid = listOf(
             """{"v":1,"type":"slides.jump"}""" to "unsupported_message",
-            """{"v":2,"type":"slides.next"}""" to "invalid_message",
-            """{"v":1,"type":"slides.next","payload":{"token":"fake"}}""" to "invalid_message",
-            """{"v":1,"type":"slides.prev","recipient":"other"}""" to "invalid_message",
+            """{"v":2,"type":"slide.next"}""" to "invalid_message",
+            """{"v":1,"type":"slide.next","payload":{"token":"fake"}}""" to "invalid_message",
+            """{"v":1,"type":"slide.previous","recipient":"other"}""" to "invalid_message",
             """{"v":1,"type":"authenticate","payload":{"token":"fake"}}""" to "unsupported_message",
         )
         for ((message, error) in invalid) {
@@ -193,7 +193,7 @@ class ConnectionRoutesTest {
         val pair = api.approvedPair()
         pair.desktop.close()
         assertEquals(false, pair.phone.awaitEvent("peer.status").payload.peerConnected)
-        pair.phone.send(Frame.Text("""{"v":1,"type":"slides.next"}"""))
+        pair.phone.send(Frame.Text("""{"v":1,"type":"slide.next"}"""))
         assertEquals("desktop_offline", pair.phone.nextEvent().payload.error)
         pair.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         assertEquals("heartbeat.ack", pair.phone.nextEvent().type)
@@ -203,8 +203,8 @@ class ConnectionRoutesTest {
         pair.phone.awaitEvent("peer.status")
         resumed.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         assertEquals("heartbeat.ack", resumed.nextEvent().type) // Offline command was not replayed.
-        pair.phone.send(Frame.Text("""{"v":1,"type":"slides.prev"}"""))
-        assertEquals("slides.prev", resumed.nextEvent().type)
+        pair.phone.send(Frame.Text("""{"v":1,"type":"slide.previous"}"""))
+        assertEquals("slide.previous", resumed.nextEvent().type)
         resumed.close()
         pair.phone.close()
     }

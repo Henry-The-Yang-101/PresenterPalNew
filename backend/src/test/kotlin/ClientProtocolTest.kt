@@ -9,6 +9,8 @@ class ClientProtocolTest {
         assertEquals(ClientCommand.Authenticate("secret"),
             decodeClientCommand("""{"v":1,"type":"authenticate","payload":{"token":"secret"}}"""))
         assertEquals(ClientCommand.Heartbeat, decodeClientCommand("""{"v":1,"type":"heartbeat"}"""))
+        assertEquals(ClientCommand.Navigate(SlideCommand.NEXT), decodeClientCommand("""{"v":1,"type":"slide.next"}"""))
+        assertEquals(ClientCommand.Navigate(SlideCommand.PREV), decodeClientCommand("""{"v":1,"type":"slide.previous"}"""))
         assertEquals(ClientCommand.Navigate(SlideCommand.NEXT), decodeClientCommand("""{"v":1,"type":"slides.next"}"""))
         assertEquals(ClientCommand.Navigate(SlideCommand.PREV), decodeClientCommand("""{"v":1,"type":"slides.prev"}"""))
     }
@@ -16,14 +18,14 @@ class ClientProtocolTest {
     @Test
     fun `allowlist rejects unknown types versions payloads and client routing fields`() {
         val invalid = listOf(
-            "{broken", """{"v":2,"type":"slides.next"}""", """{"type":"slides.next"}""",
-            """{"v":1,"type":"slide.next"}""", """{"v":1,"type":"slides.jump"}""",
-            """{"v":1,"type":"slides.next","payload":{}}""",
-            """{"v":1,"type":"slides.next","payload":{"token":"secret"}}""",
+            "{broken", """{"v":2,"type":"slide.next"}""", """{"type":"slide.next"}""",
+            """{"v":1,"type":"slide.jump"}""", """{"v":1,"type":"slides.jump"}""",
+            """{"v":1,"type":"slide.next","payload":{}}""",
+            """{"v":1,"type":"slide.next","payload":{"token":"secret"}}""",
             """{"v":1,"type":"heartbeat","payload":{"token":"secret"}}""",
-            """{"v":1,"type":"slides.prev","sessionId":"another-session"}""",
-            """{"v":1,"type":"slides.next","role":"desktop"}""",
-            """{"v":1,"type":"slides.next","recipient":"other-desktop"}""",
+            """{"v":1,"type":"slide.previous","sessionId":"another-session"}""",
+            """{"v":1,"type":"slide.next","role":"desktop"}""",
+            """{"v":1,"type":"slide.next","recipient":"other-desktop"}""",
             """{"v":1,"type":"authenticate","payload":{"token":"secret","recipient":"other"}}""",
         )
         invalid.forEach { text -> assertFailsWith<ConnectionFailure>(text) { decodeClientCommand(text) } }

@@ -4,9 +4,9 @@ import kotlinx.serialization.SerializationException
 
 // This is the application-level allowlist. Ktor supplies frames; only validated
 // commands cross into dispatch and only typed slide commands cross into routing.
-enum class SlideCommand(val wireType: String) {
-    NEXT("slides.next"),
-    PREV("slides.prev"),
+enum class SlideCommand(val wireType: String, val legacyType: String) {
+    NEXT("slide.next", "slides.next"),
+    PREV("slide.previous", "slides.prev"),
 }
 
 sealed interface ClientCommand {
@@ -33,7 +33,7 @@ fun decodeClientCommand(text: String): ClientCommand {
             ClientCommand.Heartbeat
         }
         else -> {
-            val command = SlideCommand.entries.find { it.wireType == message.type }
+            val command = SlideCommand.entries.find { it.wireType == message.type || it.legacyType == message.type }
                 ?: throw ConnectionFailure(400, "unsupported_message", "Message type is not supported")
             if (message.payload != null) invalidMessage("Slide commands must not contain a payload")
             ClientCommand.Navigate(command)

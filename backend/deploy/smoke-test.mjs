@@ -98,7 +98,7 @@ try {
   // Recognized commands still require approval. Reconnect with the same pending
   // credential after policy rejection, then approve the existing request.
   const pending = pairs[0].phone;
-  pending.ws.send(JSON.stringify({ v: 1, type: 'slides.next' }));
+  pending.ws.send(JSON.stringify({ v: 1, type: 'slide.next' }));
   assert.equal((await pending.event('connection.error')).error, 'pairing_pending');
   await pending.closed;
   pairs[0].phone = await connect(pairs[0].request.phoneToken);
@@ -111,8 +111,8 @@ try {
     assert.equal((await pair.desktop.event('peer.status')).peerConnected, true);
     assert.equal((await pair.phone.event('peer.status')).peerConnected, true);
     await heartbeat(pair.phone, pair.session.sessionId);
-    await navigate(pair, 'slides.next');
-    await navigate(pair, 'slides.prev');
+    await navigate(pair, 'slide.next');
+    await navigate(pair, 'slide.previous');
   }
   for (const pair of pairs) {
     await heartbeat(pair.desktop, pair.session.sessionId);
@@ -130,12 +130,12 @@ try {
   assert.equal(first.phone.ready.state, 'approved');
   assert.equal((await first.phone.event('peer.status')).peerConnected, true);
   assert.equal((await first.desktop.event('peer.status')).peerConnected, true);
-  await navigate(first, 'slides.next');
+  await navigate(first, 'slide.next');
   // Commands fail visibly while the desktop is absent, with no offline replay.
   first.desktop.ws.close();
   await first.desktop.closed;
   assert.equal((await first.phone.event('peer.status')).peerConnected, false);
-  first.phone.ws.send(JSON.stringify({ v: 1, type: 'slides.next' }));
+  first.phone.ws.send(JSON.stringify({ v: 1, type: 'slide.next' }));
   assert.equal((await first.phone.event('command.error')).error, 'desktop_offline');
   await heartbeat(first.phone, first.session.sessionId);
   first.desktop = await connect(first.session.desktopToken);
@@ -144,7 +144,7 @@ try {
   assert.equal((await first.phone.event('peer.status')).peerConnected, true);
   await heartbeat(first.desktop, first.session.sessionId);
   assert.equal(first.desktop.inbox.filter(event => event.type.startsWith('slides.')).length, 0);
-  await navigate(first, 'slides.prev');
+  await navigate(first, 'slide.previous');
   // An unknown command is rejected even on an approved socket.
   first.phone.ws.send(JSON.stringify({ v: 1, type: 'slides.jump' }));
   assert.equal((await first.phone.event('connection.error')).error, 'unsupported_message');

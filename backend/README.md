@@ -3,7 +3,7 @@
 Kotlin/Ktor 3.6.0 backend for temporary desktop/phone pairing and authenticated
 WebSocket connections. The extension now implements pairing; mobile integration
 and frontend slide handling remain future work. The server accepts authentication,
-heartbeat, and approved-phone `slides.next` / `slides.prev` commands.
+heartbeat, and approved-phone `slide.next` / `slide.previous` commands.
 
 ## Run and test
 
@@ -213,7 +213,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 | `pairing.expired` | Same recipients as rejection; pending socket closes |
 | `peer.status` | Approved participant availability: `sessionId`, `peerConnected`; desktop initially receives `false` |
 | `heartbeat.ack` | `sessionId` |
-| `slides.next`, `slides.prev` | Approved phone → paired desktop only: `sessionId` |
+| `slide.next`, `slide.previous` | Approved phone → paired desktop only: `sessionId` |
 | `command.error` | Sending phone only: `sessionId`, `error`, `reason`; socket stays open |
 | `session.ended` | `sessionId`, `reason`; socket closes |
 | `connection.error` | `error`, `reason`; socket closes with policy violation (1008) |
@@ -238,14 +238,16 @@ ping/pong frames alone should not be relied on for extension lifetime management
 After desktop approval, send either of these on the phone's existing socket:
 
 ```json
-{"v":1,"type":"slides.next"}
-{"v":1,"type":"slides.prev"}
+{"v":1,"type":"slide.next"}
+{"v":1,"type":"slide.previous"}
 ```
 
 These commands have no payload. `ClientProtocol.kt` is the explicit application
-allowlist: it accepts `authenticate`, `heartbeat`, `slides.next`, and `slides.prev`
+allowlist: it accepts `authenticate`, `heartbeat`, `slide.next`, and `slide.previous`
 and validates each message's shape/version before dispatch. Ktor handles WebSocket
 transport; it does not define Presenter Pal's message types or permissions.
+The earlier `slides.next` and `slides.prev` names remain accepted as aliases;
+relayed desktop events always use `slide.next` and `slide.previous`.
 Malformed JSON, binary data, unknown fields/types, unsupported versions, repeated
 authentication, and extra payloads on slide commands are rejected with
 `connection.error`, then the socket closes with code 1008.
@@ -258,10 +260,10 @@ builds a canonical event; clients cannot specify a role, session, or recipient.
 The paired desktop receives:
 
 ```json
-{"v":1,"type":"slides.next","payload":{"sessionId":"<session-id>"}}
+{"v":1,"type":"slide.next","payload":{"sessionId":"<session-id>"}}
 ```
 
-`slides.prev` has the same envelope with its own type. Other sessions and the
+`slide.previous` has the same envelope with its own type. Other sessions and the
 sending phone do not receive these events. No token is included in relayed data.
 If the desktop is disconnected, the phone receives `command.error` with
 `desktop_offline`. If its bounded outbound queue cannot accept the command,
