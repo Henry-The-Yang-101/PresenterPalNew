@@ -61,6 +61,13 @@ export function openPresenterPalDialog(trigger) {
   action.type = "button";
   action.className = "presenter-pal-action";
   body.append(status, code, instructions, requests, error, action);
+  const toast = document.createElement("div");
+  toast.className = "presenter-pal-toast";
+  toast.setAttribute("role", "status");
+  toast.setAttribute("aria-live", "polite");
+  toast.setAttribute("aria-atomic", "true");
+  toast.hidden = true;
+  body.append(toast);
   dialog.append(body);
 
   let port;
@@ -68,6 +75,22 @@ export function openPresenterPalDialog(trigger) {
   let busy = false;
   let disposed = false;
   let expiryInterval;
+  let toastTimeout;
+
+  function clearToast() {
+    clearTimeout(toastTimeout);
+    toast.hidden = true;
+    toast.replaceChildren();
+  }
+
+  function showSlideToast(command) {
+    const label = command === "slide.next" ? "Next slide" : command === "slide.previous" ? "Previous slide" : null;
+    if (!label || disposed || !state?.approved || state.status !== "ready") return;
+    clearToast();
+    toast.replaceChildren(document.createTextNode(label));
+    toast.hidden = false;
+    toastTimeout = setTimeout(clearToast, 3_000);
+  }
 
   function command(message) {
     busy = true;
@@ -97,12 +120,13 @@ export function openPresenterPalDialog(trigger) {
     const remaining = Math.max(0, Math.ceil((state.codeExpiresAt - Date.now()) / 60_000));
     instructions.textContent = ready && !state.approved
       ? `Enter this code on your phone. Expires in ${remaining} ${remaining === 1 ? "minute" : "minutes"}.`
-      : state.approved ? "Your phone is paired. Slide controls will be added next."
+      : state.approved ? "Use the slide buttons on your phone. Received commands appear here."
       : "Open Presenter Pal on your phone to pair with this presentation.";
     error.textContent = state.error;
     action.hidden = state.status === "creating";
     action.textContent = hasSession ? "End session" : "Create new code";
     action.disabled = busy;
+    if (!ready || !state.approved) clearToast();
 
     // Rebuild only when requests change so heartbeat/presence updates do not
     // discard the keyboard focus on Approve/Reject.
@@ -140,6 +164,7 @@ export function openPresenterPalDialog(trigger) {
   try {
     port = chrome.runtime.connect({ name: "presenter-pal" });
     port.onMessage.addListener(message => {
+      if (message.type === "slide") { showSlideToast(message.command); return; }
       if (message.type === "state") state = message.state;
       if (message.type === "complete") busy = false;
       if (message.type === "error") {
@@ -186,6 +211,7 @@ export function openPresenterPalDialog(trigger) {
   dialog.addEventListener("close", () => {
     disposed = true;
     clearInterval(expiryInterval);
+    clearToast();
     port?.disconnect();
     window.removeEventListener("keydown", onEscape, true);
     dialog.remove();

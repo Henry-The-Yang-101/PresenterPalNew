@@ -8,6 +8,7 @@ function harness(stored) {
   const scheduled = new Map();
   const snapshots = [];
   const saves = [];
+  const slides = [];
   let time = 1_000;
   let sequence = 0;
   const session = { sessionId: "session", desktopToken: "secret", code: "0042", codeExpiresAt: 601_000, sessionExpiresAt: 14_401_000 };
@@ -33,10 +34,30 @@ function harness(stored) {
       return { ok: true, status: url.endsWith("/v1/sessions") && options.method === "POST" ? 201 : 204, json: async () => session };
     },
     publish: value => snapshots.push(value), save: async value => saves.push(value),
+    onSlide: command => slides.push(command),
   });
   if (stored) connection.restore({ session, approved: true });
-  return { connection, requests, sockets, scheduled, snapshots, saves, session, tick: amount => { time += amount; } };
+  return { connection, requests, sockets, scheduled, snapshots, saves, slides, session, tick: amount => { time += amount; } };
 }
+
+test("slide notifications require an approved active pair and never enter saved state", async () => {
+  const h = harness(); await h.connection.start(); const socket = h.sockets[0];
+  socket.event("slide.next");
+  socket.event("connection.ready", { role: "desktop", state: "waiting" });
+  socket.event("slide.next");
+  assert.deepEqual(h.slides, []);
+  socket.event("pairing.approved");
+  socket.event("slide.next"); socket.event("slide.next"); socket.event("slide.previous");
+  socket.event("slides.prev");
+  assert.deepEqual(h.slides, ["slide.next", "slide.next", "slide.previous", "slide.previous"]);
+  assert.ok(!JSON.stringify(h.snapshots).includes("slide.next"));
+  await h.connection.writes;
+  assert.ok(!JSON.stringify(h.saves).includes("slide.next"));
+  socket.close();
+  socket.event("slide.next"); // A closed connection cannot generate a toast.
+  assert.equal(h.slides.length, 4);
+  h.connection.finish();
+});
 
 test("default fetch retains its browser global receiver", async () => {
   const original = globalThis.fetch;

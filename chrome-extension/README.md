@@ -16,7 +16,11 @@ session at `https://presenter-pal.duckdns.org`. The four-digit code appears afte
 the desktop WebSocket authenticates. Enter it on the phone, compare the matching
 phrase on both devices, and approve the request here. A request alone does not
 authorize a phone. The dialog distinguishes an approved phone from a connected
-phone; slide/pointer commands are not implemented yet.
+phone. While the dialog is open, approved-phone `slide.next` and `slide.previous`
+events show a three-second “Next slide” or “Previous slide” toast. This verifies
+relay delivery; it does not navigate Google Slides or implement pointer commands.
+The earlier `slides.next` and `slides.prev` event names are also understood.
+Toasts are transient: opening a dialog does not replay earlier commands.
 
 The background service worker owns one session per Slides tab and sends an
 application heartbeat every 20 seconds. Closing the dialog keeps the connection

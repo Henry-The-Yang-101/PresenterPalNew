@@ -17,6 +17,11 @@ async function getConnection(tabId) {
   await storageReady;
   if (connections.has(tabId)) return connections.get(tabId);
   const connection = new PresenterConnection({
+    onSlide: command => {
+      for (const port of subscribers.get(tabId) ?? []) {
+        try { port.postMessage({ type: "slide", command }); } catch { /* Disconnected UI. */ }
+      }
+    },
     save: stored => stored ? chrome.storage.session.set({ [key(tabId)]: stored })
       : chrome.storage.session.remove(key(tabId)),
     publish: state => {

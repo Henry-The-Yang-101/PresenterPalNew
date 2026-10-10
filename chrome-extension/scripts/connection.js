@@ -6,9 +6,9 @@ const RECONNECT_GRACE_MS = 300_000;
 // or messages sent to content scripts. Dependencies also allow protocol tests.
 export class PresenterConnection {
   constructor({ fetch = globalThis.fetch.bind(globalThis), WebSocket = globalThis.WebSocket,
-    save = async () => {}, publish = () => {}, now = Date.now,
+    save = async () => {}, publish = () => {}, onSlide = () => {}, now = Date.now,
     timers = globalThis } = {}) {
-    Object.assign(this, { fetch, WebSocket, save, publish, now, timers });
+    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, now, timers });
     this.state = { status: "idle", approved: false, peerConnected: false, requests: [], error: "" };
     this.session = null;
     this.socket = null;
@@ -146,6 +146,15 @@ export class PresenterConnection {
           this.update({ requests: this.state.requests.filter(request => request.requestId !== payload.requestId) });
           break;
         case "peer.status": this.update({ peerConnected: payload.peerConnected === true }); break;
+        case "slide.next":
+        case "slides.next":
+        case "slide.previous":
+        case "slides.prev":
+          if (payload.sessionId === this.session.sessionId && this.state.status === "ready" && this.state.approved) {
+            // Transient notification, never persisted or replayed when a dialog opens.
+            this.onSlide(event.type === "slide.next" || event.type === "slides.next" ? "slide.next" : "slide.previous");
+          }
+          break;
         case "session.ended": this.finish("Session ended. Create a new code to pair again."); break;
         case "connection.error": this.finish("Connection was rejected. Create a new code to pair again."); break;
       }
