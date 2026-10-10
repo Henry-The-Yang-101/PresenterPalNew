@@ -117,9 +117,9 @@ try {
   for (const pair of pairs) {
     await heartbeat(pair.desktop, pair.session.sessionId);
     await heartbeat(pair.phone, pair.session.sessionId);
-    assert.equal(pair.desktop.inbox.filter(event => event.type.startsWith('slides.')).length, 0,
+    assert.equal(pair.desktop.inbox.filter(event => event.type.startsWith('slide.') || event.type.startsWith('slides.')).length, 0,
       'Commands must not reach another session');
-    assert.equal(pair.phone.inbox.filter(event => event.type.startsWith('slides.')).length, 0,
+    assert.equal(pair.phone.inbox.filter(event => event.type.startsWith('slide.') || event.type.startsWith('slides.')).length, 0,
       'Commands must not echo to the phone');
   }
   const first = pairs[0];
@@ -143,7 +143,7 @@ try {
   assert.equal((await first.desktop.event('peer.status')).peerConnected, true);
   assert.equal((await first.phone.event('peer.status')).peerConnected, true);
   await heartbeat(first.desktop, first.session.sessionId);
-  assert.equal(first.desktop.inbox.filter(event => event.type.startsWith('slides.')).length, 0);
+  assert.equal(first.desktop.inbox.filter(event => event.type.startsWith('slide.') || event.type.startsWith('slides.')).length, 0);
   await navigate(first, 'slide.previous');
   // An unknown command is rejected even on an approved socket.
   first.phone.ws.send(JSON.stringify({ v: 1, type: 'slides.jump' }));
