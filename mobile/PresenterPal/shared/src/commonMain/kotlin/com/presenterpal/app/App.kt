@@ -1,5 +1,7 @@
 package com.presenterpal.app
 
+import com.presenterpal.app.events.VolumeButtonSource
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import com.presenterpal.app.pairing.CredentialStore
@@ -37,7 +39,7 @@ import androidx.compose.foundation.layout.offset
 data class VolumePopupMessage(val id: Long, val event: VolumeEvent, val slot: Int)
 
 @Composable
-fun App(store: CredentialStore, volumeButtons: com.presenterpal.app.events.VolumeButtonSource) {
+fun App(store: CredentialStore, volumeButtons: VolumeButtonSource) {
     MaterialTheme {
         Box(modifier = Modifier.fillMaxSize()) {
             PairingGate(store, volumeButtons)

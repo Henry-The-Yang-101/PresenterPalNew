@@ -1,5 +1,8 @@
 package com.presenterpal.app.pairing
 
+import com.presenterpal.app.events.VolumeButtonSource
+import com.presenterpal.app.events.BindVolumeButtons
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -30,15 +33,17 @@ import com.presenterpal.app.widgets.core.SlideControls
 expect fun KeepScreenAwake(enabled: Boolean)
 
 @Composable
-fun PairingGate(store: CredentialStore, volumeButtons: com.presenterpal.app.events.VolumeButtonSource) {
+fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
     val model = viewModel { PairingViewModel(store) }
     val controller = model.controller
     val state by controller.state.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var interactive by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
     DisposableEffect(lifecycle, controller) {
         fun updateVisibility() {
             visible = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            interactive = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             controller.setForeground(visible)
         }
         val observer = LifecycleEventObserver { _, _ -> updateVisibility() }
@@ -48,11 +53,11 @@ fun PairingGate(store: CredentialStore, volumeButtons: com.presenterpal.app.even
     }
     KeepScreenAwake(state.presentationOpen && visible)
     val slideControls = SlideControls(
-        enabled = visible && state.presentationOpen && state.phase == PairingPhase.PRESENTING && state.desktopConnected && !state.busy,
+        enabled = interactive && state.presentationOpen && state.phase == PairingPhase.PRESENTING && state.desktopConnected && !state.busy,
         next = { controller.navigate(PhoneSlideCommand.NEXT) },
         previous = { controller.navigate(PhoneSlideCommand.PREVIOUS) },
     )
-    com.presenterpal.app.events.BindVolumeButtons(volumeButtons, slideControls)
+    BindVolumeButtons(volumeButtons, slideControls)
 
     if (state.presentationOpen) {
         Column(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {

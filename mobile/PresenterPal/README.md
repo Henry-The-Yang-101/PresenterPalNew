@@ -42,3 +42,39 @@ be exercised on devices.
 ---
 
 Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+
+### Volume-button slide controls
+
+While an approved presentation is connected and the app is active, volume up
+advances a slide and volume down goes back. Both use the same `SlideControls`
+callbacks as the software buttons, including the existing WebSocket authorization
+and connection checks. Inputs are not queued for reconnection.
+
+`VolumeButtonSource` is the shared host interface. Android retains its Activity
+hardware `KeyEvent` listener, including held-key repeats, and leaves volume keys
+to Android when presentation controls are inactive. iOS supplies
+`VolumeButtonInput.swift`: an `AVAudioSession.outputVolume` observer backed by an
+offscreen `MPVolumeView`. It sets media volume to 50%, ignores its own reset
+notifications, and returns to 50% after each detected change. It restores the
+previous volume and releases its audio session on suspension/end; a route change
+captures the new route's volume instead of applying the old route's value.
+
+Research found [RedMadRobot/VolumeButtons](https://github.com/RedMadRobot/VolumeButtons),
+which implements the same technique using a starting-volume baseline. This app
+uses its own small adapter rather than introducing CocoaPods, to support the
+fixed 50% baseline and presentation-specific lifecycle. No library source was
+vendored. The implementation uses public APIs, but relies on MPVolumeView's
+UISlider subview and needs real-device verification on supported iOS versions.
+Volume changes are not uniquely hardware events: external volume adjustments can
+also look like presses. Simulator builds cannot validate physical volume keys.
+
+Device checks before shipping:
+
+- Pair/approve, then compare up/down presses with software next/previous buttons.
+- Start at muted and maximum volume; press repeatedly and hold each button.
+  Confirm each detected change sends one command and resets do not send commands.
+- Disconnect/reconnect the desktop; ensure inactive presses are never replayed.
+- End the session, lock/background, reopen, and interrupt audio; confirm volume
+  restoration, normal volume behavior while inactive, and working controls on return.
+- Switch speaker/headphone/Bluetooth routes; confirm the route change itself does
+  not navigate and that controls resume with the new route.

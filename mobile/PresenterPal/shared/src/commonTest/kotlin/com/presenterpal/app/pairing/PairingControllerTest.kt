@@ -1,5 +1,8 @@
 package com.presenterpal.app.pairing
 
+import com.presenterpal.app.events.VolumeEvent
+import com.presenterpal.app.events.handleVolume
+import com.presenterpal.app.widgets.core.SlideControls
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.*
 import kotlin.test.*
@@ -77,6 +80,29 @@ class PairingControllerTest {
         val resumed = backend.sockets.last()
         resumed.emit("peer.status", peerConnected = true); runCurrent()
         assertTrue(resumed.commands.isEmpty())
+    }
+
+    @Test
+    fun `volume controls send the same socket commands as screen controls`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        socket.emit("pairing.approved")
+        socket.emit("peer.status", peerConnected = true); runCurrent()
+        val controls = SlideControls(true,
+            { controller.navigate(PhoneSlideCommand.NEXT) },
+            { controller.navigate(PhoneSlideCommand.PREVIOUS) })
+        controls.handleVolume(VolumeEvent.UP)
+        controls.handleVolume(VolumeEvent.DOWN)
+        controls.next(); controls.previous(); runCurrent()
+        assertEquals(listOf(PhoneSlideCommand.NEXT, PhoneSlideCommand.PREVIOUS,
+            PhoneSlideCommand.NEXT, PhoneSlideCommand.PREVIOUS), socket.commands)
+        socket.emit("peer.status", peerConnected = false); runCurrent()
+        controls.handleVolume(VolumeEvent.UP); runCurrent()
+        assertEquals(4, socket.commands.size)
+        controller.setForeground(false)
+        controls.handleVolume(VolumeEvent.DOWN); runCurrent()
+        assertEquals(4, socket.commands.size)
     }
 
     @Test
