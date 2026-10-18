@@ -30,7 +30,7 @@ import com.presenterpal.app.widgets.core.SlideControls
 expect fun KeepScreenAwake(enabled: Boolean)
 
 @Composable
-fun PairingGate(store: CredentialStore) {
+fun PairingGate(store: CredentialStore, volumeButtons: com.presenterpal.app.events.VolumeButtonSource) {
     val model = viewModel { PairingViewModel(store) }
     val controller = model.controller
     val state by controller.state.collectAsState()
@@ -47,6 +47,12 @@ fun PairingGate(store: CredentialStore) {
         onDispose { lifecycle.removeObserver(observer); controller.setForeground(false) }
     }
     KeepScreenAwake(state.presentationOpen && visible)
+    val slideControls = SlideControls(
+        enabled = visible && state.presentationOpen && state.phase == PairingPhase.PRESENTING && state.desktopConnected && !state.busy,
+        next = { controller.navigate(PhoneSlideCommand.NEXT) },
+        previous = { controller.navigate(PhoneSlideCommand.PREVIOUS) },
+    )
+    com.presenterpal.app.events.BindVolumeButtons(volumeButtons, slideControls)
 
     if (state.presentationOpen) {
         Column(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {
@@ -66,11 +72,7 @@ fun PairingGate(store: CredentialStore) {
             }
             if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk,
                 modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-            CompositionLocalProvider(LocalSlideControls provides SlideControls(
-                enabled = visible && state.phase == PairingPhase.PRESENTING && state.desktopConnected && !state.busy,
-                next = { controller.navigate(PhoneSlideCommand.NEXT) },
-                previous = { controller.navigate(PhoneSlideCommand.PREVIOUS) },
-            )) {
+            CompositionLocalProvider(LocalSlideControls provides slideControls) {
                 Box(Modifier.weight(1f)) { WidgetHarness() }
             }
         }

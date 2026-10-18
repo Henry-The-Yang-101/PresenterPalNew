@@ -37,10 +37,10 @@ import androidx.compose.foundation.layout.offset
 data class VolumePopupMessage(val id: Long, val event: VolumeEvent, val slot: Int)
 
 @Composable
-fun App(store: CredentialStore) {
+fun App(store: CredentialStore, volumeButtons: com.presenterpal.app.events.VolumeButtonSource) {
     MaterialTheme {
         Box(modifier = Modifier.fillMaxSize()) {
-            PairingGate(store)
+            PairingGate(store, volumeButtons)
 
             val messages = remember { mutableStateListOf<VolumePopupMessage>() }
             var currentSlot by remember { mutableStateOf(0) }
