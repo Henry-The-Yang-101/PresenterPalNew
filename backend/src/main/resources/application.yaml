@@ -29,6 +29,6 @@ presenterpal:
       authenticationTimeoutSeconds: 5
       pingIntervalSeconds: 15
       pongTimeoutSeconds: 15
-      maxFrameBytes: 65536
+      maxFrameBytes: 524288
     httpMaxBodyBytes: 8192
     cleanupIntervalMillis: 1000

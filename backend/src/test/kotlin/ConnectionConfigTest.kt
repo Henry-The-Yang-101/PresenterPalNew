@@ -9,6 +9,7 @@ class ConnectionConfigTest {
     @Test
     fun `bundled configuration specifies the requested timeouts and quadrupled budgets`() {
         val settings = testConnectionConfig()
+        assertEquals(524_288L, settings.maxFrameBytes)
         assertEquals(600_000, settings.session.codeLifetimeMillis)
         assertEquals(300_000, settings.session.requestLifetimeMillis)
         assertEquals(300_000, settings.session.reconnectGraceMillis)

@@ -54,8 +54,7 @@ interface SessionStore {
     fun disconnect(connection: ClientConnection)
     fun relaySlide(connection: ClientConnection, command: SlideCommand)
     fun publishPresentation(connection: ClientConnection, state: PresentationState)
-    fun uploadPreview(token: String, sessionId: String, instanceId: String, slideId: String, bytes: ByteArray): PreviewMetadata
-    fun downloadPreview(token: String, sessionId: String, previewId: String): StoredPreview
+    fun syncPreviews(connection: ClientConnection, command: ClientCommand)
     fun sweep()
     fun close()
 }
@@ -84,7 +83,9 @@ class InMemorySessionStore(
         val connections: MutableMap<String, ClientConnection> = mutableMapOf(),
         var phoneHash: String? = null,
         var presentation: PresentationState? = null,
-        val previews: LinkedHashMap<String, StoredPreview> = linkedMapOf(),
+        var manifest: PreviewManifest? = null,
+        var requested: Set<String> = emptySet(),
+        var inFlight: String? = null,
         var disconnectDeadline: Long? = null,
     )
 
@@ -172,7 +173,7 @@ class InMemorySessionStore(
         val connection = ClientConnection(hash, session.id, credential.role, policy.outboundQueueCapacity)
         session.connections[hash] = connection
         connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
-            capabilities = if (credential.role == "desktop") listOf("presentation.state", "preview.http") else null,
+            capabilities = if (credential.role == "desktop") listOf("presentation.state", "previews.ws.v1") else null,
             state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))
         if (credential.role == "desktop") {
             session.requests.values.forEach { connection.emit("pairing.requested", pendingPayload(session, it)) }
@@ -185,6 +186,7 @@ class InMemorySessionStore(
     override fun disconnect(connection: ClientConnection): Unit = synchronized(lock) {
         val session = sessions[connection.sessionId] ?: return@synchronized
         if (session.connections[connection.credentialHash] !== connection) return@synchronized
+        session.requested = emptySet(); session.inFlight = null
         session.connections.remove(connection.credentialHash)
         connection.events.close()
         if (connection.credentialHash == session.desktopHash || connection.credentialHash == session.phoneHash) {
@@ -224,42 +226,77 @@ class InMemorySessionStore(
         if (session.phoneHash == null) fail(403, "pairing_pending", "Approve a phone first")
         val old = session.presentation
         if (old?.instanceId == state.instanceId && state.seq <= old.seq) return@synchronized
-        if (old?.instanceId != state.instanceId || state.mode == "idle") session.previews.clear()
         session.presentation = state
         session.phoneHash?.let(session.connections::get)?.emit("presentation.state", state.event(session.id))
     }
 
-    override fun uploadPreview(token: String, sessionId: String, instanceId: String, slideId: String,
-        bytes: ByteArray): PreviewMetadata = synchronized(lock) {
+    override fun syncPreviews(connection: ClientConnection, command: ClientCommand): Unit = synchronized(lock) {
         sweepLocked()
-        val (session, credential) = authorize(token, sessionId)
-        if (credential.role != "desktop" || session.phoneHash == null) fail(403, "forbidden", "Only a paired desktop can upload previews")
-        if (!validPresentationId(slideId) || session.presentation?.instanceId != instanceId || session.presentation?.mode != "presenting") {
-            fail(409, "stale_presentation", "Presentation is no longer active")
+        val session = sessions[connection.sessionId] ?: fail(401, "session_ended", "Session ended")
+        if (session.connections[connection.credentialHash] !== connection) fail(403, "forbidden", "Inactive socket")
+        val desktopCommand = command is ClientCommand.Manifest || command is ClientCommand.Preview
+        if (session.phoneHash == null || connection.credentialHash != (if (desktopCommand) session.desktopHash else session.phoneHash)) {
+            fail(403, "forbidden", "Only the paired sender can synchronize previews")
         }
-        val metadata = previewMetadata(sessionId, instanceId, slideId, bytes)
-        session.previews.entries.removeIf { it.value.metadata.slideId == slideId }
-        fun sessionBytes() = session.previews.values.sumOf { it.bytes.size }
-        while (session.previews.size >= 12 || sessionBytes() + bytes.size > MAX_SESSION_PREVIEW_BYTES) {
-            session.previews.remove(session.previews.keys.first())
+        val peer = session.connections[if (desktopCommand) session.phoneHash else session.desktopHash]
+        fun emit(type: String, payload: EventPayload) {
+            if (peer == null || !peer.emit(type, payload)) fail(409, "preview_peer_offline", "Peer unavailable; synchronize again")
         }
-        val totalBytes = sessions.values.sumOf { item -> item.previews.values.sumOf { it.bytes.size } }
-        if (totalBytes + bytes.size > MAX_TOTAL_PREVIEW_BYTES) fail(503, "preview_capacity", "Preview cache is full")
-        session.previews[metadata.previewId] = StoredPreview(metadata, bytes.copyOf())
-        session.phoneHash?.let(session.connections::get)?.emit("preview.available", metadata.event(session.id))
-        metadata
-    }
-
-    override fun downloadPreview(token: String, sessionId: String, previewId: String): StoredPreview = synchronized(lock) {
-        sweepLocked()
-        val (session, credential) = authorize(token, sessionId)
-        if (credential.requestId != null) fail(403, "pairing_pending", "Approval required")
-        session.previews[previewId] ?: fail(404, "preview_not_found", "Preview expired or was evicted")
+        val manifest = session.manifest
+        fun current(syncId: String, hash: String? = null): Boolean = manifest != null &&
+            manifest.syncId == syncId && (hash == null || manifest.manifestHash == hash)
+        when (command) {
+            is ClientCommand.Manifest -> {
+                val value = command.value.validate()
+                if (manifest?.syncId == value.syncId && manifest != value) fail(400, "invalid_preview", "Sync ID reused")
+                session.manifest = value
+                session.requested = emptySet(); session.inFlight = null
+                // A disconnected phone asks for missing hashes when it reconnects.
+                peer?.emit("previews.manifest", value.event(session.id))
+            }
+            is ClientCommand.RequestPreviews -> {
+                val value = command.value
+                if (!current(value.syncId, value.manifestHash)) return@synchronized
+                val hashes = value.hashes.toSet()
+                if (value.hashes.size > MAX_DECK_SLIDES || hashes.size != value.hashes.size ||
+                    hashes.any { hash -> manifest!!.slides.none { it.contentHash == hash } }) fail(400, "invalid_preview", "Invalid requested hashes")
+                session.requested = hashes; session.inFlight = null
+                emit("previews.request", EventPayload(sessionId = session.id, syncId = value.syncId, manifestHash = value.manifestHash, hashes = value.hashes))
+            }
+            is ClientCommand.Preview -> {
+                val value = command.value; val header = value.header
+                if (!current(header.syncId)) return@synchronized
+                val entry = manifest!!.slides.find { it.contentHash == header.contentHash }
+                if (manifest.deckId != header.deckId || entry == null || entry.byteLength != value.bytes.size ||
+                    entry.width != value.width || entry.height != value.height || header.contentHash !in session.requested || session.inFlight != null) {
+                    fail(400, "invalid_preview", "Unexpected image or missing receipt")
+                }
+                if (peer == null || !peer.events.trySend(ConnectionEvent("previews.binary", EventPayload(), binary = value.wire)).isSuccess) {
+                    fail(409, "preview_peer_offline", "Phone unavailable; synchronize again")
+                }
+                session.inFlight = header.contentHash
+            }
+            is ClientCommand.ReceivedPreview -> {
+                val value = command.value
+                if (!current(value.syncId) || session.inFlight != value.contentHash) return@synchronized
+                session.requested = session.requested - value.contentHash; session.inFlight = null
+                emit("previews.received", EventPayload(sessionId = session.id, syncId = value.syncId, contentHash = value.contentHash))
+            }
+            is ClientCommand.PreviewsReady -> {
+                val value = command.value
+                if (!current(value.syncId, value.manifestHash)) return@synchronized
+                if (session.requested.isNotEmpty() || session.inFlight != null || manifest!!.slides.any { it.contentHash == null }) {
+                    fail(400, "invalid_preview", "Phone cache is incomplete")
+                }
+                emit("previews.ready", EventPayload(sessionId = session.id, syncId = value.syncId, manifestHash = value.manifestHash))
+            }
+            else -> fail(400, "invalid_message", "Unsupported synchronization command")
+        }
     }
 
     private fun replayPresentation(session: Session, phone: ClientConnection) {
         session.presentation?.let { phone.emit("presentation.state", it.event(session.id)) }
-        session.previews.values.forEach { phone.emit("preview.available", it.metadata.event(session.id)) }
+        session.manifest?.let { phone.emit("previews.manifest", it.event(session.id)) }
     }
 
     override fun sweep(): Unit = synchronized(lock) { sweepLocked() }

@@ -62,6 +62,12 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
                             rejectConnection(failure.error, failure.message)
                             break
                         }
+                        is ClientCommand.Manifest, is ClientCommand.Preview, is ClientCommand.RequestPreviews,
+                        is ClientCommand.ReceivedPreview, is ClientCommand.PreviewsReady -> try { store.syncPreviews(connection, message) }
+                        catch (failure: ConnectionFailure) {
+                            if (failure.error == "preview_peer_offline") connection.emit("previews.error", EventPayload(error = failure.error, reason = failure.message))
+                            else { rejectConnection(failure.error, failure.message); break }
+                        }
                         is ClientCommand.Authenticate -> {
                             rejectConnection("unsupported_message", "Socket is already authenticated")
                             break
@@ -74,10 +80,12 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
 }
 
 private fun decode(frame: Frame): ClientCommand {
+    if (frame is Frame.Binary) return ClientCommand.Preview(decodePreviewPacket(frame.data))
     if (frame !is Frame.Text) throw ConnectionFailure(400, "invalid_message", "Expected a JSON text frame")
     return decodeClientCommand(frame.readText())
 }
 
 private suspend fun DefaultWebSocketServerSession.sendEvent(event: ConnectionEvent) {
-    send(Frame.Text(protocolJson.encodeToString(event)))
+    if (event.binary != null) send(Frame.Binary(true, event.binary))
+    else send(Frame.Text(protocolJson.encodeToString(event)))
 }

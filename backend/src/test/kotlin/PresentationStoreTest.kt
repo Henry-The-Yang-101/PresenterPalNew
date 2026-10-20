@@ -1,52 +1,61 @@
 package com.presenterpal
 
 import com.presenterpal.connection.*
+import java.nio.ByteBuffer
 import kotlin.test.*
-import java.util.Base64
 
+fun previewFixture() = PresentationStoreTest::class.java.getResourceAsStream("/preview-lossy.webp")!!.readBytes()
+fun manifestFixture(sync: String = "sync", slides: List<PreviewEntry> = listOf(PreviewEntry("slide", sha256(previewFixture()), 8, 5, previewFixture().size))): PreviewManifest {
+    val manifest = PreviewManifest("deck", sync, "", slides)
+    return manifest.copy(manifestHash = sha256(manifest.canonical().toByteArray()))
+}
+fun packetFixture(sync: String = "sync", bytes: ByteArray = previewFixture()): ByteArray {
+    val header = protocolJson.encodeToString(PreviewHeader("deck", sync, sha256(bytes))).toByteArray()
+    return "PPW1".toByteArray() + ByteBuffer.allocate(4).putInt(header.size).array() + header + bytes
+}
 class PresentationStoreTest {
-    private val png = Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=")
-
-    @Test
-    fun `preview eviction and presentation replacement invalidate old download paths`() {
-        val store = InMemorySessionStore(testConnectionConfig().session)
-        val session = store.create()
-        val desktop = store.connect(session.desktopToken)
-        val phone = store.requestPairing(PairingRequest(session.code, "Phone"))
-        store.decide(session.desktopToken, session.sessionId, phone.requestId, true)
-        store.publishPresentation(desktop, PresentationState("run", 1, "presenting", "deck", "slide-0", 1, 20))
-        val first = store.uploadPreview(session.desktopToken, session.sessionId, "run", "slide-0", png)
-        repeat(12) { store.uploadPreview(session.desktopToken, session.sessionId, "run", "slide-${it + 1}", png) }
-        assertEquals("preview_not_found", assertFailsWith<ConnectionFailure> {
-            store.downloadPreview(phone.phoneToken, session.sessionId, first.previewId)
-        }.error)
-        val last = store.uploadPreview(session.desktopToken, session.sessionId, "run", "slide-12", png)
-        assertContentEquals(png, store.downloadPreview(phone.phoneToken, session.sessionId, last.previewId).bytes)
-        store.publishPresentation(desktop, PresentationState("new-run", 1, "presenting", "deck"))
-        assertFailsWith<ConnectionFailure> { store.downloadPreview(phone.phoneToken, session.sessionId, last.previewId) }
-        assertEquals("stale_presentation", assertFailsWith<ConnectionFailure> {
-            store.uploadPreview(session.desktopToken, session.sessionId, "run", "slide-1", png)
-        }.error)
-        store.disconnect(desktop)
-        assertEquals("forbidden", assertFailsWith<ConnectionFailure> {
-            store.publishPresentation(desktop, PresentationState("new-run", 2, "idle", "deck"))
-        }.error)
-        store.end(phone.phoneToken, session.sessionId)
-        assertFailsWith<ConnectionFailure> { store.downloadPreview(phone.phoneToken, session.sessionId, last.previewId) }
-        store.close()
-    }
-
-    @Test
-    fun `preview validation rejects SVG oversized data and excessive dimensions`() {
-        for (bytes in listOf("<svg/>".toByteArray(), ByteArray(MAX_PREVIEW_BYTES + 1),
-            png.copyOf().also { java.nio.ByteBuffer.wrap(it, 16, 4).putInt(100_000) })) {
-            assertEquals("invalid_preview", assertFailsWith<ConnectionFailure> {
-                previewMetadata("session", "run", "slide", bytes)
-            }.error)
+    @Test fun `static WebP variants and packet integrity are validated`() {
+        for (kind in listOf("lossy", "lossless", "alpha")) {
+            val bytes = javaClass.getResourceAsStream("/preview-$kind.webp")!!.readBytes()
+            assertEquals(8 to 5, webpDimensions(bytes))
+            assertEquals(8, decodePreviewPacket(packetFixture(bytes = bytes)).width)
         }
-        val first = previewMetadata("session", "run", "slide-1", png)
-        val second = previewMetadata("session", "run", "slide-2", png)
-        assertEquals(first.contentHash, second.contentHash)
-        assertNotEquals(first.previewId, second.previewId) // Identical blank slides retain separate metadata.
+        for (bytes in listOf(packetFixture().dropLast(1).toByteArray(), packetFixture().also { it[it.lastIndex] = 1 },
+            ByteArray(MAX_PREVIEW_MESSAGE_BYTES + 1), "<svg/>".toByteArray())) {
+            assertFailsWith<ConnectionFailure> { decodePreviewPacket(bytes) }
+        }
+    }
+    @Test fun `manifest binds ordering membership dimensions and image hashes`() {
+        val first = manifestFixture()
+        val two = manifestFixture(slides = first.slides + first.slides[0].copy(slideId = "duplicate"))
+        assertNotEquals(first.manifestHash, two.manifestHash)
+        assertNotEquals(two.manifestHash, manifestFixture(slides = two.slides.reversed()).manifestHash)
+        assertFailsWith<ConnectionFailure> { two.copy(slides = two.slides.reversed()).validate() }
+        assertFailsWith<ConnectionFailure> { manifestFixture(slides = first.slides + first.slides).validate() }
+    }
+    @Test fun `only paired peers may sync and stale acknowledgements cannot approve a new manifest`() {
+        val store = InMemorySessionStore(testConnectionConfig().session)
+        val session = store.create(); val desktop = store.connect(session.desktopToken)
+        val pair = store.requestPairing(PairingRequest(session.code, "Phone")); val phone = store.connect(pair.phoneToken)
+        val manifest = manifestFixture()
+        assertFailsWith<ConnectionFailure> { store.syncPreviews(phone, ClientCommand.PreviewsReady(PreviewReady("sync", manifest.manifestHash))) }
+        store.decide(session.desktopToken, session.sessionId, pair.requestId, true)
+        assertFailsWith<ConnectionFailure> { store.syncPreviews(phone, ClientCommand.Manifest(manifest)) }
+        store.syncPreviews(desktop, ClientCommand.Manifest(manifest))
+        store.syncPreviews(phone, ClientCommand.RequestPreviews(PreviewRequest("sync", manifest.manifestHash, listOf(manifest.slides[0].contentHash!!))))
+        assertFailsWith<ConnectionFailure> { store.syncPreviews(phone, ClientCommand.PreviewsReady(PreviewReady("sync", manifest.manifestHash))) }
+        store.syncPreviews(desktop, ClientCommand.Preview(decodePreviewPacket(packetFixture())))
+        assertFailsWith<ConnectionFailure> { store.syncPreviews(desktop, ClientCommand.Preview(decodePreviewPacket(packetFixture()))) }
+        store.syncPreviews(phone, ClientCommand.ReceivedPreview(PreviewReceived("sync", manifest.slides[0].contentHash!!)))
+        while (desktop.events.tryReceive().isSuccess) { }
+        val replacement = manifestFixture("new-sync")
+        store.syncPreviews(desktop, ClientCommand.Manifest(replacement))
+        store.syncPreviews(phone, ClientCommand.PreviewsReady(PreviewReady("sync", manifest.manifestHash)))
+        assertTrue(desktop.events.tryReceive().isFailure)
+        store.syncPreviews(phone, ClientCommand.PreviewsReady(PreviewReady("new-sync", replacement.manifestHash)))
+        assertEquals("previews.ready", desktop.events.tryReceive().getOrThrow().type)
+        store.disconnect(desktop)
+        assertFailsWith<ConnectionFailure> { store.syncPreviews(desktop, ClientCommand.Manifest(manifest)) }
+        store.close()
     }
 }

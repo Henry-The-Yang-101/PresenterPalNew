@@ -267,7 +267,7 @@ class ConnectionRoutesTest {
         val session = api.post("/v1/sessions").body<CreateSessionResponse>()
         val socket = api.connect(session.desktopToken)
         socket.awaitEvent("connection.ready")
-        socket.send(Frame.Text("x".repeat(70_000)))
+        socket.send(Frame.Text("x".repeat(524_289)))
         val reason = withTimeout(3_000) { socket.closeReason.await() }
         assertNotNull(reason)
         assertEquals(CloseReason.Codes.TOO_BIG.code, reason.code)
@@ -336,7 +336,7 @@ class ConnectionRoutesTest {
     }
 
     @Test
-    fun `presentation state and PNG previews stay within the approved pair and resume on reconnect`() = testApplication {
+    fun `presentation state and WebSocket previews stay within the approved pair and resume on reconnect`() = testApplication {
         backend()
         val api = apiClient()
         val pair = api.approvedPair()
@@ -350,42 +350,36 @@ class ConnectionRoutesTest {
         publish(state.copy(seq = 1, slideNumber = 4)) // Duplicate/old snapshot is ignored.
         pair.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         assertEquals("heartbeat.ack", pair.phone.nextEvent().type)
-        val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=")
-        val path = "/v1/previews/${pair.session.sessionId}/run-1/slide-5"
-        assertEquals(HttpStatusCode.Forbidden, api.post(path) {
-            bearerAuth(pair.phoneToken); contentType(ContentType.Image.PNG); setBody(png)
-        }.status)
-        val uploaded = api.post(path) { bearerAuth(pair.session.desktopToken); contentType(ContentType.Image.PNG); setBody(png) }
-        assertEquals(HttpStatusCode.Created, uploaded.status)
-        val metadata = uploaded.body<PreviewMetadata>()
-        assertEquals(metadata.event(pair.session.sessionId), pair.phone.nextEvent().payload)
-        assertEquals(HttpStatusCode.Unauthorized, api.get(metadata.downloadPath).status)
-        assertEquals(HttpStatusCode.Forbidden, api.get(metadata.downloadPath) { bearerAuth(other.phoneToken) }.status)
-        val image = api.get(metadata.downloadPath) { bearerAuth(pair.phoneToken) }
-        assertEquals("no-store", image.headers[HttpHeaders.CacheControl])
-        assertContentEquals(png, image.body<ByteArray>())
-        assertEquals(HttpStatusCode.PayloadTooLarge, api.post(path) {
-            bearerAuth(pair.session.desktopToken); contentType(ContentType.Image.PNG); setBody(ByteArray(MAX_PREVIEW_BYTES + 1))
-        }.status)
+        val manifest = manifestFixture()
+        pair.desktop.send(Frame.Text("""{"v":1,"type":"previews.manifest","payload":${protocolJson.encodeToString(manifest)}}"""))
+        assertEquals(manifest.event(pair.session.sessionId), pair.phone.nextEvent().payload)
+        val request = PreviewRequest(manifest.syncId, manifest.manifestHash, listOf(manifest.slides[0].contentHash!!))
+        pair.phone.send(Frame.Text("""{"v":1,"type":"previews.request","payload":${protocolJson.encodeToString(request)}}"""))
+        assertEquals(request.hashes, pair.desktop.awaitEvent("previews.request").payload.hashes)
+        pair.desktop.send(Frame.Binary(true, packetFixture()))
+        assertContentEquals(packetFixture(), (withTimeout(3000) { pair.phone.incoming.receive() } as Frame.Binary).data)
+        val receipt = PreviewReceived(manifest.syncId, request.hashes[0])
+        pair.phone.send(Frame.Text("""{"v":1,"type":"previews.received","payload":${protocolJson.encodeToString(receipt)}}"""))
+        pair.desktop.awaitEvent("previews.received")
+        val ready = PreviewReady(manifest.syncId, manifest.manifestHash)
+        pair.phone.send(Frame.Text("""{"v":1,"type":"previews.ready","payload":${protocolJson.encodeToString(ready)}}"""))
+        pair.desktop.awaitEvent("previews.ready")
+        assertEquals(HttpStatusCode.NotFound, api.get("/v1/previews/${pair.session.sessionId}/removed").status)
         pair.phone.close()
         pair.desktop.awaitEvent("peer.status")
         val resumed = api.connect(pair.phoneToken)
         resumed.awaitEvent("connection.ready"); resumed.awaitEvent("peer.status")
         assertEquals(state.event(pair.session.sessionId), resumed.nextEvent().payload)
-        assertEquals(metadata.event(pair.session.sessionId), resumed.nextEvent().payload)
+        assertEquals(manifest.event(pair.session.sessionId), resumed.nextEvent().payload)
         publish(PresentationState("run-1", 2, "idle", "deck"))
         assertEquals("idle", resumed.awaitEvent("presentation.state").payload.mode)
-        assertEquals(HttpStatusCode.NotFound, api.get(metadata.downloadPath) { bearerAuth(pair.phoneToken) }.status)
-        assertEquals(HttpStatusCode.Conflict, api.post(path) {
-            bearerAuth(pair.session.desktopToken); contentType(ContentType.Image.PNG); setBody(png)
-        }.status)
         other.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         assertEquals("heartbeat.ack", other.phone.nextEvent().type)
         resumed.close(); pair.desktop.close(); other.phone.close(); other.desktop.close()
     }
 
     @Test
-    fun `phone cannot publish presentation state and pending phone cannot download previews`() = testApplication {
+    fun `phone cannot publish presentation state and pending phone cannot synchronize previews`() = testApplication {
         backend()
         val api = apiClient()
         val pair = api.approvedPair()
@@ -393,7 +387,10 @@ class ConnectionRoutesTest {
         assertEquals("forbidden", pair.phone.nextEvent().payload.error)
         val waiting = api.post("/v1/sessions").body<CreateSessionResponse>()
         val pending = api.pair(waiting.code)
-        assertEquals(HttpStatusCode.Forbidden, api.get("/v1/previews/${waiting.sessionId}/unknown") { bearerAuth(pending.phoneToken) }.status)
+        val pendingSocket = api.connect(pending.phoneToken)
+        pendingSocket.awaitEvent("connection.ready")
+        pendingSocket.send(Frame.Text("""{"v":1,"type":"previews.ready","payload":{"syncId":"sync","manifestHash":"${"0".repeat(64)}"}}"""))
+        assertEquals("forbidden", pendingSocket.awaitEvent("connection.error").payload.error)
         pair.desktop.close()
     }
 

@@ -41,7 +41,7 @@ data class ClientMessage(val v: Int, val type: String, val payload: ClientPayloa
 data class ClientPayload(val token: String)
 
 @Serializable
-data class ConnectionEvent(val type: String, val payload: EventPayload, val v: Int = 1)
+data class ConnectionEvent(val type: String, val payload: EventPayload, val v: Int = 1, @kotlinx.serialization.Transient val binary: ByteArray? = null)
 
 @Serializable
 data class EventPayload(
@@ -62,11 +62,12 @@ data class EventPayload(
     val slideId: String? = null,
     val slideNumber: Int? = null,
     val slideCount: Int? = null,
-    val previewId: String? = null,
+    val syncId: String? = null,
+    val manifestHash: String? = null,
+    val slides: List<PreviewEntry>? = null,
+    val hashes: List<String>? = null,
     val contentHash: String? = null,
-    val width: Int? = null,
-    val height: Int? = null,
-    val downloadPath: String? = null,
+
 )
 
 class ConnectionFailure(val status: Int, val error: String, override val message: String) : RuntimeException(message)

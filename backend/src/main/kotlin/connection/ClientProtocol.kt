@@ -16,6 +16,11 @@ sealed interface ClientCommand {
     data class Authenticate(val token: String) : ClientCommand
     data object Heartbeat : ClientCommand
     data class Navigate(val command: SlideCommand) : ClientCommand
+    data class Manifest(val value: PreviewManifest) : ClientCommand
+    data class RequestPreviews(val value: PreviewRequest) : ClientCommand
+    data class ReceivedPreview(val value: PreviewReceived) : ClientCommand
+    data class PreviewsReady(val value: PreviewReady) : ClientCommand
+    data class Preview(val value: PreviewPacket) : ClientCommand
     data class Present(val state: PresentationState) : ClientCommand
 }
 
@@ -41,6 +46,10 @@ fun decodeClientCommand(text: String): ClientCommand {
             catch (_: SerializationException) { invalidMessage("Invalid presentation state") }
             ClientCommand.Present(state.validate())
         }
+        "previews.manifest" -> ClientCommand.Manifest(payload<PreviewManifest>(message).validate())
+        "previews.request" -> ClientCommand.RequestPreviews(payload<PreviewRequest>(message))
+        "previews.received" -> ClientCommand.ReceivedPreview(payload<PreviewReceived>(message))
+        "previews.ready" -> ClientCommand.PreviewsReady(payload<PreviewReady>(message))
         "heartbeat" -> {
             if (message.payload != null) invalidMessage("Heartbeat must not contain a payload")
             ClientCommand.Heartbeat
@@ -55,3 +64,7 @@ fun decodeClientCommand(text: String): ClientCommand {
 }
 
 private fun invalidMessage(reason: String): Nothing = throw ConnectionFailure(400, "invalid_message", reason)
+
+private inline fun <reified T> payload(message: Envelope): T = try {
+    protocolJson.decodeFromJsonElement<T>(message.payload ?: invalidMessage("Missing payload"))
+} catch (_: SerializationException) { invalidMessage("Invalid preview payload") }

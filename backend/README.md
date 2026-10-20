@@ -290,7 +290,7 @@ fields with server-owned `sessionId` added. It stores the latest state for phone
 reconnect. `seq` must be a positive JavaScript-safe integer; older/equal sequences
 within one instance are ignored. IDs allow 1–160 ASCII letters, digits, `_`, `-`,
 and `.`. Optional slide fields are omitted when unknown. `mode: "idle"` has no
-slide fields and clears previews. A new instance also clears previews. Use
+slide fields. Preview caches belong to the editor deck and survive slideshow runs. Use
 `peer.status` alongside the last observation to distinguish a disconnected desktop.
 
 An approved phone cannot publish state. No client routing fields, tokens, or
@@ -298,43 +298,17 @@ arbitrary payload keys are accepted. A state message confirms an observation;
 it does not correlate/acknowledge a particular command. Next/Previous may return
 the same slide because of animations or boundaries. Navigation is never replayed.
 
-After publishing a presenting state, the desktop can upload a static PNG:
+Preview delivery uses binary WebSocket messages, with JSON manifests and cache
+acknowledgements. There are no preview HTTP endpoints. The desktop advertises the
+complete ordered deck and WebP hashes; the phone requests only missing hashes and
+confirms the complete cache before the extension releases the Present action.
+See [the phone integration contract](../docs/PREVIEW_PROTOCOL.md) for exact framing,
+canonical hashes, limits, editing/reordering/deletion semantics, and reconnect rules.
+The backend stores the latest manifest but no image cache. Mobile implementation
+of this contract is still pending.
 
-```http
-POST /v1/previews/{sessionId}/{instanceId}/{slideId}
-Authorization: Bearer <desktopToken>
-Content-Type: image/png
-
-<PNG bytes>
-```
-
-Uploads require the active instance, an approved pair, a PNG signature/IHDR,
-1–1600 pixel dimensions, and at most 524,288 bytes. The route permits 120 uploads
-per IP per configured rate-limit window. It returns HTTP 201 with metadata and
-emits this event to the approved phone:
-
-```json
-{"v":1,"type":"preview.available","payload":{"sessionId":"session-id","instanceId":"run-uuid","slideId":"google-slide-id","previewId":"opaque-sha256-id","contentHash":"sha256-of-png-bytes","width":800,"height":450,"downloadPath":"/v1/previews/session-id/opaque-sha256-id"}}
-```
-
-Fetch `downloadPath` relative to the configured Presenter Pal backend with the
-phone's bearer credential. Never put a token in the URL. Pending phones and other
-sessions cannot download it. Responses use `image/png`, `Cache-Control: no-store`,
-and `X-Content-Type-Options: nosniff`. Cache bytes in the app by content hash and
-associate them with `(instanceId, slideId)`; discard old-run metadata and handle
-HTTP 404 after eviction/expiry. The current extension prefetches visible filmstrip
-neighbors but omits `nextSlideId` because skipped-slide ordering is not verified.
-
-The server keeps at most 12 images / 8 MiB per session and 32 MiB across sessions.
-Oldest entries are evicted within a session. Capacity exhaustion returns 503;
-stale-instance uploads return 409. Session end/expiry, presentation exit, and a
-new presentation instance remove associated previews. Reconnecting approved phones
-receive the latest state followed by retained preview metadata. No image bytes or
-base64 travel over the 64 KiB WebSocket channel.
-
-Desktop `connection.ready` advertises `presentation.state` and `preview.http`.
-Extensions must wait for those capabilities and approval before publishing, so
-an older server does not reject the new types and end the pairing session.
+Desktop `connection.ready` advertises `presentation.state` and `previews.ws.v1`.
+Extensions wait for those capabilities and approval before publishing.
 
 ### Credentials
 
@@ -346,11 +320,11 @@ code locates a session and never authorizes commands by itself.
 Send the token only in the initial WebSocket `authenticate` message. Later
 heartbeats and slide commands use the socket's bound identity and do not include
 the token. Every newly opened/reconnected socket must authenticate again. Protected
-HTTP operations (approval, session termination, and previews) still require
+HTTP operations (approval and session termination) still require
 `Authorization: Bearer <token>` on each request. Expiry, rejection, or session
 termination revoke the relevant credentials. Keep tokens private and use HTTPS/WSS.
 
-WebSocket frames are limited to 64 KiB and each outbound event queue to
+WebSocket frames/messages are limited to 512 KiB and each outbound event queue to
 32 messages. Slow consumers are disconnected rather than retaining unbounded
 data. Clients must reconcile state after reconnecting.
 
