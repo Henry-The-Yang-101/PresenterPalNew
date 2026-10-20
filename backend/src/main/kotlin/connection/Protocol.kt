@@ -54,6 +54,19 @@ data class EventPayload(
     val matchingPhrase: String? = null,
     val error: String? = null,
     val reason: String? = null,
+    val capabilities: List<String>? = null,
+    val instanceId: String? = null,
+    val seq: Long? = null,
+    val mode: String? = null,
+    val deckId: String? = null,
+    val slideId: String? = null,
+    val slideNumber: Int? = null,
+    val slideCount: Int? = null,
+    val previewId: String? = null,
+    val contentHash: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val downloadPath: String? = null,
 )
 
 class ConnectionFailure(val status: Int, val error: String, override val message: String) : RuntimeException(message)

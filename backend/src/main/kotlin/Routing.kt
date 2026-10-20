@@ -89,6 +89,26 @@ fun Application.configureConnectionRoutes(
                 call.respond(HttpStatusCode.Accepted, store.requestPairing(request))
             }
         }
+        route("/v1/previews") {
+            install(RequestBodyLimit) { bodyLimit { MAX_PREVIEW_BYTES.toLong() } }
+            post("/{id}/{instanceId}/{slideId}") {
+                call.noStore()
+                val token = call.bearerToken()
+                call.limit(limiter, "preview", 120, config.rateLimits)
+                if (call.request.contentType().withoutParameters() != ContentType.Image.PNG) {
+                    throw ConnectionFailure(415, "invalid_preview", "Expected image/png")
+                }
+                val bytes = call.receive<ByteArray>()
+                call.respond(HttpStatusCode.Created, store.uploadPreview(token, call.parameters["id"]!!,
+                    call.parameters["instanceId"]!!, call.parameters["slideId"]!!, bytes))
+            }
+            get("/{id}/{previewId}") {
+                call.noStore()
+                val preview = store.downloadPreview(call.bearerToken(), call.parameters["id"]!!, call.parameters["previewId"]!!)
+                call.response.header("X-Content-Type-Options", "nosniff")
+                call.respondBytes(preview.bytes, ContentType.Image.PNG)
+            }
+        }
         webSocket("/v1/ws") {
             if (!limiter.allow("socket:${call.clientIp(config.rateLimits)}", config.rateLimits.websocketConnectionsPerIp)) {
                 rejectConnection("rate_limited", "Please try again later")

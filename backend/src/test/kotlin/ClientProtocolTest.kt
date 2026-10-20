@@ -5,6 +5,17 @@ import kotlin.test.*
 
 class ClientProtocolTest {
     @Test
+    fun `presentation fields are bounded and cannot carry routing or credentials`() {
+        val valid = """{"v":1,"type":"presentation.state","payload":{"instanceId":"run","seq":1,"mode":"presenting","deckId":"deck","slideId":"slide","slideNumber":2,"slideCount":5}}"""
+        assertIs<ClientCommand.Present>(decodeClientCommand(valid))
+        for (invalid in listOf(valid.replace("\"seq\":1", "\"seq\":0"),
+            valid.replace("\"slideNumber\":2", "\"slideNumber\":6"),
+            valid.replace("presenting", "idle"), valid.replace("\"deckId\":", "\"token\":\"secret\",\"deckId\":"))) {
+            assertFailsWith<ConnectionFailure> { decodeClientCommand(invalid) }
+        }
+    }
+
+    @Test
     fun `allowlist accepts authentication heartbeat and two payload-free slide commands`() {
         assertEquals(ClientCommand.Authenticate("secret"),
             decodeClientCommand("""{"v":1,"type":"authenticate","payload":{"token":"secret"}}"""))

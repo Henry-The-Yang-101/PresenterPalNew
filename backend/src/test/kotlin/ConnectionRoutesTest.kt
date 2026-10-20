@@ -158,8 +158,10 @@ class ConnectionRoutesTest {
             for (socket in listOf(pair.desktop, pair.phone)) {
                 socket.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
                 assertEquals("heartbeat.ack", socket.nextEvent().type)
-                socket.close()
             }
+            // Closing desktop emits peer.status to phone; close only after both barriers.
+            pair.desktop.close()
+            pair.phone.close()
         }
     }
 
@@ -333,6 +335,68 @@ class ConnectionRoutesTest {
         desktop.close()
     }
 
+    @Test
+    fun `presentation state and PNG previews stay within the approved pair and resume on reconnect`() = testApplication {
+        backend()
+        val api = apiClient()
+        val pair = api.approvedPair()
+        val other = api.approvedPair()
+        val state = PresentationState("run-1", 1, "presenting", "deck", "slide-5", 5, 5)
+        suspend fun publish(value: PresentationState) {
+            pair.desktop.send(Frame.Text("""{"v":1,"type":"presentation.state","payload":${protocolJson.encodeToString(value)}}"""))
+        }
+        publish(state)
+        assertEquals(state.event(pair.session.sessionId), pair.phone.nextEvent().payload)
+        publish(state.copy(seq = 1, slideNumber = 4)) // Duplicate/old snapshot is ignored.
+        pair.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+        assertEquals("heartbeat.ack", pair.phone.nextEvent().type)
+        val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=")
+        val path = "/v1/previews/${pair.session.sessionId}/run-1/slide-5"
+        assertEquals(HttpStatusCode.Forbidden, api.post(path) {
+            bearerAuth(pair.phoneToken); contentType(ContentType.Image.PNG); setBody(png)
+        }.status)
+        val uploaded = api.post(path) { bearerAuth(pair.session.desktopToken); contentType(ContentType.Image.PNG); setBody(png) }
+        assertEquals(HttpStatusCode.Created, uploaded.status)
+        val metadata = uploaded.body<PreviewMetadata>()
+        assertEquals(metadata.event(pair.session.sessionId), pair.phone.nextEvent().payload)
+        assertEquals(HttpStatusCode.Unauthorized, api.get(metadata.downloadPath).status)
+        assertEquals(HttpStatusCode.Forbidden, api.get(metadata.downloadPath) { bearerAuth(other.phoneToken) }.status)
+        val image = api.get(metadata.downloadPath) { bearerAuth(pair.phoneToken) }
+        assertEquals("no-store", image.headers[HttpHeaders.CacheControl])
+        assertContentEquals(png, image.body<ByteArray>())
+        assertEquals(HttpStatusCode.PayloadTooLarge, api.post(path) {
+            bearerAuth(pair.session.desktopToken); contentType(ContentType.Image.PNG); setBody(ByteArray(MAX_PREVIEW_BYTES + 1))
+        }.status)
+        pair.phone.close()
+        pair.desktop.awaitEvent("peer.status")
+        val resumed = api.connect(pair.phoneToken)
+        resumed.awaitEvent("connection.ready"); resumed.awaitEvent("peer.status")
+        assertEquals(state.event(pair.session.sessionId), resumed.nextEvent().payload)
+        assertEquals(metadata.event(pair.session.sessionId), resumed.nextEvent().payload)
+        publish(PresentationState("run-1", 2, "idle", "deck"))
+        assertEquals("idle", resumed.awaitEvent("presentation.state").payload.mode)
+        assertEquals(HttpStatusCode.NotFound, api.get(metadata.downloadPath) { bearerAuth(pair.phoneToken) }.status)
+        assertEquals(HttpStatusCode.Conflict, api.post(path) {
+            bearerAuth(pair.session.desktopToken); contentType(ContentType.Image.PNG); setBody(png)
+        }.status)
+        other.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+        assertEquals("heartbeat.ack", other.phone.nextEvent().type)
+        resumed.close(); pair.desktop.close(); other.phone.close(); other.desktop.close()
+    }
+
+    @Test
+    fun `phone cannot publish presentation state and pending phone cannot download previews`() = testApplication {
+        backend()
+        val api = apiClient()
+        val pair = api.approvedPair()
+        pair.phone.send(Frame.Text("""{"v":1,"type":"presentation.state","payload":{"instanceId":"run","seq":1,"mode":"idle","deckId":"deck"}}"""))
+        assertEquals("forbidden", pair.phone.nextEvent().payload.error)
+        val waiting = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val pending = api.pair(waiting.code)
+        assertEquals(HttpStatusCode.Forbidden, api.get("/v1/previews/${waiting.sessionId}/unknown") { bearerAuth(pending.phoneToken) }.status)
+        pair.desktop.close()
+    }
+
     private fun ApplicationTestBuilder.backend(
         store: SessionStore? = null,
         settings: ConnectionConfig = testConnectionConfig(),
@@ -370,7 +434,7 @@ class ConnectionRoutesTest {
         }
 
     private data class ApprovedPair(val session: CreateSessionResponse,
-        val desktop: DefaultClientWebSocketSession, val phone: DefaultClientWebSocketSession)
+        val desktop: DefaultClientWebSocketSession, val phone: DefaultClientWebSocketSession, val phoneToken: String)
 
     private suspend fun HttpClient.approvedPair(): ApprovedPair {
         val session = post("/v1/sessions").body<CreateSessionResponse>()
@@ -386,7 +450,7 @@ class ConnectionRoutesTest {
         desktop.awaitEvent("peer.status")
         phone.awaitEvent("pairing.approved")
         phone.awaitEvent("peer.status")
-        return ApprovedPair(session, desktop, phone)
+        return ApprovedPair(session, desktop, phone, pairing.phoneToken)
     }
 
     private suspend fun DefaultClientWebSocketSession.nextEvent(): ConnectionEvent = withTimeout(3_000) {
