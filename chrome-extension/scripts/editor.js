@@ -27,19 +27,21 @@
       } finally { scanning = false; }
     }
     function hide() { overlay?.remove(); overlay = null; }
-    function notice(text) {
+    function notice() {
       if (!overlay) {
         overlay = document.createElement('div'); overlay.id = 'presenter-pal-sync-gate';
-        Object.assign(overlay.style, { position:'fixed', inset:'0', zIndex:'2147483647', background:'rgba(0,0,0,.45)', display:'grid', placeItems:'center' });
-        const box = document.createElement('div'); Object.assign(box.style, { background:'white', color:'#222', padding:'28px', borderRadius:'12px', maxWidth:'420px', font:'16px system-ui' });
-        const title = document.createElement('strong'); title.textContent = 'Preparing phone previews';
-        const message = document.createElement('p'); message.dataset.message = 'true'; message.setAttribute('role','status');
-        const cancel = document.createElement('button'); cancel.textContent = 'Cancel';
+        const box = document.createElement('div'); box.className = 'presenter-pal-sync-card';
+        box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+        box.setAttribute('aria-labelledby', 'presenter-pal-sync-title');
+        const title = document.createElement('h2'); title.id = 'presenter-pal-sync-title'; title.textContent = 'Preparing PresenterPal';
+        const progress = document.createElement('div'); progress.className = 'presenter-pal-sync-progress';
+        progress.setAttribute('role', 'progressbar'); progress.setAttribute('aria-label', 'Preparing PresenterPal');
+        const cancel = document.createElement('button'); cancel.className = 'presenter-pal-sync-cancel'; cancel.textContent = 'Cancel';
         cancel.onclick = () => { send({type:'editor.cancel', requestId: pending?.requestId}); pending = null; hide(); };
-        box.append(title, message, cancel); overlay.append(box); document.documentElement.append(overlay); cancel.focus();
+        box.append(title, progress, cancel); overlay.append(box); document.documentElement.append(overlay); cancel.focus();
       }
-      overlay.querySelector('[data-message]').textContent = text;
     }
+
     function startTarget(event) {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('#punch-start-presentation-left')) return document.querySelector('#punch-start-presentation-left');
