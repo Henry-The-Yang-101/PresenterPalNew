@@ -2,17 +2,12 @@
   const adapter = globalThis.PresenterSlides;
   if (!adapter || !/\/presentation\/(?:u\/\d+\/)?d\//.test(location.pathname)) return;
   let port, observer, poll, reconnect, debounce, last = "", force = false, stopped = false;
-  let previewBusy = false, lastRefresh = 0, lastCatalog = "";
+  let previewBusy = false, lastRefresh = 0;
   const cache = new Map();
   const isTop = window === window.top;
   const send = message => { try { port?.postMessage(message); } catch { /* Worker is restarting. */ } };
+  const editor = globalThis.PresenterEditor?.create(send);
   function sample() {
-    if (isTop) {
-      const slideIds = [...document.querySelectorAll(".punch-filmstrip-thumbnail[data-slide-page-id]")]
-        .map(element => element.getAttribute("data-slide-page-id")).filter(id => adapter.idPattern.test(id)).slice(0, 10_000);
-      const catalog = JSON.stringify(slideIds);
-      if (slideIds.length && (catalog !== lastCatalog || force)) { lastCatalog = catalog; send({ type: "catalog", slideIds }); }
-    }
     const state = adapter.read(document, location);
     if (!state || (!isTop && state.mode !== "presenting")) return;
     const signature = JSON.stringify(state);
@@ -54,27 +49,20 @@
             image.onerror = () => { clearTimeout(timeout); reject(new Error("Invalid SVG image")); };
             image.src = url;
           });
-          stage = "encoding PNG";
+          stage = "encoding WebP";
           const canvas = document.createElement("canvas");
           const box = xml.documentElement.getAttribute("viewBox")?.trim().split(/[ ,]+/).map(Number);
           const ratio = box?.length === 4 && box[2] > 0 && box[3] > 0 ? box[3] / box[2] : image.naturalHeight / image.naturalWidth;
           if (!Number.isFinite(ratio) || ratio <= 0) throw new Error("Invalid dimensions");
-          canvas.width = Math.min(800, Math.round(1600 / ratio));
-          canvas.height = Math.max(1, Math.round(canvas.width * ratio));
+          canvas.width = Math.max(1, Math.min(800, Math.floor(1600 / ratio)));
+          canvas.height = Math.min(1600, Math.max(1, Math.round(canvas.width * ratio)));
           canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-          let dataUrl = canvas.toDataURL("image/png");
-          if (dataUrl.length > 699_074) {
-            const smaller = document.createElement("canvas"); smaller.width = Math.max(1, Math.round(canvas.width / 2)); smaller.height = Math.max(1, Math.round(canvas.height / 2));
-            smaller.getContext("2d").drawImage(canvas, 0, 0, smaller.width, smaller.height);
-            dataUrl = smaller.toDataURL("image/png");
-          }
-          if (dataUrl.length > 699_074) throw new Error("preview too large");
-          item = { dataUrl, contentHash };
+          item = { ...await globalThis.PresenterPreviewCodec.encode(canvas), contentHash };
           cache.delete(slideId); cache.set(slideId, item);
           while (cache.size > 6) cache.delete(cache.keys().next().value);
         } finally { URL.revokeObjectURL(url); }
       }
-      send({ type: "preview", requestId, slideId, dataUrl: item.dataUrl });
+      send({ type: "preview", requestId, slideId, dataUrl: item.dataUrl, width: item.width, height: item.height });
     } catch (error) {
       console.warn("Presenter Pal preview failed during", stage);
       send({ type: "preview", requestId, slideId, error: `Static preview unavailable (${stage}).` });
@@ -85,6 +73,7 @@
     try {
       port = chrome.runtime.connect({ name: "presenter-pal-player" });
       port.onMessage.addListener(message => {
+        editor?.handle(message);
         if (message.type === "sync") schedule(true);
         if (message.type === "navigate") {
           const result = adapter.navigate(document, message.command);
@@ -94,11 +83,12 @@
         if (message.type === "preview.request" && adapter.idPattern.test(message.slideId)) preview(message.slideId, message.requestId, message.svg);
       });
       port.onDisconnect.addListener(() => { port = null; if (!stopped) reconnect = setTimeout(connect, 1000); });
+      editor?.scan(true);
       schedule(true);
     } catch { stop(); } // Invalidated extension context: user must refresh this tab.
   }
   function stop() {
-    stopped = true; observer?.disconnect(); clearInterval(poll); clearTimeout(debounce); clearTimeout(reconnect); port?.disconnect(); cache.clear();
+    stopped = true; observer?.disconnect(); clearInterval(poll); clearTimeout(debounce); clearTimeout(reconnect); port?.disconnect(); cache.clear(); editor?.stop();
   }
   observer = new MutationObserver(() => schedule());
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-posinset", "aria-setsize", "aria-selected", "aria-label", "style", "id"] });

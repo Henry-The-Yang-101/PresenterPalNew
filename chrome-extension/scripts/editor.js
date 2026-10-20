@@ -1,0 +1,88 @@
+(() => {
+  function create(send) {
+    if (!/\/edit(?:$|\/)/.test(location.pathname)) return null;
+    let enabled = false, stopped = false, scanning = false, previous = '', revision = 0, pending = null, bypass = false, overlay;
+    const fingerprint = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2,'0')).join('');
+    async function scan(force = false) {
+      if (stopped || !document.querySelector('#punch-start-presentation-left')) return;
+      if (scanning) { if (force) { await new Promise(resolve => setTimeout(resolve, 50)); return scan(true); } return; }
+      scanning = true;
+      try {
+        const elements = [...document.querySelectorAll('.punch-filmstrip-thumbnail[data-slide-page-id]')];
+        const slides = await Promise.all(elements.map(async el => ({ slideId: el.getAttribute('data-slide-page-id'),
+          signature: await fingerprint(el.querySelector('svg')?.outerHTML ?? el.textContent) })));
+        const catalogUrl = document.querySelector('#punch-html-viewer-link')?.href;
+        const saved = /saved to drive/i.test(document.querySelector('#docs-save-indicator-badge')?.getAttribute('aria-label') ?? '');
+        const value = JSON.stringify({ slides, saved, catalogUrl });
+        if (value !== previous || force) {
+          previous = value; send({ type: 'editor.snapshot', slides, saved, catalogUrl, revision: ++revision });
+        }
+      } finally { scanning = false; }
+    }
+    function hide() { overlay?.remove(); overlay = null; }
+    function notice(text) {
+      if (!overlay) {
+        overlay = document.createElement('div'); overlay.id = 'presenter-pal-sync-gate';
+        Object.assign(overlay.style, { position:'fixed', inset:'0', zIndex:'2147483647', background:'rgba(0,0,0,.45)', display:'grid', placeItems:'center' });
+        const box = document.createElement('div'); Object.assign(box.style, { background:'white', color:'#222', padding:'28px', borderRadius:'12px', maxWidth:'420px', font:'16px system-ui' });
+        const title = document.createElement('strong'); title.textContent = 'Preparing phone previews';
+        const message = document.createElement('p'); message.dataset.message = 'true'; message.setAttribute('role','status');
+        const cancel = document.createElement('button'); cancel.textContent = 'Cancel';
+        cancel.onclick = () => { send({type:'editor.cancel', requestId: pending?.requestId}); pending = null; hide(); };
+        box.append(title, message, cancel); overlay.append(box); document.documentElement.append(overlay); cancel.focus();
+      }
+      overlay.querySelector('[data-message]').textContent = text;
+    }
+    function startTarget(event) {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('#punch-start-presentation-left')) return document.querySelector('#punch-start-presentation-left');
+      const item = target?.closest('[role="menuitem"]');
+      if (item && /^(Slideshow|Start slideshow|Present from beginning|Presenter view)(\s|$)/i.test(item.textContent.trim())) return item;
+      if (event.type === 'keydown' && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) return document.querySelector('#punch-start-presentation-left');
+      return null;
+    }
+    function intercept(event) {
+      if (!enabled || bypass || !document.querySelector('#punch-start-presentation-left')) return;
+      const target = startTarget(event);
+      if (!target) return;
+      if (event.type === 'keydown' && !['Enter',' '].includes(event.key)) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (pending) return;
+      pending = { requestId: crypto.randomUUID(), target };
+      notice('Checking the complete deck and waiting for the phone to confirm its cache…');
+      scan(true).then(() => send({ type:'editor.present', requestId: pending?.requestId }));
+    }
+    for (const type of ['pointerdown','mousedown','mouseup','click','keydown']) window.addEventListener(type, intercept, true);
+    const poll = setInterval(() => scan(), 500);
+    function handle(message) {
+      if (message.type === 'editor.config') { enabled = message.enabled; if (!enabled && pending) { pending = null; hide(); } }
+      if (message.type === 'editor.scan') scan(true);
+      if (message.type === 'editor.confirm') scan(true).then(() => send({ type:'editor.confirm.result', requestId:message.requestId, generation:message.generation }));
+      if (message.type === 'editor.catalog') {
+        try {
+          const xml = new DOMParser().parseFromString(message.html, 'text/html');
+          const sections = [...xml.querySelectorAll('.slide > .slide-content')];
+          const slides = sections.map(el => {
+            const match = el.getAttribute('style')?.match(/background-image:\s*url\(([^)]+)\)/);
+            const url = new URL(match?.[1].replace(/^['"]|['"]$/g, '') ?? '');
+            return { slideId: url.searchParams.get('pageid'), revision: url.searchParams.get('rev') };
+          });
+          if (!slides.length || slides.some(s => !globalThis.PresenterSlides.idPattern.test(s.slideId) || !s.revision) ||
+              new Set(slides.map(s=>s.slideId)).size !== slides.length || new Set(slides.map(s=>s.revision)).size !== 1) throw new Error('Incomplete catalog');
+          send({ type:'editor.catalog.result', requestId:message.requestId, slides:slides.map(s=>s.slideId), revision:slides[0].revision });
+        } catch { send({type:'editor.catalog.result',requestId:message.requestId,error:'Google could not provide a complete slide list.'}); }
+      }
+      if (message.type === 'editor.progress' && pending?.requestId === message.requestId) notice(message.text);
+      if (message.type === 'editor.release' && pending?.requestId === message.requestId) {
+        const target = pending.target; pending = null; hide();
+        if (!target.isConnected) { notice('The presentation control changed. Cancel and click Slideshow again.'); return; }
+        bypass = true;
+        try {
+          for (const type of ['mousedown','mouseup','click']) target.dispatchEvent(new MouseEvent(type, { bubbles:true, cancelable:true, view:window, button:0 }));
+        } finally { bypass = false; }
+      }
+    }
+    return { scan, handle, stop() { stopped = true; clearInterval(poll); hide(); for (const type of ['pointerdown','mousedown','mouseup','click','keydown']) window.removeEventListener(type,intercept,true); } };
+  }
+  globalThis.PresenterEditor = { create };
+})();

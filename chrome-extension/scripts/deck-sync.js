@@ -1,0 +1,147 @@
+import { hash, imageBytes, makeManifest, previewPacket, MAX_DECK_BYTES, MAX_SLIDES } from './preview-wire.js';
+
+// One editor/paired phone per tab. Images are content-addressed; the ordered
+// manifest is authoritative for membership. Nothing is considered synchronized
+// until the phone acknowledges this exact challenge and complete manifest.
+export class DeckSync {
+  constructor({ connection, catalog, render, notify = () => {}, release = () => {}, now = Date.now }) {
+    Object.assign(this, { connection, catalog, render, notify, release, now });
+    this.entries = new Map(); this.order = []; this.fingerprints = new Map(); this.generation = 0;
+    this.saved = false; this.catalogDue = Infinity; this.manifest = null; this.pending = []; this.gate = null;
+  }
+  changed() {
+    this.generation++; this.manifest = null; this.ready = false; this.inFlight = null; this.pending = [];
+    if (this.gate) this.gate.verified = false;
+    this.error = '';
+  }
+  snapshot(value) {
+    const saveChanged = this.saved !== value.saved;
+    this.saved = value.saved; this.catalogUrl = value.catalogUrl;
+    const signatures = new Map(value.slides.map(s => [s.slideId, s.signature]));
+    const changed = [...signatures].filter(([id, sig]) => this.fingerprints.get(id) !== sig).map(([id]) => id);
+    const membership = JSON.stringify([...signatures.keys()]) !== JSON.stringify([...this.fingerprints.keys()]);
+    if (changed.length || membership || saveChanged) {
+      this.changed();
+      for (const id of changed) {
+        const entry = this.entries.get(id);
+        if (entry) { entry.dirty = true; entry.due = this.now() + 3000; }
+      }
+      this.catalogDue = this.now() + 3000;
+    }
+    this.fingerprints = signatures;
+  }
+  reconnect() {
+    this.changed(); this.catalogDue = this.now() + 3000;
+  }
+  begin(requestId) {
+    this.changed(); this.gate = { requestId, verified: false };
+    for (const entry of this.entries.values()) { entry.dirty = true; entry.due = this.now() + 3000; }
+    this.catalogDue = this.now() + 3000;
+  }
+  cancel() { this.gate = null; }
+  fail(message) { this.error = message; this.notify(message, this.gate?.requestId); }
+  async refreshCatalog() {
+    const generation = this.generation;
+    const value = await this.catalog(this.catalogUrl);
+    if (generation !== this.generation) return false;
+    if (!value.slides.length || value.slides.length > MAX_SLIDES || new Set(value.slides).size !== value.slides.length) throw new Error('This deck exceeds the 500-slide preview limit or its slide list is incomplete.');
+    // Visible editor IDs must agree with the saved full catalog. A mismatch
+    // means Google has not saved the latest add/delete/reorder operation yet.
+    const visible = [...this.fingerprints.keys()];
+    if (visible.some(id => !value.slides.includes(id)) ||
+        JSON.stringify(value.slides.filter(id => visible.includes(id))) !== JSON.stringify(visible)) {
+      this.catalogDue = this.now() + 3000; return false;
+    }
+    const newRevision = value.revision !== this.serverRevision;
+    for (const id of this.entries.keys()) if (!value.slides.includes(id)) this.entries.delete(id);
+    for (const id of value.slides) {
+      if (!this.entries.has(id)) this.entries.set(id, { dirty: true, due: this.now() });
+      if (newRevision) { this.entries.get(id).dirty = true; this.entries.get(id).due = this.now(); }
+    }
+    this.order = value.slides; this.serverRevision = value.revision; this.catalogDue = Infinity;
+    return true;
+  }
+  async publish(force = false) {
+    if (!this.order.length) return;
+    const generation = this.generation;
+    const slides = this.order.map(slideId => {
+      const entry = this.entries.get(slideId);
+      return entry.dirty || !entry.bytes ? { slideId, contentHash:null, width:0, height:0, byteLength:0 }
+        : { slideId, contentHash:entry.contentHash, width:entry.width, height:entry.height, byteLength:entry.bytes.length };
+    });
+    const manifest = await makeManifest(this.deckId, slides);
+    if (generation !== this.generation) return;
+    if (!force && this.manifest?.manifestHash === manifest.manifestHash) return;
+    if (!this.connection.sendPreviewMessage('previews.manifest', manifest)) return;
+    this.manifest = manifest; this.ready = false; this.inFlight = null; this.pending = []; this.lastProgress = this.now();
+  }
+  async tick() {
+    if (this.busy || this.error || !this.connection.canPresent() || !this.connection.capabilities.includes('previews.ws.v1')) return;
+    this.busy = true;
+    try {
+      if (!this.saved || !this.catalogUrl) { this.notify('Waiting for Google Slides to finish saving…', this.gate?.requestId); return; }
+      if (this.catalogDue !== Infinity) {
+        if (this.now() < this.catalogDue || !await this.refreshCatalog()) return;
+      }
+      const todo = this.order.find(id => this.entries.get(id).dirty && this.entries.get(id).due <= this.now());
+      if (todo) {
+        const generation = this.generation, entry = this.entries.get(todo);
+        this.notify(`Preparing slide ${this.order.indexOf(todo) + 1} of ${this.order.length}…`, this.gate?.requestId);
+        const result = await this.render(todo);
+        const bytes = imageBytes(result.dataUrl), contentHash = await hash(bytes);
+        if (generation !== this.generation || this.entries.get(todo) !== entry) return;
+        if ([...this.entries.values()].reduce((n,e) => n + (e === entry ? 0 : e.bytes?.length ?? 0), bytes.length) > MAX_DECK_BYTES) throw new Error('This deck exceeds the 32 MiB phone-preview budget.');
+        Object.assign(entry, { bytes, contentHash, width:result.width, height:result.height, dirty:false });
+        await this.publish();
+        return;
+      }
+      if (this.order.some(id => this.entries.get(id).dirty)) return;
+      if (this.gate && !this.gate.verified) {
+        const generation = this.generation, revision = this.serverRevision;
+        this.notify('Verifying the saved deck before starting…', this.gate.requestId);
+        if (!await this.refreshCatalog() || generation !== this.generation || revision !== this.serverRevision) return;
+        this.gate.verified = true;
+        // Fresh nonce forces a real cache check even when every byte is unchanged.
+        await this.publish(true);
+      } else if (!this.manifest) await this.publish();
+      if (!this.connection.state.peerConnected) {
+        this.notify('Connect the paired phone to finish synchronizing previews.', this.gate?.requestId); return;
+      }
+      if (this.inFlight || (!this.ready && this.manifest && this.now() - this.lastProgress > 30_000)) {
+        if (this.now() - this.lastProgress > 30_000) {
+          this.fail('The phone has not confirmed its preview cache. It needs support for the previews.ws.v1 contract. Cancel and retry after reconnecting.');
+        }
+        return;
+      }
+      if (this.pending.length && this.manifest) {
+        const contentHash = this.pending[0];
+        const entry = [...this.entries.values()].find(e => !e.dirty && e.contentHash === contentHash);
+        if (entry && this.connection.sendPreviewBytes(previewPacket(this.manifest, contentHash, entry.bytes))) {
+          this.pending.shift(); this.inFlight = contentHash; this.lastProgress = this.now();
+        }
+      }
+    } catch (error) { this.fail(error.message || 'Preview synchronization failed. Cancel and retry.'); }
+    finally { this.busy = false; }
+  }
+  receive(event) {
+    const p = event.payload, m = this.manifest;
+    if (event.type === 'previews.error') { this.reconnect(); return; }
+    if (!m || p.syncId !== m.syncId) return;
+    if (event.type === 'previews.request' && p.manifestHash === m.manifestHash && Array.isArray(p.hashes) &&
+        p.hashes.length <= MAX_SLIDES && p.hashes.every(h => m.slides.some(s => s.contentHash === h))) {
+      this.pending = [...new Set(p.hashes)]; this.inFlight = null; this.ready = false; this.lastProgress = this.now();
+    }
+    if (event.type === 'previews.received' && p.contentHash === this.inFlight) { this.inFlight = null; this.lastProgress = this.now(); }
+    if (event.type === 'previews.ready' && p.manifestHash === m.manifestHash && !this.inFlight && !this.pending.length &&
+        m.slides.every(s => s.contentHash) && !this.order.some(id => this.entries.get(id).dirty) && this.catalogDue === Infinity) {
+      this.ready = true;
+      this.notify(`Phone previews synchronized (${m.slides.length} slides).`, this.gate?.requestId);
+      if (this.gate?.verified && this.saved) this.release(this.gate.requestId, this.generation);
+    }
+  }
+  confirm(requestId, generation) {
+    if (this.gate?.requestId !== requestId || !this.gate.verified || !this.ready || !this.saved || this.generation !== generation ||
+        !this.connection.state.peerConnected || !this.connection.canPresent()) return false;
+    this.gate = null; return true;
+  }
+}

@@ -1,5 +1,7 @@
 // Node 22+ live deployment check. Creates two temporary pairs, then deletes them.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { makeManifest, hash, previewPacket, readPreviewPacket } from '../../chrome-extension/scripts/preview-wire.js';
 
 const base = new URL(process.argv[2] ?? 'https://presenter-pal.duckdns.org');
 const wsUrl = new URL('/v1/ws', base);
@@ -24,11 +26,12 @@ async function api(path, method, status, body, token) {
 async function connect(token) {
   const ws = new WebSocket(wsUrl);
   sockets.push(ws);
+  ws.binaryType = "arraybuffer";
   const inbox = [];
   const waiters = [];
   const closed = new Promise(resolve => ws.addEventListener('close', resolve, { once: true }));
   ws.addEventListener('message', ({ data }) => {
-    const message = JSON.parse(data);
+    const message = typeof data === "string" ? JSON.parse(data) : {v:1,type:"previews.binary",payload:data};
     assert.equal(message.v, 1);
     const index = waiters.findIndex(item => item.type === message.type);
     if (index < 0) inbox.push(message);
@@ -114,6 +117,32 @@ try {
     await navigate(pair, 'slide.next');
     await navigate(pair, 'slide.previous');
   }
+  const previewPair = pairs[0];
+  assert.ok(previewPair.desktop.ready.capabilities.includes('previews.ws.v1'));
+  const bytes = new Uint8Array(await readFile(new URL('../src/test/resources/preview-lossy.webp',import.meta.url)));
+  const contentHash = await hash(bytes);
+  const manifest = await makeManifest('smoke-deck',[{slideId:'one',contentHash,width:8,height:5,byteLength:bytes.length}]);
+  const send = (socket,type,payload) => socket.ws.send(JSON.stringify({v:1,type,payload}));
+  send(previewPair.desktop,'previews.manifest',manifest);
+  assert.equal((await previewPair.phone.event('previews.manifest')).manifestHash,manifest.manifestHash);
+  send(previewPair.phone,'previews.request',{syncId:manifest.syncId,manifestHash:manifest.manifestHash,hashes:[contentHash]});
+  await previewPair.desktop.event('previews.request');
+  previewPair.desktop.ws.send(previewPacket(manifest,contentHash,bytes));
+  const image = await readPreviewPacket(await previewPair.phone.event('previews.binary'),manifest);
+  assert.deepEqual(image.bytes,bytes);
+  send(previewPair.phone,'previews.received',{syncId:manifest.syncId,contentHash});
+  await previewPair.desktop.event('previews.received');
+  send(previewPair.phone,'previews.ready',{syncId:manifest.syncId,manifestHash:manifest.manifestHash});
+  await previewPair.desktop.event('previews.ready');
+  const reordered = await makeManifest('smoke-deck',[...manifest.slides.map(s=>({...s,slideId:'duplicate'})),...manifest.slides]);
+  send(previewPair.desktop,'previews.manifest',reordered);
+  await previewPair.phone.event('previews.manifest');
+  send(previewPair.phone,'previews.ready',{syncId:reordered.syncId,manifestHash:reordered.manifestHash});
+  await previewPair.desktop.event('previews.ready'); // cached image reused for two slide IDs, no binary resend
+  const heartbeatText = JSON.stringify({v:1,type:'heartbeat'});
+  previewPair.desktop.ws.send(heartbeatText.padEnd(524288,' '));
+  await previewPair.desktop.event('heartbeat.ack');
+  assert.equal(pairs[1].phone.inbox.some(e=>e.type.startsWith('previews.')),false);
   for (const pair of pairs) {
     await heartbeat(pair.desktop, pair.session.sessionId);
     await heartbeat(pair.phone, pair.session.sessionId);
@@ -156,7 +185,7 @@ try {
   await api(`/v1/sessions/${pairs[1].session.sessionId}`, 'DELETE', 204, undefined, pairs[1].session.desktopToken);
   await pairs[1].desktop.event('session.ended');
   await pairs[1].phone.event('session.ended');
-  console.log(`PASS: ${base.protocol === 'https:' ? 'HTTPS/WSS' : 'HTTP/WS'}, two isolated pairs, approval gates, next/prev relay, heartbeat, reconnect, offline errors, allowlist, and termination`);
+  console.log(`PASS: ${base.protocol === 'https:' ? 'HTTPS/WSS' : 'HTTP/WS'}, two isolated pairs, approval gates, next/prev relay, binary WebP cache handshake, exact 512 KiB message, heartbeat, reconnect, offline errors, allowlist, and termination`);
 } finally {
   for (const session of sessions) {
     await fetch(new URL(`/v1/sessions/${session.sessionId}`, base), {

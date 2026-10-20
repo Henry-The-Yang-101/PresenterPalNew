@@ -32,7 +32,10 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
     try {
         coroutineScope {
             val sender = launch {
-                for (event in connection.events) sendEvent(event)
+                for (event in connection.events) {
+                    try { sendEvent(event) }
+                    finally { event.binary?.let(connection::previewSent) }
+                }
                 close(CloseReason(CloseReason.Codes.NORMAL, "Connection ended"))
             }
             try {

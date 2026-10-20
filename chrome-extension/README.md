@@ -49,31 +49,36 @@ exit sends `mode: "idle"`. Reconnect requests a fresh observation. An animation
 step or navigation boundary can produce another state with the same slide ID.
 This is an observation, not a per-command execution acknowledgement.
 
-The worker exports the requested slide as SVG using the existing Google session,
-without changing the audience's slide. The player validates that the SVG is
-self-contained and rasterizes it to PNG, normally 800 pixels wide, with a smaller
-fallback for large images. This avoids the missing image/font dependencies in raw
-filmstrip thumbnails. PNG bytes go through authenticated HTTP; the backend sends
-`preview.available` metadata to the paired phone. See
-[the backend contract](../backend/README.md#presentation-state-and-static-previews).
+The editor watches slide content and waits three seconds after changes plus Google's
+Saved to Drive status. The signed-in HTML presentation view supplies the full saved
+slide order and revision; SVG export supplies self-contained images without moving
+the editor or audience. Images are WebP, normally 800 pixels wide, starting at
+quality 100 and reducing by five until they fit the 511 KiB image budget. A final
+resize fallback handles pathological inputs. The complete binary WebSocket message
+fits 512 KiB, including its metadata header. Quality 100 is still a lossy setting.
 
-Current-slide previews have priority. Visible filmstrip neighbors are prefetched
-as hints; they are not promised to be the next navigable slide. No `nextSlideId`
-is guessed. The player caches six rasterizations by slide ID and SVG content
-hash; exports are refreshed at most every 30 seconds per cached slide, and
-unchanged PNG bytes are not uploaded again while retained in the session cache. Only one
-export/render/upload job runs per tab, and stale run results are ignored. The
-backend retains at most 12 previews per session, with byte limits and session
-expiry. Export failures leave navigation and state synchronization available.
+The extension publishes a manifest of stable slide IDs, ordered membership, sizes,
+and image hashes. The phone requests only missing content hashes, so rearranging,
+duplicating, or deleting slides does not resend unchanged images. Jobs are serial,
+with one image awaiting a phone receipt at a time. The worker holds at most 32 MiB
+of preview bytes per tab; decks beyond 500 slides or that budget fail explicitly.
+The backend relays bytes without an image cache or preview HTTP routes.
 
-The updated backend must be deployed for delivery. Capability negotiation keeps
-an older backend connected and shows that an update is required. The phone app's
-preview UI and state consumers are separate work; this change does not implement
-them. A separate presentation tab has its own session; automatic handoff from an
-editor tab or presenter-view window is not implemented. Large/virtualized decks,
-skipped-slide ordering, restricted-export decks, and non-English Slides UI have
-not been validated. Google selectors/export endpoints are undocumented and may
-change. Static images do not reproduce animation steps, video, or GIF playback.
+While a pairing session exists, the Slideshow button and recognized presentation
+shortcuts/menu actions wait behind a synchronization overlay. The extension checks
+all exports again and verifies the saved revision stayed stable, then sends a fresh
+cache challenge. Only the phone's acknowledgement of the exact complete manifest
+releases Present. Cancel returns to editing; ending pairing restores ordinary
+Slides behavior. Old phone apps cannot acknowledge this contract and will be
+blocked until updated. See [the phone contract](../docs/PREVIEW_PROTOCOL.md).
+
+The phone app is deliberately unchanged. Native WebP decoding and the manifest/
+receipt handshake must be added there. This editor gate does not intercept direct
+navigation to presentation URLs, another tab/browser, or external launch mechanisms.
+Presenter-view windows do not automatically inherit this tab's pairing. English
+save/menu labels and Google's unofficial DOM/export endpoints may change; large
+virtualized decks and restricted exports need broader live validation. Static
+previews do not reproduce animation steps, video, or GIF playback.
 
 ## Verification
 
@@ -124,7 +129,10 @@ the default fetch to the worker global and covered by a regression test. Socket
 retry/expiry/error behavior has automated coverage; network-outage and browser
 restart recovery have not been exercised manually.
 
-### Live presentation verification on October 20, 2026
+### Earlier PNG/HTTP verification on October 20, 2026
+
+This section records the previous transport implementation, now replaced by the
+WebSocket protocol above.
 
 Tested the unpacked extension in the existing signed-in five-slide Google Slides
 tab against a local Ktor backend and simulated phone, with the dialog closed:
@@ -149,12 +157,12 @@ For repeatable testing with Node 22+:
 
 ```sh
 node chrome-extension/scripts/verify-presentation.mjs 0042
-# Optional: backend URL and a directory for verified PNG downloads
+# Optional: backend URL and a directory for verified WebP images
 node chrome-extension/scripts/verify-presentation.mjs 0042 http://127.0.0.1:8080 /tmp/presenter-previews
 ```
 
 The interactive helper prints the matching phrase; approve it in Slides, then
-use `next`, `previous`, `reconnect`, or `end`. It checks downloaded PNG dimensions,
-size, and SHA-256 against the metadata. Use desktop keys too and compare state
+use `next`, `previous`, `reconnect`, or `end`. It checks binary WebP dimensions, size, and SHA-256 against the manifest,
+requests missing images, and acknowledges the complete ordered cache. Use desktop keys too and compare state
 events. A local browser test also needs a temporary localhost backend URL and
 host permission in the unpacked extension; restore both before committing.

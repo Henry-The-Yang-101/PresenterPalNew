@@ -1,6 +1,6 @@
 // Interactive phone for live extension/backend verification. Node 22+, no deps.
-// Credentials remain in memory. Optional output directory saves fetched PNGs.
-import { createHash } from "node:crypto";
+// Credentials remain in memory. Optional output directory saves received WebP images.
+import { hash, canonicalManifest, readPreviewPacket } from "./preview-wire.js";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -16,11 +16,14 @@ if (!response.ok) throw new Error("Pairing failed; check the code.");
 const pairing = await response.json();
 console.log(`Compare this phrase and approve in Slides: ${pairing.matchingPhrase}`);
 console.log("Commands: next, previous, reconnect, end. Desktop keys should produce the same state messages.");
+const cache = new Map(); let manifest, receivedBytes = 0;
 let socket, approved = false, lastState, reconnecting = false, ending = false;
 function connect() {
   socket = new WebSocket(`${base.replace(/^http/, "ws")}/v1/ws`);
+  socket.binaryType = "arraybuffer";
   socket.onopen = () => socket.send(JSON.stringify({ v: 1, type: "authenticate", payload: { token: pairing.phoneToken } }));
-  socket.onmessage = ({ data }) => receive(JSON.parse(data)).catch(() => console.error("FAIL: preview verification or download failed."));
+  let receiving = Promise.resolve();
+  socket.onmessage = ({ data }) => { receiving = receiving.then(() => typeof data === 'string' ? receive(JSON.parse(data)) : receiveImage(data)).catch(error => console.error('FAIL:', error.message)); };
   socket.onerror = () => console.error("Phone socket failed.");
   socket.onclose = () => {
     approved = false;
@@ -37,18 +40,33 @@ async function receive(event) {
     if (lastState?.instanceId === p.instanceId && p.seq <= lastState.seq) throw new Error("Out-of-order state");
     lastState = p;
   }
-  if (event.type === "preview.available") {
-    const expected = `/v1/previews/${pairing.sessionId}/${p.previewId}`;
-    if (p.downloadPath !== expected || !/^[a-f0-9]{64}$/.test(p.previewId) || !/^[A-Za-z0-9_.-]{1,160}$/.test(p.slideId)) throw new Error("Invalid metadata");
-    const image = await fetch(`${base}${expected}`, { headers: { Authorization: `Bearer ${pairing.phoneToken}` } });
-    if (!image.ok || !image.headers.get("content-type")?.startsWith("image/png")) throw new Error("Image unavailable");
-    const bytes = Buffer.from(await image.arrayBuffer());
-    if (bytes.length > 524_288 || createHash("sha256").update(bytes).digest("hex") !== p.contentHash ||
-      bytes.readUInt32BE(16) !== p.width || bytes.readUInt32BE(20) !== p.height) throw new Error("Image does not match metadata");
-    if (outputDirectory) { await mkdir(outputDirectory, { recursive: true }); await writeFile(join(outputDirectory, `${p.slideId}.png`), bytes); }
-    console.log(`PASS: ${p.slideId}, ${p.width} × ${p.height}, ${bytes.length} bytes, SHA-256 verified.`);
+  if (event.type === 'previews.manifest') {
+    if (await hash(new TextEncoder().encode(canonicalManifest(p.deckId,p.slides))) !== p.manifestHash) throw new Error('Manifest hash mismatch');
+    manifest = p;
+    const referenced = new Set(p.slides.map(s=>s.contentHash));
+    for(const key of cache.keys()) if(!referenced.has(key))cache.delete(key);
+    const missing = [...new Set(p.slides.filter(s=>s.contentHash && !cache.has(s.contentHash)).map(s=>s.contentHash))];
+    if(missing.length) send('previews.request',{syncId:p.syncId,manifestHash:p.manifestHash,hashes:missing});
+    else confirm();
   }
 }
+function send(type,payload) { socket.send(JSON.stringify({v:1,type,payload})); }
+function confirm() {
+  if(manifest?.slides.every(s=>s.contentHash && cache.has(s.contentHash))) {
+    send('previews.ready',{syncId:manifest.syncId,manifestHash:manifest.manifestHash});
+    console.log(`PASS: complete ordered cache (${manifest.slides.length} slides), ${receivedBytes} image bytes received this run.`);
+  }
+}
+async function receiveImage(data) {
+  const result = await readPreviewPacket(data,manifest);
+  if(!result)return;
+  cache.set(result.header.contentHash,result.bytes); receivedBytes+=result.bytes.length;
+  send('previews.received',{syncId:manifest.syncId,contentHash:result.header.contentHash});
+  if(outputDirectory){ await mkdir(outputDirectory,{recursive:true}); await writeFile(join(outputDirectory,`${result.header.contentHash}.webp`),result.bytes); }
+  console.log(`PASS: binary WebP ${result.bytes.length} bytes, SHA-256 and dimensions verified.`);
+  confirm();
+}
+
 async function end() {
   if (ending) return;
   ending = true;

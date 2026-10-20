@@ -180,7 +180,7 @@ test("state publication requires a capable authenticated backend and never persi
   assert.equal(h.connection.sendPresentation(state), false);
   socket.event('connection.ready', {role:'desktop',state:'approved'});
   assert.equal(h.connection.sendPresentation(state), false); // Old backend stays connected.
-  h.connection.capabilities = ['presentation.state','preview.http'];
+  h.connection.capabilities = ['presentation.state','previews.ws.v1'];
   assert.equal(h.connection.sendPresentation(state), true);
   assert.deepEqual(socket.sent.at(-1), {v:1,type:'presentation.state',payload:state});
   h.connection.update({preview:'data:image/png;base64,test'});
@@ -190,23 +190,16 @@ test("state publication requires a capable authenticated backend and never persi
   assert.equal(h.connection.sendPresentation(state), false);
 });
 
-test("preview uploads use authenticated HTTP and skip unchanged bytes until reconnect", async () => {
+test("preview metadata and bytes use the authenticated WebSocket without HTTP uploads", async () => {
   const h = harness(); await h.connection.start(); const socket = h.sockets[0]; socket.open();
-  socket.event('connection.ready', {role:'desktop',state:'approved',capabilities:['presentation.state','preview.http']});
-  const state = {instanceId:'run',slideId:'slide'};
-  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=';
-  const before = socket.sent.length;
-  assert.equal(await h.connection.uploadPreview(state,png),true);
-  assert.equal(await h.connection.uploadPreview(state,png),true);
-  assert.equal(h.requests.length,2); // Create session + one upload.
-  assert.equal(socket.sent.length,before); // No image frame/base64 on WebSocket.
-  assert.equal(h.requests[1].options.headers.Authorization,'Bearer secret');
-  assert.equal(h.requests[1].options.headers['Content-Type'],'image/png');
-  assert.ok(h.requests[1].options.body instanceof Uint8Array);
-  socket.close(); h.scheduled.get(h.connection.retryTimer).fn();
-  h.sockets[1].event('connection.ready',{role:'desktop',state:'approved',capabilities:['presentation.state','preview.http']});
-  assert.equal(await h.connection.uploadPreview(state,png),true);
-  assert.equal(h.requests.length,3);
-  h.connection.finish();
-  assert.equal(h.connection.previewHashes.size,0);
+  socket.event('connection.ready', {role:'desktop',state:'approved',capabilities:['presentation.state','previews.ws.v1']});
+  socket.event('peer.status',{peerConnected:true});
+  const payload = {deckId:'deck',syncId:'sync',manifestHash:'hash',slides:[]};
+  assert.equal(h.connection.sendPreviewMessage('previews.manifest',payload),true);
+  assert.deepEqual(socket.sent.at(-1),{v:1,type:'previews.manifest',payload});
+  const frames=[];socket.send = bytes => frames.push(bytes);
+  assert.equal(h.connection.sendPreviewBytes(new Uint8Array(100)),true);
+  assert.equal(h.connection.sendPreviewBytes(new Uint8Array(524289)),false);
+  assert.equal(frames.length,1);assert.equal(h.requests.length,1);
+  socket.close();assert.equal(h.connection.sendPreviewBytes(new Uint8Array(100)),false);
 });

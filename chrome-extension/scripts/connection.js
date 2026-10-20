@@ -7,10 +7,9 @@ const RECONNECT_GRACE_MS = 300_000;
 export class PresenterConnection {
   constructor({ fetch = globalThis.fetch.bind(globalThis), WebSocket = globalThis.WebSocket,
     save = async () => {}, publish = () => {}, onSlide = () => {}, now = Date.now,
-    timers = globalThis, onSync = () => {}, backendUrl = BACKEND_URL } = {}) {
-    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, now, timers, onSync, backendUrl });
+    timers = globalThis, onPreview = () => {}, onSync = () => {}, backendUrl = BACKEND_URL } = {}) {
+    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, now, timers, onPreview, onSync, backendUrl });
     this.capabilities = [];
-    this.previewHashes = new Map();
     this.state = { status: "idle", approved: false, peerConnected: false, requests: [], error: "" };
     this.session = null;
     this.socket = null;
@@ -116,7 +115,6 @@ export class PresenterConnection {
         case "connection.ready":
           if (payload.role !== "desktop") return this.finish("Unexpected connection role. Create a new code.");
           this.capabilities = Array.isArray(payload.capabilities) ? payload.capabilities : [];
-          this.previewHashes.clear();
           this.clearTimer("authTimer");
           this.retry = 0;
           this.reconnectUntil = 0;
@@ -132,6 +130,10 @@ export class PresenterConnection {
           }, (this.state.approved ? this.session.sessionExpiresAt : this.session.codeExpiresAt) - this.now());
           this.onSync();
           break;
+        case "previews.request":
+        case "previews.received":
+        case "previews.ready":
+        case "previews.error": this.onPreview(event); break;
         case "heartbeat.ack": this.lastAck = this.now(); break;
         case "pairing.requested":
           if (!this.state.requests.some(request => request.requestId === payload.requestId)) {
@@ -194,25 +196,17 @@ export class PresenterConnection {
     catch { return false; }
   }
 
-  async uploadPreview(state, dataUrl) {
-    if (!this.canPresent() || !this.capabilities.includes("preview.http")) return false;
-    if (typeof dataUrl !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(dataUrl) || dataUrl.length > 699_074) return false;
-    const session = this.session;
-    const bytes = Uint8Array.from(atob(dataUrl.split(",")[1]), char => char.charCodeAt(0));
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const hash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-    const key = `${session.sessionId}:${state.instanceId}:${state.slideId}`;
-    if (session !== this.session || !this.canPresent()) return false;
-    if (this.previewHashes.get(key) === hash) return session === this.session;
-    const path = `/v1/previews/${encodeURIComponent(session.sessionId)}/${encodeURIComponent(state.instanceId)}/${encodeURIComponent(state.slideId)}`;
-    const response = await this.fetch(`${this.backendUrl}${path}`, { method: "POST", cache: "no-store",
-      signal: AbortSignal.timeout(15_000), headers: { "Content-Type": "image/png", Authorization: `Bearer ${session.desktopToken}` }, body: bytes });
-    if (!response.ok) throw new Error("Preview upload failed");
-    if (session !== this.session) return false;
-    this.previewHashes.delete(key);
-    this.previewHashes.set(key, hash);
-    while (this.previewHashes.size > 12) this.previewHashes.delete(this.previewHashes.keys().next().value);
-    return true;
+  sendPreviewMessage(type, payload) {
+    if (!this.canPresent() || !this.capabilities.includes("previews.ws.v1") || !this.socket || this.socket.bufferedAmount > 65_536) return false;
+    const data = JSON.stringify({ v: 1, type, payload });
+    if (new TextEncoder().encode(data).length > 524_288) return false;
+    try { this.socket.send(data); return true; } catch { return false; }
+  }
+
+  sendPreviewBytes(bytes) {
+    if (!this.canPresent() || !this.state.peerConnected || !this.capabilities.includes("previews.ws.v1") ||
+        !this.socket || this.socket.bufferedAmount > 65_536 || bytes.byteLength > 524_288) return false;
+    try { this.socket.send(bytes); return true; } catch { return false; }
   }
 
   async decide(requestId, approved) {
@@ -247,7 +241,6 @@ export class PresenterConnection {
     socket?.close();
     this.session = null;
     this.capabilities = [];
-    this.previewHashes.clear();
     this.retry = 0;
     this.reconnectUntil = 0;
     this.update({ preview: null, previewStatus: "", presentationSupported: false, status: error ? "ended" : "idle", approved: false, peerConnected: false, requests: [], error });

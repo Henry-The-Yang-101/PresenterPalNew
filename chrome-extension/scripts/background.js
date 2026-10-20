@@ -1,11 +1,13 @@
 import { PresenterConnection } from "./connection.js";
 import { PresentationCoordinator } from "./presentation.js";
 import "./slides-adapter.js";
+import { DeckSync } from "./deck-sync.js";
 
 const presentations = new Map();
-const previewJobs = new Map();
-const previewSent = new Map();
-const catalogs = new Map();
+const decks = new Map();
+const editors = new Map();
+const jobs = new Map();
+const presence = new Map();
 
 const connections = new Map();
 const subscribers = new Map();
@@ -24,7 +26,8 @@ async function getConnection(tabId) {
   await storageReady;
   if (connections.has(tabId)) return connections.get(tabId);
   const connection = new PresenterConnection({
-    onSync: () => { previewSent.delete(tabId); presentations.get(tabId)?.sync(); },
+    onSync: () => { decks.get(tabId)?.reconnect(); presentations.get(tabId)?.sync(); },
+    onPreview: event => decks.get(tabId)?.receive(event),
     onSlide: command => {
       if (!presentations.get(tabId)?.navigate(command)) connection.update({ presentationError: "Start a slideshow in this tab to use phone controls." });
       for (const port of subscribers.get(tabId) ?? []) {
@@ -34,6 +37,10 @@ async function getConnection(tabId) {
     save: stored => stored ? chrome.storage.session.set({ [key(tabId)]: stored })
       : chrome.storage.session.remove(key(tabId)),
     publish: state => {
+      const signature = `${state.status}:${state.approved}:${state.peerConnected}`;
+      if (presence.get(tabId) !== signature) { presence.set(tabId, signature); decks.get(tabId)?.reconnect(); }
+      try { editors.get(tabId)?.postMessage({ type: 'editor.config', enabled: !!connection.session }); } catch {}
+
       for (const port of subscribers.get(tabId) ?? []) {
         try { port.postMessage({ type: "state", state }); } catch { /* Disconnected UI. */ }
       }
@@ -63,43 +70,48 @@ async function exportSvg(senderUrl, slideId) {
   return new Blob(chunks).text();
 }
 
-function requestPreviews(tabId, port, observed) {
-  const connection = connections.get(tabId);
-  if (!connection?.canPresent() || !connection.capabilities.includes("preview.http") || !port || previewJobs.has(tabId)) return;
-  const ids = catalogs.get(tabId) ?? [];
-  const index = ids.indexOf(observed.slideId);
-  // Filmstrip neighbors are prefetch hints, never claimed as the next
-  // navigable slide (skipped slides and virtualization can change that).
-  const candidates = [observed.slideId, ...(index >= 0 ? [ids[index + 1], ids[index - 1]].filter(Boolean) : [])];
-  if (!previewSent.has(tabId)) previewSent.set(tabId, new Map());
-  const sent = previewSent.get(tabId);
-  if (!connection.state.preview && Date.now() - (sent.get(`${observed.instanceId}:${observed.slideId}`) ?? 0) < 30_000) {
-    connection.update({ previewStatus: "Static preview cached" });
-  }
-  const slideId = candidates.find(id => Date.now() - (sent.get(`${observed.instanceId}:${id}`) ?? 0) >= 30_000);
-  if (!slideId) return;
-  const state = { ...observed, slideId };
-  const cacheKey = `${state.instanceId}:${slideId}`;
+function askEditor(tabId, message) {
+  const port = editors.get(tabId);
+  if (!port) return Promise.reject(new Error('Open the Slides editor to prepare previews.'));
   const requestId = crypto.randomUUID();
-  const timer = setTimeout(() => { if (previewJobs.get(tabId)?.requestId === requestId) previewJobs.delete(tabId); }, 45_000);
-  previewJobs.set(tabId, { port, state, requestId, timer });
-  // Downloads redirect away from the content-script origin. The worker uses
-  // explicit Google host access; credentials never leave the browser.
-  exportSvg(port.sender.url, state.slideId).then(svg => {
-    if (previewJobs.get(tabId)?.requestId === requestId) port.postMessage({ type: "preview.request", slideId: state.slideId, requestId, svg });
-  }).catch(error => {
-    clearTimeout(timer);
-    if (previewJobs.get(tabId)?.requestId !== requestId) return;
-    previewJobs.delete(tabId);
-    sent.set(cacheKey, Date.now());
-    console.warn("Presenter Pal export failed", error.message);
-    const presentation = presentations.get(tabId);
-    if (presentation?.latest?.slideId === state.slideId) {
-      connection.update({ previewStatus: "Google could not export this slide. Retry after checking access to this deck." });
-    }
-    if (presentation?.latest?.mode === "presenting") requestPreviews(tabId, presentation.active, presentation.latest);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { jobs.delete(requestId); reject(new Error('Google Slides preview preparation timed out. Cancel and retry.')); }, 45_000);
+    jobs.set(requestId, { port, resolve, reject, timer });
+    try { port.postMessage({ ...message, requestId }); }
+    catch { clearTimeout(timer); jobs.delete(requestId); reject(new Error('Slides editor disconnected.')); }
   });
 }
+function getDeck(tabId, deckId) {
+  if (decks.has(tabId)) return decks.get(tabId);
+  const deck = new DeckSync({
+    connection: connections.get(tabId),
+    catalog: async catalogUrl => {
+      const url = new URL(catalogUrl);
+      if (url.origin !== 'https://docs.google.com' || !url.pathname.includes(`/d/${deckId}/htmlpresent`)) throw new Error('Invalid Slides catalog');
+      const response = await fetch(url, { credentials:'include', cache:'no-store', signal:AbortSignal.timeout(15_000) });
+      if (!response.ok) throw new Error('Google could not export the slide list.');
+      const reader = response.body.getReader(); const chunks = []; let length = 0;
+      try { for (;;) { const {done,value} = await reader.read(); if (done) break; length += value.length;
+        if (length > 8 * 1024 * 1024) throw new Error('Slide catalog too large.'); chunks.push(value); } }
+      finally { await reader.cancel(); }
+      return askEditor(tabId, { type:'editor.catalog', html:await new Blob(chunks).text() });
+    },
+    render: async slideId => {
+      const port = editors.get(tabId);
+      const svg = await exportSvg(port.sender.url, slideId);
+      return askEditor(tabId, { type:'preview.request', slideId, svg });
+    },
+    notify: (text, requestId) => {
+      if (connections.get(tabId)?.state.previewStatus !== text) connections.get(tabId)?.update({ previewStatus:text });
+      try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text }); } catch {}
+    },
+    release: (requestId, generation) => {
+      try { editors.get(tabId)?.postMessage({ type:'editor.confirm', requestId, generation }); } catch {}
+    },
+  });
+  deck.deckId = deckId; decks.set(tabId, deck); return deck;
+}
+setInterval(() => { for (const deck of decks.values()) deck.tick(); }, 250);
 
 function getPresentation(tabId) {
   if (!presentations.has(tabId)) presentations.set(tabId, new PresentationCoordinator({
@@ -110,7 +122,7 @@ function getPresentation(tabId) {
       connection?.update({ presentation: state, presentationError: "",
         ...(state.mode === "idle" || changedSlide ? { preview: null, previewStatus: "" } : {}) });
     },
-    requestPreview: (port, state) => requestPreviews(tabId, port, state),
+    requestPreview: () => {},
   }));
   return presentations.get(tabId);
 }
@@ -121,51 +133,44 @@ chrome.runtime.onConnect.addListener(port => {
   if (!Number.isInteger(tabId) || !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) { port.disconnect(); return; }
   const presentation = getPresentation(tabId);
   port.onDisconnect.addListener(() => {
-    const job = previewJobs.get(tabId);
-    if (job?.port === port) { clearTimeout(job.timer); previewJobs.delete(tabId); }
-    if (port.sender.frameId === 0) catalogs.delete(tabId);
+    for (const [id, job] of jobs) if (job.port === port) { clearTimeout(job.timer); jobs.delete(id); job.reject(new Error('Slides editor disconnected.')); }
+    if (editors.get(tabId) === port) { editors.delete(tabId); decks.delete(tabId); }
     presentation.disconnect(port);
   });
-  // Restore an existing credential, but observing a deck never creates a session.
   enqueue(() => getConnection(tabId)).catch(() => {});
   port.onMessage.addListener(message => {
-    if (message?.type === "catalog" && port.sender.frameId === 0 && Array.isArray(message.slideIds) &&
-      message.slideIds.length <= 10_000 && message.slideIds.every(id => typeof id === "string" && globalThis.PresenterSlides.idPattern.test(id))) {
-      catalogs.set(tabId, [...new Set(message.slideIds)]);
+    if (message?.type === 'preview' || message?.type === 'editor.catalog.result') {
+      const job = jobs.get(message.requestId);
+      if (!job || job.port !== port) return;
+      jobs.delete(message.requestId); clearTimeout(job.timer);
+      if (message.error) job.reject(new Error(message.error)); else job.resolve(message);
+      return;
+    }
+    if (message?.type === 'editor.snapshot' && Array.isArray(message.slides) && message.slides.length <= 500 &&
+        message.slides.every(s => globalThis.PresenterSlides.idPattern.test(s.slideId) && /^[a-f0-9]{64}$/.test(s.signature))) {
+      enqueue(async () => {
+        const connection = await getConnection(tabId);
+        if (editors.has(tabId) && editors.get(tabId) !== port) return;
+        editors.set(tabId, port);
+        port.postMessage({ type:'editor.config', enabled:!!connection.session });
+        const deckId = new URL(port.sender.url).pathname.match(/\/d\/([^/]+)/)?.[1];
+        getDeck(tabId, deckId).snapshot(message);
+      }).catch(() => {});
+      return;
+    }
+    if (message?.type?.startsWith('editor.') && editors.get(tabId) === port) {
+      enqueue(async () => {
+        const deck = decks.get(tabId);
+        if (message.type === 'editor.present' && typeof message.requestId === 'string') deck?.begin(message.requestId);
+        if (message.type === 'editor.cancel') deck?.cancel();
+        if (message.type === 'editor.confirm.result' && deck?.confirm(message.requestId, message.generation)) {
+          port.postMessage({ type:'editor.release', requestId:message.requestId });
+        }
+      }).catch(() => {});
     }
     if (message?.type === "observed" && new URL(port.sender.url).pathname.includes(`/d/${message.state?.deckId}/`)) presentation.observe(port, message.state);
     if (message?.type === "navigation" && presentation.active === port && message.result === "unavailable") {
       connections.get(tabId)?.update({ presentationError: "Google Slides navigation controls are unavailable." });
-    }
-    if (message?.type === "preview") {
-      const job = previewJobs.get(tabId);
-      if (!job || job.port !== port || job.requestId !== message.requestId || job.state.slideId !== message.slideId) return;
-      const done = () => {
-        clearTimeout(job.timer);
-        if (previewJobs.get(tabId) === job) previewJobs.delete(tabId);
-        if (presentation.latest?.mode === "presenting") requestPreviews(tabId, presentation.active, presentation.latest);
-      };
-      if (presentation.instanceId !== job.state.instanceId || presentation.latest?.mode !== "presenting") { done(); return; }
-      const connection = connections.get(tabId);
-      if (message.error) {
-        previewSent.get(tabId)?.set(`${job.state.instanceId}:${job.state.slideId}`, Date.now());
-        if (presentation.latest.slideId === job.state.slideId) connection?.update({ previewStatus: message.error });
-        done(); return;
-      }
-      connection?.uploadPreview(job.state, message.dataUrl).then(uploaded => {
-        if (!uploaded || presentation.instanceId !== job.state.instanceId) {
-          previewSent.get(tabId)?.set(`${job.state.instanceId}:${job.state.slideId}`, Date.now());
-          return;
-        }
-        const sent = previewSent.get(tabId);
-        sent?.set(`${job.state.instanceId}:${job.state.slideId}`, Date.now());
-        while (sent?.size > 12) sent.delete(sent.keys().next().value);
-        if (presentation.latest.slideId === job.state.slideId) connection.update({ preview: message.dataUrl, previewStatus: "Static preview sent" });
-
-      }).catch(() => {
-        previewSent.get(tabId)?.set(`${job.state.instanceId}:${job.state.slideId}`, Date.now());
-        connection.update({ previewStatus: "Preview upload failed; slide state is still synchronized." });
-      }).finally(done);
     }
   });
 });
@@ -215,7 +220,6 @@ chrome.tabs.onRemoved.addListener(tabId => {
     try { await connection.end(); } catch { connection.finish(); await connection.writes; }
     connections.delete(tabId);
     subscribers.delete(tabId);
-    presentations.delete(tabId); previewSent.delete(tabId); catalogs.delete(tabId);
-    clearTimeout(previewJobs.get(tabId)?.timer); previewJobs.delete(tabId);
+    presentations.delete(tabId); decks.delete(tabId); editors.delete(tabId); presence.delete(tabId);
   }).catch(() => {});
 });

@@ -31,6 +31,14 @@ class ClientConnection internal constructor(
     outboundQueueCapacity: Int,
 ) {
     val events = Channel<ConnectionEvent>(outboundQueueCapacity)
+    private var queuedPreviewBytes = 0
+    @Synchronized internal fun emitPreview(bytes: ByteArray): Boolean {
+        if (queuedPreviewBytes + bytes.size > 1024 * 1024) return false
+        if (!events.trySend(ConnectionEvent("previews.binary", EventPayload(), binary = bytes)).isSuccess) return false
+        queuedPreviewBytes += bytes.size
+        return true
+    }
+    @Synchronized internal fun previewSent(bytes: ByteArray) { queuedPreviewBytes -= bytes.size }
 
     internal fun emit(type: String, payload: EventPayload): Boolean {
         // Slow consumers cannot block other sessions or accumulate unbounded data.
@@ -271,7 +279,7 @@ class InMemorySessionStore(
                     entry.width != value.width || entry.height != value.height || header.contentHash !in session.requested || session.inFlight != null) {
                     fail(400, "invalid_preview", "Unexpected image or missing receipt")
                 }
-                if (peer == null || !peer.events.trySend(ConnectionEvent("previews.binary", EventPayload(), binary = value.wire)).isSuccess) {
+                if (peer == null || !peer.emitPreview(value.wire)) {
                     fail(409, "preview_peer_offline", "Phone unavailable; synchronize again")
                 }
                 session.inFlight = header.contentHash
