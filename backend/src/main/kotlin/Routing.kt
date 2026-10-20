@@ -39,7 +39,7 @@ fun Application.configureConnectionRoutes(
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("invalid_request", "Expected a valid JSON request"))
         }
         exception<PayloadTooLargeException> { call, _ ->
-            call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("request_too_large", "Request exceeds ${config.httpMaxBodyBytes} bytes"))
+            call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("request_too_large", "Request exceeds this endpoint's body-size limit"))
         }
     }
 

@@ -189,3 +189,24 @@ test("state publication requires a capable authenticated backend and never persi
   socket.close();
   assert.equal(h.connection.sendPresentation(state), false);
 });
+
+test("preview uploads use authenticated HTTP and skip unchanged bytes until reconnect", async () => {
+  const h = harness(); await h.connection.start(); const socket = h.sockets[0]; socket.open();
+  socket.event('connection.ready', {role:'desktop',state:'approved',capabilities:['presentation.state','preview.http']});
+  const state = {instanceId:'run',slideId:'slide'};
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=';
+  const before = socket.sent.length;
+  assert.equal(await h.connection.uploadPreview(state,png),true);
+  assert.equal(await h.connection.uploadPreview(state,png),true);
+  assert.equal(h.requests.length,2); // Create session + one upload.
+  assert.equal(socket.sent.length,before); // No image frame/base64 on WebSocket.
+  assert.equal(h.requests[1].options.headers.Authorization,'Bearer secret');
+  assert.equal(h.requests[1].options.headers['Content-Type'],'image/png');
+  assert.ok(h.requests[1].options.body instanceof Uint8Array);
+  socket.close(); h.scheduled.get(h.connection.retryTimer).fn();
+  h.sockets[1].event('connection.ready',{role:'desktop',state:'approved',capabilities:['presentation.state','preview.http']});
+  assert.equal(await h.connection.uploadPreview(state,png),true);
+  assert.equal(h.requests.length,3);
+  h.connection.finish();
+  assert.equal(h.connection.previewHashes.size,0);
+});

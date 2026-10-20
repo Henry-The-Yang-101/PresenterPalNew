@@ -1,9 +1,10 @@
 # Presenter Pal backend
 
 Kotlin/Ktor 3.6.0 backend for temporary desktop/phone pairing and authenticated
-WebSocket connections. The extension now implements pairing; mobile integration
-and frontend slide handling remain future work. The server accepts authentication,
-heartbeat, and approved-phone `slide.next` / `slide.previous` commands.
+WebSocket connections. The phone can relay `slide.next` / `slide.previous` to the
+extension; the extension controls the native Google Slides player and publishes
+observed slide state and static previews. Phone preview rendering is separate
+work. Previews remain in bounded memory and expire with their paired session.
 
 ## Run and test
 
@@ -171,7 +172,7 @@ their own rate-limit identity. The deployment config enables this for Caddy.
 The optional proxy-trust setting defaults to false when absent. Tune limits for
 shared classroom networks.
 
-## WebSocket protocol (connection lifecycle only)
+## WebSocket protocol
 
 Connect to `/v1/ws`. Within **five seconds**, send this first text frame:
 
@@ -206,7 +207,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 
 | Server type | Payload / behavior |
 | --- | --- |
-| `connection.ready` | `sessionId`, `role`, `state` |
+| `connection.ready` | `sessionId`, `role`, `state`; desktop also receives `capabilities: ["presentation.state", "preview.http"]` |
 | `pairing.requested` | Desktop only: `sessionId`, `requestId`, `deviceLabel`, `matchingPhrase` |
 | `pairing.approved` | Both participants: `sessionId`, `requestId`, `state: "approved"` |
 | `pairing.rejected` | Desktop and affected pending phone: `sessionId`, `requestId`; pending socket closes |
@@ -243,7 +244,8 @@ After desktop approval, send either of these on the phone's existing socket:
 ```
 
 These commands have no payload. `ClientProtocol.kt` is the explicit application
-allowlist: it accepts `authenticate`, `heartbeat`, `slide.next`, and `slide.previous`
+allowlist: it accepts `authenticate`, `heartbeat`, `slide.next`, `slide.previous`,
+and desktop `presentation.state`
 and validates each message's shape/version before dispatch. Ktor handles WebSocket
 transport; it does not define Presenter Pal's message types or permissions.
 The earlier `slides.next` and `slides.prev` names remain accepted as aliases;
@@ -275,6 +277,65 @@ replayed after reconnect. Enqueueing does not prove that Slides executed the
 command; there is no execution acknowledgement or automatic command retry.
 Pointer, notes, and other presentation commands are still unsupported.
 
+### Presentation state and static previews
+
+Only the currently authenticated desktop of an approved pair can send:
+
+```json
+{"v":1,"type":"presentation.state","payload":{"instanceId":"run-uuid","seq":42,"mode":"presenting","deckId":"google-deck-id","slideId":"google-slide-id","slideNumber":5,"slideCount":12}}
+```
+
+The backend derives the recipient from that socket's session and relays the same
+fields with server-owned `sessionId` added. It stores the latest state for phone
+reconnect. `seq` must be a positive JavaScript-safe integer; older/equal sequences
+within one instance are ignored. IDs allow 1–160 ASCII letters, digits, `_`, `-`,
+and `.`. Optional slide fields are omitted when unknown. `mode: "idle"` has no
+slide fields and clears previews. A new instance also clears previews. Use
+`peer.status` alongside the last observation to distinguish a disconnected desktop.
+
+An approved phone cannot publish state. No client routing fields, tokens, or
+arbitrary payload keys are accepted. A state message confirms an observation;
+it does not correlate/acknowledge a particular command. Next/Previous may return
+the same slide because of animations or boundaries. Navigation is never replayed.
+
+After publishing a presenting state, the desktop can upload a static PNG:
+
+```http
+POST /v1/previews/{sessionId}/{instanceId}/{slideId}
+Authorization: Bearer <desktopToken>
+Content-Type: image/png
+
+<PNG bytes>
+```
+
+Uploads require the active instance, an approved pair, a PNG signature/IHDR,
+1–1600 pixel dimensions, and at most 524,288 bytes. The route permits 120 uploads
+per IP per configured rate-limit window. It returns HTTP 201 with metadata and
+emits this event to the approved phone:
+
+```json
+{"v":1,"type":"preview.available","payload":{"sessionId":"session-id","instanceId":"run-uuid","slideId":"google-slide-id","previewId":"opaque-sha256-id","contentHash":"sha256-of-png-bytes","width":800,"height":450,"downloadPath":"/v1/previews/session-id/opaque-sha256-id"}}
+```
+
+Fetch `downloadPath` relative to the configured Presenter Pal backend with the
+phone's bearer credential. Never put a token in the URL. Pending phones and other
+sessions cannot download it. Responses use `image/png`, `Cache-Control: no-store`,
+and `X-Content-Type-Options: nosniff`. Cache bytes in the app by content hash and
+associate them with `(instanceId, slideId)`; discard old-run metadata and handle
+HTTP 404 after eviction/expiry. The current extension prefetches visible filmstrip
+neighbors but omits `nextSlideId` because skipped-slide ordering is not verified.
+
+The server keeps at most 12 images / 8 MiB per session and 32 MiB across sessions.
+Oldest entries are evicted within a session. Capacity exhaustion returns 503;
+stale-instance uploads return 409. Session end/expiry, presentation exit, and a
+new presentation instance remove associated previews. Reconnecting approved phones
+receive the latest state followed by retained preview metadata. No image bytes or
+base64 travel over the 64 KiB WebSocket channel.
+
+Desktop `connection.ready` advertises `presentation.state` and `preview.http`.
+Extensions must wait for those capabilities and approval before publishing, so
+an older server does not reject the new types and end the pairing session.
+
 ### Credentials
 
 Each token is a random 256-bit bearer credential; the backend keeps its SHA-256
@@ -285,7 +346,7 @@ code locates a session and never authorizes commands by itself.
 Send the token only in the initial WebSocket `authenticate` message. Later
 heartbeats and slide commands use the socket's bound identity and do not include
 the token. Every newly opened/reconnected socket must authenticate again. Protected
-HTTP operations (approval and session termination) still require
+HTTP operations (approval, session termination, and previews) still require
 `Authorization: Bearer <token>` on each request. Expiry, rejection, or session
 termination revoke the relevant credentials. Keep tokens private and use HTTPS/WSS.
 
@@ -337,3 +398,13 @@ reconnect, offline-desktop errors without command replay, unknown-type rejection
 heartbeats, and termination. Temporary pairs were deleted and the local server
 was stopped afterward. This relay change has not yet been deployed to DuckDNS
 or wired into frontend slide controls.
+
+### Presentation verification on October 20, 2026
+
+The updated extension was tested against a local Netty server using the existing
+signed-in Google Slides tab and a simulated phone. Native phone and keyboard
+navigation, animation steps with unchanged slide numbers, numeric jumps, static
+rich-slide export, neighbor prefetch without navigating, reconnect snapshots, and
+presentation exit worked. This backend update has not been deployed; mobile
+preview/state rendering remains separate work. See the extension README for the
+repeatable verification helper and browser-test limits.

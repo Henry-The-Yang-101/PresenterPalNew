@@ -93,9 +93,11 @@ function requestPreviews(tabId, port, observed) {
     previewJobs.delete(tabId);
     sent.set(cacheKey, Date.now());
     console.warn("Presenter Pal export failed", error.message);
-    if (presentations.get(tabId)?.latest?.slideId === state.slideId) {
+    const presentation = presentations.get(tabId);
+    if (presentation?.latest?.slideId === state.slideId) {
       connection.update({ previewStatus: "Google could not export this slide. Retry after checking access to this deck." });
     }
+    if (presentation?.latest?.mode === "presenting") requestPreviews(tabId, presentation.active, presentation.latest);
   });
 }
 
