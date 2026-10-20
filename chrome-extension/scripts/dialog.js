@@ -129,7 +129,7 @@ export function openPresenterPalDialog(trigger) {
       : state.approved ? "Start a slideshow in this tab, then use your phone or desktop keys."
       : "Open Presenter Pal on your phone to pair with this presentation.";
     const presenting = state.presentation?.mode === "presenting";
-    presentationStatus.textContent = state.presentationError || (presenting
+    presentationStatus.textContent = state.presentationError || (ready && state.approved && !state.presentationSupported ? "Backend update required for previews and slide synchronization." : presenting
       ? `Slide ${state.presentation.slideNumber} of ${state.presentation.slideCount} · ${state.previewStatus || "Preparing static preview…"}`
       : "");
     previewImage.hidden = !presenting || !state.preview;

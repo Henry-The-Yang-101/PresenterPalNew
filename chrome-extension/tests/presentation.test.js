@@ -40,3 +40,10 @@ test('invalid observation and injected routing fields cannot reach transport', (
   for (const s of [{...state,sessionId:'other'}, {...state,slideNumber:6}, {...state,slideId:'../other'}, {...state,mode:'idle'}]) assert.equal(validState(s),false);
   const h=harness(); h.c.observe(h.player,{...state,slideCount:0}); assert.equal(h.sent.length,0);
 });
+
+test('only the active player receives commands when another player frame appears',()=>{
+  const h=harness(); const other={postMessage:()=>assert.fail('second player must not receive commands')};
+  h.c.observe(h.player,state); h.c.observe(other,{...state,slideNumber:4,slideId:'slide-4'});
+  h.c.navigate('slide.next'); assert.equal(h.sent.at(-1).slideNumber,2);
+  assert.equal(h.commands.length,1);
+});

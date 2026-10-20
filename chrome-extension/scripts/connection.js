@@ -119,7 +119,7 @@ export class PresenterConnection {
           this.retry = 0;
           this.reconnectUntil = 0;
           this.lastAck = this.now();
-          this.update({ status: "ready", approved: payload.state === "approved", requests: [], error: "" });
+          this.update({ presentationSupported: this.capabilities.includes("presentation.state"), status: "ready", approved: payload.state === "approved", requests: [], error: "" });
           this.heartbeatTimer = this.timers.setInterval(() => {
             if (!current()) return;
             if (this.now() - this.lastAck > HEARTBEAT_MS * 2) socket.close();
@@ -238,6 +238,6 @@ export class PresenterConnection {
     this.capabilities = [];
     this.retry = 0;
     this.reconnectUntil = 0;
-    this.update({ status: error ? "ended" : "idle", approved: false, peerConnected: false, requests: [], error });
+    this.update({ preview: null, previewStatus: "", presentationSupported: false, status: error ? "ended" : "idle", approved: false, peerConnected: false, requests: [], error });
   }
 }

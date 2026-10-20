@@ -9,6 +9,8 @@ export class PresentationCoordinator {
     if (!validState(state)) return;
     this.frames.set(port, state);
     if (state.mode === "presenting") {
+      // A hidden/preloaded second frame must not steal command ownership.
+      if (this.active && this.active !== port) return;
       if (this.active !== port) { this.active = port; this.instanceId = this.uuid(); this.seq = 0; }
       this.emit(state);
     } else if (!this.active) this.emit(state);
@@ -27,7 +29,9 @@ export class PresentationCoordinator {
     if (this.latest) this.emit({ mode: "idle", deckId: this.latest.deckId });
   }
   sync() {
-    if (this.active) this.active.postMessage({ type: "sync" });
+    if (this.active) {
+      try { this.active.postMessage({ type: "sync" }); } catch { this.disconnect(this.active); }
+    }
     else if (this.latest) this.emit({ mode: "idle", deckId: this.latest.deckId });
   }
   navigate(command) {

@@ -11,7 +11,9 @@
     "storage"
   ],
   "host_permissions": [
-    "https://presenter-pal.duckdns.org/*"
+    "https://presenter-pal.duckdns.org/*",
+    "https://docs.google.com/*",
+    "https://*.googleusercontent.com/*"
   ],
   "background": {
     "service_worker": "scripts/background.js",
