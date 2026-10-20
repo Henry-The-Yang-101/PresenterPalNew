@@ -173,3 +173,19 @@ test("HTTP failure is recoverable and expired sessions create a fresh code", asy
   await h.connection.start();
   assert.equal(h.requests.length, 2);
 });
+
+test("state publication requires a capable authenticated backend and never persists preview bytes", async () => {
+  const h = harness(); await h.connection.start(); const socket = h.sockets[0]; socket.open();
+  const state = { instanceId: 'run', seq: 1, mode: 'idle', deckId: 'deck' };
+  assert.equal(h.connection.sendPresentation(state), false);
+  socket.event('connection.ready', {role:'desktop',state:'approved'});
+  assert.equal(h.connection.sendPresentation(state), false); // Old backend stays connected.
+  h.connection.capabilities = ['presentation.state','preview.http'];
+  assert.equal(h.connection.sendPresentation(state), true);
+  assert.deepEqual(socket.sent.at(-1), {v:1,type:'presentation.state',payload:state});
+  h.connection.update({preview:'data:image/png;base64,test'});
+  await h.connection.writes;
+  assert.ok(!JSON.stringify(h.saves).includes('data:image'));
+  socket.close();
+  assert.equal(h.connection.sendPresentation(state), false);
+});

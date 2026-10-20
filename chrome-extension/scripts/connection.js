@@ -7,8 +7,9 @@ const RECONNECT_GRACE_MS = 300_000;
 export class PresenterConnection {
   constructor({ fetch = globalThis.fetch.bind(globalThis), WebSocket = globalThis.WebSocket,
     save = async () => {}, publish = () => {}, onSlide = () => {}, now = Date.now,
-    timers = globalThis } = {}) {
-    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, now, timers });
+    timers = globalThis, onSync = () => {}, backendUrl = BACKEND_URL } = {}) {
+    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, now, timers, onSync, backendUrl });
+    this.capabilities = [];
     this.state = { status: "idle", approved: false, peerConnected: false, requests: [], error: "" };
     this.session = null;
     this.socket = null;
@@ -36,7 +37,7 @@ export class PresenterConnection {
   }
 
   async request(path, { method = "POST", body, authenticated = false } = {}) {
-    const response = await this.fetch(`${BACKEND_URL}${path}`, {
+    const response = await this.fetch(`${this.backendUrl}${path}`, {
       method, cache: "no-store", signal: AbortSignal.timeout(15_000),
       headers: { ...(body ? { "Content-Type": "application/json" } : {}),
         ...(authenticated ? { Authorization: `Bearer ${this.session.desktopToken}` } : {}) },
@@ -95,7 +96,7 @@ export class PresenterConnection {
     if (!this.session || this.socket) return;
     if (this.expired()) return this.finish("Session expired. Create a new code.");
     this.update({ status: "connecting", peerConnected: false });
-    const socket = new this.WebSocket(`${BACKEND_URL.replace("https:", "wss:")}/v1/ws`);
+    const socket = new this.WebSocket(`${this.backendUrl.replace(/^http/, "ws")}/v1/ws`);
     this.socket = socket;
     const current = () => this.socket === socket;
     this.authTimer = this.timers.setTimeout(() => { if (current()) socket.close(); }, 10_000);
@@ -113,6 +114,7 @@ export class PresenterConnection {
       switch (event.type) {
         case "connection.ready":
           if (payload.role !== "desktop") return this.finish("Unexpected connection role. Create a new code.");
+          this.capabilities = Array.isArray(payload.capabilities) ? payload.capabilities : [];
           this.clearTimer("authTimer");
           this.retry = 0;
           this.reconnectUntil = 0;
@@ -126,6 +128,7 @@ export class PresenterConnection {
           this.expiryTimer = this.timers.setTimeout(() => {
             if (current()) this.finish("Session expired. Create a new code.");
           }, (this.state.approved ? this.session.sessionExpiresAt : this.session.codeExpiresAt) - this.now());
+          this.onSync();
           break;
         case "heartbeat.ack": this.lastAck = this.now(); break;
         case "pairing.requested":
@@ -140,12 +143,16 @@ export class PresenterConnection {
           this.expiryTimer = this.timers.setTimeout(() => this.finish("Session expired. Create a new code."),
             this.session.sessionExpiresAt - this.now());
           this.update({ approved: true, requests: [], error: "" });
+          this.onSync();
           break;
         case "pairing.rejected":
         case "pairing.expired":
           this.update({ requests: this.state.requests.filter(request => request.requestId !== payload.requestId) });
           break;
-        case "peer.status": this.update({ peerConnected: payload.peerConnected === true }); break;
+        case "peer.status":
+          this.update({ peerConnected: payload.peerConnected === true });
+          if (payload.peerConnected === true) this.onSync();
+          break;
         case "slide.next":
         case "slides.next":
         case "slide.previous":
@@ -173,6 +180,28 @@ export class PresenterConnection {
         this.connect();
       }, Math.min(1_000 * 2 ** this.retry++, 10_000));
     };
+  }
+
+  canPresent() {
+    return this.state.status === "ready" && this.state.approved && this.capabilities.includes("presentation.state");
+  }
+
+  sendPresentation(state) {
+    if (!this.canPresent() || !this.socket || this.socket.bufferedAmount > 65_536) return false;
+    try { this.socket.send(JSON.stringify({ v: 1, type: "presentation.state", payload: state })); return true; }
+    catch { return false; }
+  }
+
+  async uploadPreview(state, dataUrl) {
+    if (!this.canPresent() || !this.capabilities.includes("preview.http")) return false;
+    if (typeof dataUrl !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(dataUrl) || dataUrl.length > 699_074) return false;
+    const session = this.session;
+    const bytes = Uint8Array.from(atob(dataUrl.split(",")[1]), char => char.charCodeAt(0));
+    const path = `/v1/previews/${encodeURIComponent(session.sessionId)}/${encodeURIComponent(state.instanceId)}/${encodeURIComponent(state.slideId)}`;
+    const response = await this.fetch(`${this.backendUrl}${path}`, { method: "POST", cache: "no-store",
+      signal: AbortSignal.timeout(15_000), headers: { "Content-Type": "image/png", Authorization: `Bearer ${session.desktopToken}` }, body: bytes });
+    if (!response.ok) throw new Error("Preview upload failed");
+    return session === this.session;
   }
 
   async decide(requestId, approved) {
@@ -206,6 +235,7 @@ export class PresenterConnection {
     this.socket = null;
     socket?.close();
     this.session = null;
+    this.capabilities = [];
     this.retry = 0;
     this.reconnectUntil = 0;
     this.update({ status: error ? "ended" : "idle", approved: false, peerConnected: false, requests: [], error });

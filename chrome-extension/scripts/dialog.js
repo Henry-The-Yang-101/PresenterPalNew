@@ -57,10 +57,16 @@ export function openPresenterPalDialog(trigger) {
   const error = document.createElement("p");
   error.className = "presenter-pal-error";
   error.setAttribute("role", "alert");
+  const presentationStatus = document.createElement("p");
+  presentationStatus.className = "presenter-pal-presentation-status";
+  const previewImage = document.createElement("img");
+  previewImage.alt = "Current slide static preview";
+  previewImage.style.cssText = "width:100%;max-height:220px;object-fit:contain";
+  previewImage.hidden = true;
   const action = document.createElement("button");
   action.type = "button";
   action.className = "presenter-pal-action";
-  body.append(status, code, instructions, requests, error, action);
+  body.append(status, code, instructions, presentationStatus, previewImage, requests, error, action);
   const toast = document.createElement("div");
   toast.className = "presenter-pal-toast";
   toast.setAttribute("role", "status");
@@ -120,8 +126,14 @@ export function openPresenterPalDialog(trigger) {
     const remaining = Math.max(0, Math.ceil((state.codeExpiresAt - Date.now()) / 60_000));
     instructions.textContent = ready && !state.approved
       ? `Enter this code on your phone. Expires in ${remaining} ${remaining === 1 ? "minute" : "minutes"}.`
-      : state.approved ? "Use the slide buttons on your phone. Received commands appear here."
+      : state.approved ? "Start a slideshow in this tab, then use your phone or desktop keys."
       : "Open Presenter Pal on your phone to pair with this presentation.";
+    const presenting = state.presentation?.mode === "presenting";
+    presentationStatus.textContent = state.presentationError || (presenting
+      ? `Slide ${state.presentation.slideNumber} of ${state.presentation.slideCount} · ${state.previewStatus || "Preparing static preview…"}`
+      : "");
+    previewImage.hidden = !presenting || !state.preview;
+    if (state.preview && previewImage.getAttribute("src") !== state.preview) previewImage.src = state.preview;
     error.textContent = state.error;
     action.hidden = state.status === "creating";
     action.textContent = hasSession ? "End session" : "Create new code";
