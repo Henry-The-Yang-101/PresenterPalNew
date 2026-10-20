@@ -130,29 +130,34 @@ the default fetch to the worker global and covered by a regression test. Socket
 retry/expiry/error behavior has automated coverage; network-outage and browser
 restart recovery have not been exercised manually.
 
-### Earlier PNG/HTTP verification on October 20, 2026
+### WebSocket verification on October 20, 2026
 
-This section records the previous transport implementation, now replaced by the
-WebSocket protocol above.
+Tested the unpacked extension in the existing signed-in Google Slides tab against
+the deployed backend and a simulated phone implementing the documented cache contract:
 
-Tested the unpacked extension in the existing signed-in five-slide Google Slides
-tab against a local Ktor backend and simulated phone, with the dialog closed:
+- The five original 800×450 previews totaled 183,568 WebP bytes at Chrome quality
+  100; the rich cat/font slide was 91,216 bytes. All hashes/dimensions matched.
+- Adding a temporary blank slide sent one 520-byte image. Duplicating it added a
+  distinct slide ID but sent no additional image bytes. Reordering updated the
+  ordered manifest without increasing the image-byte counter.
+- Editing the duplicate's title sent only its replacement 23,174-byte preview.
+  Removing both temporary slides restored the original five-slide manifest with
+  no new image bytes. The original deck content/order was restored.
+- The Slideshow button and Command+Enter waited for a fresh manifest acknowledgement.
+  An unchanged cache started with zero image retransfers. Pausing the test phone
+  held the gate; resuming it released the slideshow after acknowledgement.
+- Phone Previous and desktop Right produced observed slide-state messages. Phone
+  reconnect reused all cached images and received a fresh challenge and state.
+- Live testing found Google's export 429 response, thumbnail DOM order differing
+  from visible order, and keyboard input inside an about:blank iframe. The extension
+  handles retry delays, sorts thumbnail page numbers, and intercepts that input frame.
 
-- Phone Previous moved slide 5 → 4; desktop Right moved 4 → 5. Both delivered
-  `presentation.state` with observed IDs and increasing sequences.
-- Numeric keyboard navigation jumped to slide 1. Phone Next revealed its
-  animation while reporting slide 1; desktop Left undid the build and also
-  reported slide 1. A subsequent Right advanced to slide 2.
-- Current and neighboring previews downloaded with HTTP 200. Slide 2 was
-  prefetched while the audience remained on slide 1. The rich fifth slide
-  retained the imported image and Pacifico lettering at 800 × 450 (139,126 PNG
-  bytes for this sample).
-- Phone reconnect replayed the current state and cached preview metadata, then
-  received a fresh observation. Escape sent `mode: "idle"` and cleared server
-  previews. No navigation command was replayed.
-
-Production deployment and rendering in the real phone app were not tested.
-The temporary localhost endpoint/host permission used for this test were removed.
+The backend passed 43 tests and a public HTTPS/WSS check including binary WebP
+relay, cache acknowledgements, pair isolation, reconnect, and a message exactly
+512 KiB long. Extension tests also cover encoding quality steps/resizing, per-slide
+three-second debounce, stale work/receipts, ordering, and bounded transfers. Real
+Android/iOS decoding, large decks, presenter-view windows, and non-English editor
+labels are not covered by these live checks. The real phone app remains unchanged.
 
 For repeatable testing with Node 22+:
 

@@ -125,7 +125,7 @@ function getPresentation(tabId) {
       const connection = connections.get(tabId);
       const changedSlide = connection?.state.presentation?.slideId !== state.slideId || connection?.state.presentation?.instanceId !== state.instanceId;
       connection?.update({ presentation: state, presentationError: "",
-        ...(state.mode === "idle" || changedSlide ? { preview: null, previewStatus: "" } : {}) });
+        ...(state.mode === "idle" || changedSlide ? { preview: null } : {}) });
     },
     requestPreview: () => {},
   }));

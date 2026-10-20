@@ -44,7 +44,7 @@
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('#punch-start-presentation-left')) return document.querySelector('#punch-start-presentation-left');
       const item = target?.closest('[role="menuitem"]');
-      if (item && /^(Slideshow|Start slideshow|Present from beginning|Start from beginning|Presenter view)(\s|$)/i.test(item.textContent.trim())) return item;
+      if (item && /^(Slideshow|Start slideshow|Present from beginning|Start from beginning|Presenter view)/i.test(item.textContent.trim())) return item;
       if (event.type === 'keydown' && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) return document.querySelector('#punch-start-presentation-left');
       return null;
     }
@@ -55,7 +55,7 @@
       if (event.type === 'keydown' && !['Enter',' '].includes(event.key)) return;
       event.preventDefault(); event.stopImmediatePropagation();
       if (pending) return;
-      pending = { requestId: crypto.randomUUID(), target, fromBeginning:event.type === 'keydown' && event.shiftKey }; 
+      pending = { requestId: crypto.randomUUID(), target, fromBeginning:event.type === 'keydown' && event.shiftKey };
       notice('Checking the complete deck and waiting for the phone to confirm its cache…');
       scan(true).then(() => send({ type:'editor.present', requestId: pending?.requestId }));
     }
@@ -80,7 +80,7 @@
         } catch { send({type:'editor.catalog.result',requestId:message.requestId,error:'Google could not provide a complete slide list.'}); }
       }
       if (message.type === 'editor.progress' && pending && pending.requestId === message.requestId) notice(message.text);
-      if (message.type === 'editor.release' && pending?.requestId === message.requestId) {
+      if (message.type === 'editor.release' && pending && pending.requestId === message.requestId) {
         let target = pending.target; const fromBeginning = pending.fromBeginning; pending = null; hide();
         if (!target.isConnected) { notice('The presentation control changed. Cancel and click Slideshow again.'); return; }
         bypass = true;

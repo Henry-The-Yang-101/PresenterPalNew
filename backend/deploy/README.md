@@ -97,7 +97,8 @@ node backend/deploy/smoke-test.mjs
 This check now requires the backend version supporting `slide.next` and
 `slide.previous`. It verifies approval gates, both slide commands, isolation between
 two pairs, heartbeat, reconnect, offline-desktop errors, unknown-type rejection,
-and termination. To run the same check against a local backend instead:
+and termination. It also verifies binary WebP delivery, manifest/receipt/ready
+messages, cache reuse, and an exact 512 KiB WebSocket message. To run the same check against a local backend instead:
 
 ```sh
 node backend/deploy/smoke-test.mjs http://127.0.0.1:8080
@@ -153,3 +154,12 @@ Caddy and Presenter Pal are enabled on boot. Nginx and the sole Certbot timer
 are disabled, with recovery files retained under
 `/var/backups/presenter-pal-proxy-20261007T164245Z/`. A normal update leaves Caddy
 and the existing LeetCode Friends process running.
+
+## Preview transport update on October 20, 2026
+
+Release `20261020T213425Z-91c3f8544635` deployed the 512 KiB WebSocket cap and
+`previews.ws.v1` protocol. Build, remote activation, loopback/public health, and
+public WSS smoke checks passed. The extension's signed-in Google Slides test then
+verified editor preloading, missing-image transfer, cache reuse on duplicate/
+reorder/delete/reconnect, and the Present gate against a simulated phone. Phone
+application implementation is still pending; see [the contract](../../docs/PREVIEW_PROTOCOL.md).

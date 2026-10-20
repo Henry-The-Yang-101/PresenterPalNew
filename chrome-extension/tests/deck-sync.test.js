@@ -96,3 +96,12 @@ test('an edit invalidates its own in-progress export but not another slide expor
   resolve({dataUrl:`data:image/webp;base64,${btoa('new-image')}`,width:8,height:5});await tick;
   assert.equal(h.sync.entries.get('a').dirty,false);assert.equal(h.sync.entries.get('b').dirty,true);
 });
+
+test('a prepared slide transfers while later slides are still waiting to render',async()=>{
+  const h=harness();h.advance(3000);await h.tick();const m=h.sync.manifest;
+  assert.equal(m.slides[1].contentHash,null);
+  h.sync.receive({type:'previews.request',payload:{syncId:m.syncId,manifestHash:m.manifestHash,hashes:[m.slides[0].contentHash]}});
+  await h.tick();assert.equal(h.binary.length,1);assert.deepEqual(h.renders,['a']);
+  h.sync.receive({type:'previews.received',payload:{syncId:m.syncId,contentHash:m.slides[0].contentHash}});
+  await h.tick();assert.deepEqual(h.renders,['a','b']);
+});

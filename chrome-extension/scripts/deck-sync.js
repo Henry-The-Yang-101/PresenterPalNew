@@ -79,12 +79,32 @@ export class DeckSync {
     this.manifest = manifest; this.ready = false; this.inFlight = null; this.pending = []; this.lastProgress = this.now();
   }
   async tick() {
-    if (this.busy || this.error || this.now() < (this.retryAt ?? 0) || !this.connection.canPresent() || !this.connection.capabilities.includes('previews.ws.v1')) return;
+    if (!this.connection.canPresent() || !this.connection.capabilities.includes('previews.ws.v1')) {
+      if (this.gate) this.notify(this.connection.state.approved
+        ? 'Reconnect to a backend that supports preview synchronization.'
+        : 'Pair and approve your phone before starting, or cancel and end the pairing session.', this.gate.requestId);
+      return;
+    }
+    if (this.busy || this.error || this.now() < (this.retryAt ?? 0)) return;
     this.busy = true;
     try {
       if (!this.saved || !this.catalogUrl) { this.notify('Waiting for Google Slides to finish saving…', this.gate?.requestId); return; }
       if (this.catalogDue !== Infinity) {
         if (this.now() < this.catalogDue || !await this.refreshCatalog()) return;
+      }
+      // Deliver already-rendered slides promptly instead of waiting for the
+      // entire deck to finish rendering. One receipt bounds the transfer queue.
+      if (this.manifest && this.connection.state.peerConnected && this.inFlight) {
+        if (this.now() - this.lastProgress > 30_000) this.fail('The phone stopped acknowledging preview images. Reconnect and retry.');
+        return;
+      }
+      if (this.manifest && this.connection.state.peerConnected && this.pending.length) {
+        const contentHash = this.pending[0];
+        const entry = [...this.entries.values()].find(e => !e.dirty && e.contentHash === contentHash);
+        if (entry && this.connection.sendPreviewBytes(previewPacket(this.manifest, contentHash, entry.bytes))) {
+          this.pending.shift(); this.inFlight = contentHash; this.lastProgress = this.now();
+        }
+        return;
       }
       const todo = this.order.find(id => this.entries.get(id).dirty && this.entries.get(id).due <= this.now());
       if (todo) {
@@ -116,13 +136,7 @@ export class DeckSync {
         }
         return;
       }
-      if (this.pending.length && this.manifest) {
-        const contentHash = this.pending[0];
-        const entry = [...this.entries.values()].find(e => !e.dirty && e.contentHash === contentHash);
-        if (entry && this.connection.sendPreviewBytes(previewPacket(this.manifest, contentHash, entry.bytes))) {
-          this.pending.shift(); this.inFlight = contentHash; this.lastProgress = this.now();
-        }
-      }
+
     } catch (error) {
       if (error.retryAfter) {
         this.retryAt = this.now() + error.retryAfter;
