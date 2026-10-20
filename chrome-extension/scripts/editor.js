@@ -2,13 +2,20 @@
   function create(send) {
     if (!/\/edit(?:$|\/)/.test(location.pathname)) return null;
     let enabled = false, stopped = false, scanning = false, previous = '', revision = 0, pending = null, bypass = false, overlay;
+    const keyboardWindows = new Set();
     const fingerprint = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2,'0')).join('');
     async function scan(force = false) {
       if (stopped || !document.querySelector('#punch-start-presentation-left')) return;
       if (scanning) { if (force) { await new Promise(resolve => setTimeout(resolve, 50)); return scan(true); } return; }
+      // Slides directs editor keystrokes through a same-origin about:blank
+      // iframe; those events do not bubble into the parent document.
+      for (const frame of document.querySelectorAll('iframe.docs-texteventtarget-iframe')) {
+        try { frame.contentWindow.addEventListener('keydown', intercept, true); keyboardWindows.add(frame.contentWindow); } catch {}
+      }
       scanning = true;
       try {
-        const elements = [...document.querySelectorAll('.punch-filmstrip-thumbnail[data-slide-page-id]')];
+        const elements = [...document.querySelectorAll('.punch-filmstrip-thumbnail[data-slide-page-id]')]
+          .sort((a,b) => Number(a.querySelector('.punch-filmstrip-thumbnail-pagenumber')?.textContent) - Number(b.querySelector('.punch-filmstrip-thumbnail-pagenumber')?.textContent));
         const slides = await Promise.all(elements.map(async el => ({ slideId: el.getAttribute('data-slide-page-id'),
           signature: await fingerprint(el.querySelector('svg')?.outerHTML ?? el.textContent) })));
         const catalogUrl = document.querySelector('#punch-html-viewer-link')?.href;
@@ -37,7 +44,7 @@
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('#punch-start-presentation-left')) return document.querySelector('#punch-start-presentation-left');
       const item = target?.closest('[role="menuitem"]');
-      if (item && /^(Slideshow|Start slideshow|Present from beginning|Presenter view)(\s|$)/i.test(item.textContent.trim())) return item;
+      if (item && /^(Slideshow|Start slideshow|Present from beginning|Start from beginning|Presenter view)(\s|$)/i.test(item.textContent.trim())) return item;
       if (event.type === 'keydown' && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) return document.querySelector('#punch-start-presentation-left');
       return null;
     }
@@ -48,7 +55,7 @@
       if (event.type === 'keydown' && !['Enter',' '].includes(event.key)) return;
       event.preventDefault(); event.stopImmediatePropagation();
       if (pending) return;
-      pending = { requestId: crypto.randomUUID(), target };
+      pending = { requestId: crypto.randomUUID(), target, fromBeginning:event.type === 'keydown' && event.shiftKey }; 
       notice('Checking the complete deck and waiting for the phone to confirm its cache…');
       scan(true).then(() => send({ type:'editor.present', requestId: pending?.requestId }));
     }
@@ -72,17 +79,23 @@
           send({ type:'editor.catalog.result', requestId:message.requestId, slides:slides.map(s=>s.slideId), revision:slides[0].revision });
         } catch { send({type:'editor.catalog.result',requestId:message.requestId,error:'Google could not provide a complete slide list.'}); }
       }
-      if (message.type === 'editor.progress' && pending?.requestId === message.requestId) notice(message.text);
+      if (message.type === 'editor.progress' && pending && pending.requestId === message.requestId) notice(message.text);
       if (message.type === 'editor.release' && pending?.requestId === message.requestId) {
-        const target = pending.target; pending = null; hide();
+        let target = pending.target; const fromBeginning = pending.fromBeginning; pending = null; hide();
         if (!target.isConnected) { notice('The presentation control changed. Cancel and click Slideshow again.'); return; }
         bypass = true;
         try {
+          if (fromBeginning) {
+            const dropdown = document.querySelector('#punch-start-presentation-right');
+            for (const type of ['mousedown','mouseup','click']) dropdown?.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,view:window}));
+            target = [...document.querySelectorAll('[role="menuitem"]')].find(el=>/^Start from beginning/.test(el.textContent.trim()));
+            if (!target) { notice('The presentation menu changed. Cancel and choose Slideshow again.'); return; }
+          }
           for (const type of ['mousedown','mouseup','click']) target.dispatchEvent(new MouseEvent(type, { bubbles:true, cancelable:true, view:window, button:0 }));
         } finally { bypass = false; }
       }
     }
-    return { scan, handle, stop() { stopped = true; clearInterval(poll); hide(); for (const type of ['pointerdown','mousedown','mouseup','click','keydown']) window.removeEventListener(type,intercept,true); } };
+    return { scan, handle, stop() { stopped = true; clearInterval(poll); hide(); for (const w of keyboardWindows) w.removeEventListener('keydown',intercept,true); for (const type of ['pointerdown','mousedown','mouseup','click','keydown']) window.removeEventListener(type,intercept,true); } };
   }
   globalThis.PresenterEditor = { create };
 })();

@@ -19,7 +19,9 @@ steps are not represented. A static preview is the exported slide composition.
 `contentHash` is lowercase SHA-256 of the exact WebP bytes. Keep a content-addressed
 cache on the phone, scoped to the pairing session and deck. Identical images can
 share one cache object. Keep cached objects referenced by the current manifest;
-prune unreferenced objects after applying a replacement manifest. Do not claim
+prune unreferenced objects after applying a complete replacement manifest. While
+a manifest contains pending entries, retain previous images within the cache budget
+so that validation of an unchanged slide does not force an image resend. Do not claim
 ready if an image was evicted, corrupt, undecodable, or its dimensions disagree.
 Clear caches on session end/expiry; reconnect within the same session may reuse them.
 
@@ -61,6 +63,7 @@ presenter-previews-v1\n
 IDs contain only ASCII letters, digits, `.`, `_`, `-` (1–160 characters). Numeric
 fields use ordinary base-10 integers with no padding. A pending/dirty slide is
 `{"slideId":"...","contentHash":null,"width":0,"height":0,"byteLength":0}`;
+The server may omit null `contentHash`; treat omission identically to null and
 include `-` in its canonical line. Such a manifest can preload its ready entries
 but can never be acknowledged as complete. Verify the manifest hash before use.
 
@@ -130,14 +133,17 @@ The extension observes per-slide thumbnail content changes and editor ordering.
 It waits at least three seconds after changes and waits for Google to report
 Saved to Drive before exporting. The signed-in HTML presentation view supplies
 the complete order and saved revision; SVG exports supply image content. Changed
-saved revisions conservatively revalidate slides, while image hashes suppress
+saved revisions revalidate affected slides (conservatively including unobserved
+slides), while image hashes suppress
 unchanged network transfers. Jobs are serialized and newer edits invalidate
 in-progress results. Exports may take longer than the three-second debounce.
 
 While a Presenter Pal pairing session is active, the Slideshow button,
 Ctrl/Command+Enter, and recognized presentation menu actions are held in an overlay.
-A final check re-exports the deck, verifies its saved revision stayed stable,
-and sends a fresh manifest challenge. After the phone acknowledges that exact
+A final check re-reads the saved catalog/revision and editor fingerprints, exports
+any invalidated slides, verifies the revision stayed stable, and sends a fresh
+manifest challenge. An unchanged deck reuses its verified exports. Google export
+429 responses trigger a bounded retry delay instead of allowing a stale start. After the phone acknowledges that exact
 manifest, the editor is sampled once more before releasing the original action.
 Errors/offline phones/old phone clients never silently bypass the gate. Cancel
 returns to editing. Ending the pairing session restores normal Slides behavior.
@@ -153,6 +159,6 @@ as navigation commands. `presentation.state` remains independent of this protoco
 exiting/re-entering a slideshow does not discard the editor/phone preview cache.
 
 Phone implementation must handle text and binary frames on the same authenticated
-socket, WebP decoding on both Android and iOS, bounded cache storage, manifest
+socket configured to accept 512 KiB messages, WebP decoding on both Android and iOS, bounded cache storage, manifest
 reconciliation, and the three outbound messages above. This file is the integration
 contract, not a claim that those mobile features have shipped.

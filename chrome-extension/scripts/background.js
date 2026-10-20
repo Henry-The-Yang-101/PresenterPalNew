@@ -56,6 +56,11 @@ async function exportSvg(senderUrl, slideId) {
   const response = await fetch(globalThis.PresenterSlides.exportUrl(new URL(senderUrl), slideId), {
     credentials: "include", cache: "no-store", signal: AbortSignal.timeout(15_000),
   });
+  if (response.status === 429) {
+    const error = new Error('Google export rate limit');
+    error.retryAfter = Math.min(120_000, Math.max(30_000, (Number(response.headers.get('retry-after')) || 30) * 1000));
+    throw error;
+  }
   if (!response.ok || !response.headers.get("content-type")?.includes("image/svg+xml")) throw new Error(`Export status ${response.status}, ${response.headers.get("content-type")}`);
   const reader = response.body.getReader();
   const chunks = []; let size = 0;
@@ -146,7 +151,7 @@ chrome.runtime.onConnect.addListener(port => {
       if (message.error) job.reject(new Error(message.error)); else job.resolve(message);
       return;
     }
-    if (message?.type === 'editor.snapshot' && Array.isArray(message.slides) && message.slides.length <= 500 &&
+    if (message?.type === 'editor.snapshot' && Array.isArray(message.slides) && message.slides.length <= 10_000 &&
         message.slides.every(s => globalThis.PresenterSlides.idPattern.test(s.slideId) && /^[a-f0-9]{64}$/.test(s.signature))) {
       enqueue(async () => {
         const connection = await getConnection(tabId);

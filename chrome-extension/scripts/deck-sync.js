@@ -15,6 +15,7 @@ export class DeckSync {
     this.error = '';
   }
   snapshot(value) {
+    if (value.slides.length > MAX_SLIDES) { this.fail("This deck exceeds the 500-slide preview limit."); return; }
     const saveChanged = this.saved !== value.saved;
     this.saved = value.saved; this.catalogUrl = value.catalogUrl;
     const signatures = new Map(value.slides.map(s => [s.slideId, s.signature]));
@@ -24,9 +25,9 @@ export class DeckSync {
       this.changed();
       for (const id of changed) {
         const entry = this.entries.get(id);
-        if (entry) { entry.dirty = true; entry.due = this.now() + 3000; }
+        if (entry) { entry.dirty = true; entry.due = this.now() + 3000; entry.version = (entry.version ?? 0) + 1; }
       }
-      this.catalogDue = this.now() + 3000;
+      this.catalogDue = Math.min(this.catalogDue, this.now() + 3000);
     }
     this.fingerprints = signatures;
   }
@@ -35,8 +36,9 @@ export class DeckSync {
   }
   begin(requestId) {
     this.changed(); this.gate = { requestId, verified: false };
-    for (const entry of this.entries.values()) { entry.dirty = true; entry.due = this.now() + 3000; }
-    this.catalogDue = this.now() + 3000;
+    // Existing previews remain valid when the saved revision and editor
+    // fingerprints still agree. Do not re-export an unchanged deck on Present.
+    this.catalogDue = Math.max(this.now(), this.catalogDue === Infinity ? 0 : this.catalogDue);
   }
   cancel() { this.gate = null; }
   fail(message) { this.error = message; this.notify(message, this.gate?.requestId); }
@@ -50,13 +52,14 @@ export class DeckSync {
     const visible = [...this.fingerprints.keys()];
     if (visible.some(id => !value.slides.includes(id)) ||
         JSON.stringify(value.slides.filter(id => visible.includes(id))) !== JSON.stringify(visible)) {
-      this.catalogDue = this.now() + 3000; return false;
+      this.catalogDue = Math.min(this.catalogDue, this.now() + 3000); return false;
     }
     const newRevision = value.revision !== this.serverRevision;
+    const knownEdit = [...this.entries.values()].some(e => e.dirty) || JSON.stringify(this.order) !== JSON.stringify(value.slides);
     for (const id of this.entries.keys()) if (!value.slides.includes(id)) this.entries.delete(id);
     for (const id of value.slides) {
       if (!this.entries.has(id)) this.entries.set(id, { dirty: true, due: this.now() });
-      if (newRevision) { this.entries.get(id).dirty = true; this.entries.get(id).due = this.now(); }
+      if (newRevision && (!knownEdit || !this.fingerprints.has(id))) { this.entries.get(id).dirty = true; this.entries.get(id).due = this.now(); }
     }
     this.order = value.slides; this.serverRevision = value.revision; this.catalogDue = Infinity;
     return true;
@@ -76,7 +79,7 @@ export class DeckSync {
     this.manifest = manifest; this.ready = false; this.inFlight = null; this.pending = []; this.lastProgress = this.now();
   }
   async tick() {
-    if (this.busy || this.error || !this.connection.canPresent() || !this.connection.capabilities.includes('previews.ws.v1')) return;
+    if (this.busy || this.error || this.now() < (this.retryAt ?? 0) || !this.connection.canPresent() || !this.connection.capabilities.includes('previews.ws.v1')) return;
     this.busy = true;
     try {
       if (!this.saved || !this.catalogUrl) { this.notify('Waiting for Google Slides to finish saving…', this.gate?.requestId); return; }
@@ -85,14 +88,14 @@ export class DeckSync {
       }
       const todo = this.order.find(id => this.entries.get(id).dirty && this.entries.get(id).due <= this.now());
       if (todo) {
-        const generation = this.generation, entry = this.entries.get(todo);
+        const entry = this.entries.get(todo), version = entry.version;
         this.notify(`Preparing slide ${this.order.indexOf(todo) + 1} of ${this.order.length}…`, this.gate?.requestId);
         const result = await this.render(todo);
         const bytes = imageBytes(result.dataUrl), contentHash = await hash(bytes);
-        if (generation !== this.generation || this.entries.get(todo) !== entry) return;
+        if (entry.version !== version || this.entries.get(todo) !== entry) return;
         if ([...this.entries.values()].reduce((n,e) => n + (e === entry ? 0 : e.bytes?.length ?? 0), bytes.length) > MAX_DECK_BYTES) throw new Error('This deck exceeds the 32 MiB phone-preview budget.');
         Object.assign(entry, { bytes, contentHash, width:result.width, height:result.height, dirty:false });
-        await this.publish();
+        if (!this.gate) await this.publish();
         return;
       }
       if (this.order.some(id => this.entries.get(id).dirty)) return;
@@ -109,7 +112,7 @@ export class DeckSync {
       }
       if (this.inFlight || (!this.ready && this.manifest && this.now() - this.lastProgress > 30_000)) {
         if (this.now() - this.lastProgress > 30_000) {
-          this.fail('The phone has not confirmed its preview cache. It needs support for the previews.ws.v1 contract. Cancel and retry after reconnecting.');
+          this.fail('The phone has not confirmed its preview cache. Update the phone app to support preview synchronization, then reconnect and retry.');
         }
         return;
       }
@@ -120,7 +123,12 @@ export class DeckSync {
           this.pending.shift(); this.inFlight = contentHash; this.lastProgress = this.now();
         }
       }
-    } catch (error) { this.fail(error.message || 'Preview synchronization failed. Cancel and retry.'); }
+    } catch (error) {
+      if (error.retryAfter) {
+        this.retryAt = this.now() + error.retryAfter;
+        this.notify('Google is limiting exports. Retrying after a short pause…', this.gate?.requestId);
+      } else this.fail(error.message || 'Preview synchronization failed. Cancel and retry.');
+    }
     finally { this.busy = false; }
   }
   receive(event) {

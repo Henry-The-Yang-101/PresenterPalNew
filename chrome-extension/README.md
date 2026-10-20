@@ -66,7 +66,8 @@ The backend relays bytes without an image cache or preview HTTP routes.
 
 While a pairing session exists, the Slideshow button and recognized presentation
 shortcuts/menu actions wait behind a synchronization overlay. The extension checks
-all exports again and verifies the saved revision stayed stable, then sends a fresh
+the saved catalog/revision and editor fingerprints, refreshes invalidated exports,
+then verifies the saved revision stayed stable and sends a fresh
 cache challenge. Only the phone's acknowledgement of the exact complete manifest
 releases Present. Cancel returns to editing; ending pairing restores ordinary
 Slides behavior. Old phone apps cannot acknowledge this contract and will be

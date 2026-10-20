@@ -44,7 +44,7 @@ async function receive(event) {
     if (await hash(new TextEncoder().encode(canonicalManifest(p.deckId,p.slides))) !== p.manifestHash) throw new Error('Manifest hash mismatch');
     manifest = p;
     const referenced = new Set(p.slides.map(s=>s.contentHash));
-    for(const key of cache.keys()) if(!referenced.has(key))cache.delete(key);
+    if(p.slides.every(s=>s.contentHash)) for(const key of cache.keys()) if(!referenced.has(key))cache.delete(key);
     const missing = [...new Set(p.slides.filter(s=>s.contentHash && !cache.has(s.contentHash)).map(s=>s.contentHash))];
     if(missing.length) send('previews.request',{syncId:p.syncId,manifestHash:p.manifestHash,hashes:missing});
     else confirm();

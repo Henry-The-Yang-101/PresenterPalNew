@@ -126,12 +126,12 @@ export function openPresenterPalDialog(trigger) {
     const remaining = Math.max(0, Math.ceil((state.codeExpiresAt - Date.now()) / 60_000));
     instructions.textContent = ready && !state.approved
       ? `Enter this code on your phone. Expires in ${remaining} ${remaining === 1 ? "minute" : "minutes"}.`
-      : state.approved ? "Start a slideshow in this tab, then use your phone or desktop keys."
+      : state.approved ? "Previews sync while you edit. Slideshow starts after your phone confirms it is ready."
       : "Open Presenter Pal on your phone to pair with this presentation.";
     const presenting = state.presentation?.mode === "presenting";
     presentationStatus.textContent = !state.approved ? "" : state.presentationError || (ready && !state.presentationSupported ? "Backend update required for previews and slide synchronization." : presenting
       ? `Slide ${state.presentation.slideNumber} of ${state.presentation.slideCount} · ${state.previewStatus || "Preparing static preview…"}`
-      : "");
+      : state.previewStatus || "Preparing phone previews…");
     previewImage.hidden = !presenting || !state.preview;
     if (state.preview && previewImage.getAttribute("src") !== state.preview) previewImage.src = state.preview;
     error.textContent = state.error;
