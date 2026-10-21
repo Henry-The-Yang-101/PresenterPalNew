@@ -1,7 +1,7 @@
 # Phone preview synchronization contract (previews.ws.v1)
 
-This replaces the previous HTTP PNG preview contract. The extension and backend
-implement it; the mobile app does not yet implement it. Pairing/approval still use
+This replaces the previous HTTP PNG preview contract. The extension, backend, and
+mobile in-memory cache implement it. Pairing/approval still use
 the existing HTTP endpoints. All preview metadata, requests, receipts, image bytes,
 and cache acknowledgements use the authenticated `/v1/ws` connection. There are no
 preview HTTP endpoints. Never include credentials or routing fields in preview messages.
@@ -161,7 +161,11 @@ its cache, then compares hashes with the phone. Binary transfers are never repla
 as navigation commands. `presentation.state` remains independent of this protocol;
 exiting/re-entering a slideshow does not discard the editor/phone preview cache.
 
-Phone implementation must handle text and binary frames on the same authenticated
+The phone handles text and binary frames on the same authenticated
 socket configured to accept 512 KiB messages, WebP decoding on both Android and iOS, bounded cache storage, manifest
-reconciliation, and the three outbound messages above. This file is the integration
-contract, not a claim that those mobile features have shipped.
+reconciliation, and the three outbound messages above. Shared protocol/controller
+tests and native iOS decoding tests cover this implementation. Next Slide and the
+three-column Slide Gallery display the validated cache without requiring a
+slideshow start. The iOS simulator has also exercised image display and cache
+reuse through the deployed relay with synthetic previews; Android device decoding
+and display still need validation.

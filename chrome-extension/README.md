@@ -64,8 +64,9 @@ in each pair share `instanceId` and `seq`. Later slide observations and reconnec
 do not repeat start. Lifecycle messages are server-to-phone events; the extension
 still sends observed state, retaining compatibility with older backends. See the
 [WebSocket lifecycle contract](../backend/README.md#presentation-state-and-static-previews).
-Deploying the backend update is required to receive the new events. Phone UI
-handling remains a separate mobile integration task.
+The deployed backend supports these events. The mobile header displays whether
+the observed presentation has started and restores that status from state after
+reconnect.
 
 The editor watches slide content and waits three seconds after changes plus Google's
 Saved to Drive status. The signed-in HTML presentation view supplies the full saved
@@ -91,8 +92,8 @@ releases Present. Cancel returns to editing; ending pairing restores ordinary
 Slides behavior. Old phone apps cannot acknowledge this contract and will be
 blocked until updated. See [the phone contract](../docs/PREVIEW_PROTOCOL.md).
 
-The phone app is deliberately unchanged. Native WebP decoding and the manifest/
-receipt handshake must be added there. This editor gate does not intercept direct
+The phone implements native WebP validation/decoding and the manifest/receipt
+handshake. This editor gate does not intercept direct
 navigation to presentation URLs, another tab/browser, or external launch mechanisms.
 Presenter-view windows do not automatically inherit this tab's pairing. English
 save/menu labels and Google's unofficial DOM/export endpoints may change; large

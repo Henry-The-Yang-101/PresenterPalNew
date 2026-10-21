@@ -23,6 +23,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.presenterpal.app.getPlatform
 import com.presenterpal.app.harness.WidgetHarness
+import com.presenterpal.app.previews.LocalSlidePreviews
+import com.presenterpal.app.previews.SlidePreviews
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.ui.GlassPanel
 import com.presenterpal.app.ui.glassBackdrop
@@ -37,6 +39,7 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
     val model = viewModel { PairingViewModel(store) }
     val controller = model.controller
     val state by controller.state.collectAsState()
+    val previewDeck by controller.slidePreviews.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var interactive by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
@@ -65,6 +68,10 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
                 Column(Modifier.weight(1f)) {
                     Text(if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) "Connected to desktop"
                         else "Connection interrupted", color = GlassInk, style = MaterialTheme.typography.titleSmall)
+                    if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) {
+                        Text(if (state.presentationStarted) "presentation started" else "presentation not started",
+                            color = GlassInk, style = MaterialTheme.typography.bodySmall)
+                    }
                     if (state.message.isNotEmpty()) Text(state.message, color = GlassInk, style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(onClick = controller::leave, enabled = !state.busy) { Text("End session") }
@@ -77,7 +84,8 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
             }
             if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk,
                 modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-            CompositionLocalProvider(LocalSlideControls provides slideControls) {
+            CompositionLocalProvider(LocalSlideControls provides slideControls,
+                LocalSlidePreviews provides SlidePreviews(previewDeck, state.presentationStarted, state.observedSlide)) {
                 Box(Modifier.weight(1f)) { WidgetHarness() }
             }
         }

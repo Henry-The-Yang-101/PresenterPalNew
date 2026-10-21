@@ -3,6 +3,37 @@ four-digit code entry, authenticates its phone WebSocket with the deployed backe
 shows the matching phrase for Chrome approval, and opens the existing widget UI
 only after approval. Saved pairing is revalidated when the app restarts.
 
+Below **Connected to desktop**, the shared UI shows **presentation started** or
+**presentation not started** from the desktop's observed slideshow lifecycle.
+Pairing alone leaves it not started. `presentation.start`/`presentation.stop`
+update it immediately; `presentation.state` restores it after reconnect without
+requiring a replayed start. A lifecycle event and its matching state may share
+the same sequence. Older events and retired presentation instances are ignored.
+Connection loss clears the started flag until a fresh observation arrives.
+
+The phone also implements the `previews.ws.v1` cache handshake needed by the
+extension's Slideshow gate: it validates ordered manifest hashes, requests missing
+images, verifies SHA-256, static WebP structure, dimensions and native decoding,
+then acknowledges each image and the complete cache. The cache stays in memory,
+is bounded to 32 MiB/500 slides, and survives reconnects within a pairing.
+The socket accepts 512 KiB messages. The Next Slide widget displays the cached
+image following the observed current slide ID in saved deck order. Before the
+slideshow starts it explicitly shows the first slide for preview/cache testing.
+Full size preserves the rotated preview; half size includes real thumbnails.
+The Slide Gallery widget is a vertically scrollable, three-column grid of the
+entire manifest, with slide numbers, a current-slide outline and a live cache
+count. Both widgets are available by cycling the existing harness widget button,
+in full, half and quarter sizes, immediately after pairing approval. Pending
+images show placeholders. Speaker notes remain sample content.
+
+The current backend does not publish a separate next-slide ID or skipped-slide
+metadata, so Next Slide follows saved manifest order (including skipped slides).
+It never uses phone navigation commands as confirmation of the current slide.
+Only visible widget images are decoded; encoded bytes are shared by content hash.
+Gallery scrolling, observed next-slide updates, and cache reuse for fresh
+challenges/reorders were checked in an iOS simulator through the deployed relay
+using 18 synthetic WebP slides. Android/device testing remains outstanding.
+
 See [PAIRING_LIFECYCLE.md](PAIRING_LIFECYCLE.md) for the agreed lock/background,
 reconnect, expiry, storage, and termination behaviors and their edge cases.
 The shared implementation is in `shared/src/commonMain/kotlin/com/presenterpal/app/pairing/`.
@@ -38,6 +69,21 @@ leading-zero codes, saved-token recovery, background/foreground transitions,
 approval while away, rejection/expiry, reconnects, heartbeat suspension, and
 storage failures. Platform file-storage and lifecycle integration should also
 be exercised on devices.
+Tests additionally cover presentation lifecycle ordering/reconnect/stale events,
+preview cache reuse, incomplete or corrupt transfers, and native iOS WebP decoding.
+
+### Verification on October 21, 2026
+
+Shared/iOS tests passed through `:shared:iosSimulatorArm64Test`, including
+native lossy/lossless WebP decoding. The Debug iOS app built and ran on the iPhone
+18 Pro / iOS 27 simulator. Paired with the reloaded Chrome extension and deployed
+backend, it showed `presentation not started` after approval, `presentation
+started` after the normal Slideshow action on the saved five-slide CS 346 deck,
+and `presentation not started` after Escape, with the desktop still connected.
+Backgrounding and reopening the app during a slideshow restored `presentation
+started` from the replayed state. The native Exit slideshow menu also restored
+`presentation not started`. No slide contents were edited. Android compilation/device checks were unavailable
+on this Mac because no Android SDK was configured.
 
 ---
 

@@ -330,8 +330,8 @@ complete ordered deck and WebP hashes; the phone requests only missing hashes an
 confirms the complete cache before the extension releases the Present action.
 See [the phone integration contract](../docs/PREVIEW_PROTOCOL.md) for exact framing,
 canonical hashes, limits, editing/reordering/deletion semantics, and reconnect rules.
-The backend stores the latest manifest but no image cache. Mobile implementation
-of this contract is still pending.
+The backend stores the latest manifest but no image cache. The mobile cache and
+receipt handshake is implemented.
 
 Desktop `connection.ready` advertises `presentation.state`, `presentation.start`,
 `presentation.stop`, and `previews.ws.v1`.

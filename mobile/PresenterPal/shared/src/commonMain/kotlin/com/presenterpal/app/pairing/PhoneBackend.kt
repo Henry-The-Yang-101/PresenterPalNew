@@ -1,5 +1,7 @@
 package com.presenterpal.app.pairing
 
+import com.presenterpal.app.previews.SlidePreviewDeck
+import com.presenterpal.app.previews.emptySlidePreviewDeck
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.websocket.*
@@ -9,8 +11,10 @@ import io.ktor.http.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 const val BACKEND_URL = "https://presenter-pal.duckdns.org"
 internal val pairingJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
@@ -32,6 +36,10 @@ data class PhoneEvent(val type: String, val payload: PhoneEventPayload = PhoneEv
 data class PhoneEventPayload(
     val sessionId: String? = null, val role: String? = null, val state: String? = null,
     val peerConnected: Boolean? = null, val error: String? = null, val reason: String? = null,
+    val instanceId: String? = null, val seq: Long? = null, val deckId: String? = null,
+    val mode: String? = null,
+    val slideId: String? = null, val nextSlideId: String? = null,
+    val slideNumber: Int? = null, val slideCount: Int? = null,
 )
 
 @Serializable
@@ -64,6 +72,8 @@ interface PhoneSocket {
 }
 
 interface PhoneBackend {
+    val slidePreviews: StateFlow<SlidePreviewDeck> get() = emptySlidePreviewDeck
+    fun clearSlidePreviews() {}
     suspend fun requestPairing(code: String, deviceLabel: String): PhoneCredential
     suspend fun connect(credential: PhoneCredential): PhoneSocket
     suspend fun end(credential: PhoneCredential)
@@ -71,8 +81,12 @@ interface PhoneBackend {
 }
 
 class KtorPhoneBackend(private val baseUrl: String = BACKEND_URL) : PhoneBackend {
+    private val previews = PhonePreviewCache()
+    override val slidePreviews: StateFlow<SlidePreviewDeck> get() = previews.state
+    override fun clearSlidePreviews() { previews.clear(); previewSession = null }
+    private var previewSession: String? = null
     private val client = HttpClient {
-        install(WebSockets) { maxFrameSize = 65_536 }
+        install(WebSockets) { maxFrameSize = 524_288 }
         install(HttpTimeout) { requestTimeoutMillis = 15_000; connectTimeoutMillis = 15_000 }
     }
 
@@ -96,6 +110,8 @@ class KtorPhoneBackend(private val baseUrl: String = BACKEND_URL) : PhoneBackend
     }
 
     override suspend fun connect(credential: PhoneCredential): PhoneSocket {
+        if (previewSession != credential.sessionId) { previews.clear(); previewSession = credential.sessionId }
+        previews.disconnected()
         val session = withTimeout(15_000) {
             client.webSocketSession(urlString = "${baseUrl.replace("https:", "wss:").replace("http:", "ws:")}/v1/ws")
         }
@@ -103,16 +119,41 @@ class KtorPhoneBackend(private val baseUrl: String = BACKEND_URL) : PhoneBackend
             session.send(Frame.Text(pairingJson.encodeToString(Authentication(TokenPayload(credential.phoneToken)))))
         } catch (error: Throwable) { session.cancel(); throw error }
         return object : PhoneSocket {
+            var approved = false
             override suspend fun receive(): PhoneEvent? {
-                val frame = session.incoming.receiveCatching().getOrNull() ?: return null
-                if (frame !is Frame.Text) throw PairingFailure("Unexpected server message. Pair again.", terminal = true)
-                return pairingJson.decodeFromString<PhoneEvent>(frame.readText())
+                while (true) {
+                    val frame = session.incoming.receiveCatching().getOrNull() ?: return null
+                    val send: suspend (String) -> Unit = { session.send(Frame.Text(it)) }
+                    when (frame) {
+                        is Frame.Binary -> {
+                            if (!approved) throw PairingFailure("Unexpected preview before approval.", terminal = true)
+                            previews.receiveImage(frame.data, send)
+                        }
+                        is Frame.Text -> {
+                            val text = frame.readText()
+                            val event = pairingJson.decodeFromString<PhoneEvent>(text)
+                            if (event.v != 1 || (event.payload.sessionId != null && event.payload.sessionId != credential.sessionId)) {
+                                throw PairingFailure("Unexpected server response. Pair again.", terminal = true)
+                            }
+                            if (event.type == "connection.ready") approved = event.payload.state == "approved"
+                            if (event.type == "pairing.approved") approved = true
+                            if (event.type == "previews.manifest") {
+                                if (!approved || event.payload.sessionId != credential.sessionId) throw PairingFailure("Unexpected preview before approval.", terminal = true)
+                                val payload = pairingJson.parseToJsonElement(text).jsonObject["payload"] ?: throw PairingFailure("Missing preview manifest.")
+                                previews.receiveManifest(pairingJson.decodeFromJsonElement(PhonePreviewManifest.serializer(), payload), send)
+                            }
+                            if (event.type in listOf("session.ended", "pairing.rejected", "pairing.expired")) previews.clear()
+                            return event
+                        }
+                        else -> throw PairingFailure("Unexpected server message. Pair again.", terminal = true)
+                    }
+                }
             }
             override suspend fun heartbeat() { session.send(Frame.Text("""{"v":1,"type":"heartbeat"}""")) }
             override suspend fun navigate(command: PhoneSlideCommand) {
                 session.send(Frame.Text(pairingJson.encodeToString(SlideMessage(command.wireType))))
             }
-            override suspend fun close() { session.close(); session.cancel() }
+            override suspend fun close() { previews.disconnected(); session.close(); session.cancel() }
         }
     }
 
@@ -123,7 +164,8 @@ class KtorPhoneBackend(private val baseUrl: String = BACKEND_URL) : PhoneBackend
         if (response.status.value !in listOf(204, 401, 404)) {
             throw PairingFailure("Could not end the session. Check your connection and try again.")
         }
+        previews.clear(); previewSession = null
     }
 
-    override fun close() { client.close() }
+    override fun close() { previews.clear(); previewSession = null; client.close() }
 }

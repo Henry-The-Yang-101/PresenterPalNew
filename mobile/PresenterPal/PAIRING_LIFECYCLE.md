@@ -20,6 +20,15 @@ same token. It does not start another HTTP pairing request or need desktop appro
 again if the backend still considers that token approved. This follows the shared
 [Compose lifecycle mapping](https://kotlinlang.org/docs/multiplatform/compose-lifecycle.html).
 
+Approval opens the widget UI but does not mean a slideshow has started. The line
+below **Connected to desktop** shows **presentation started** or **presentation
+not started**, based on approved `presentation.start`, `presentation.stop`, and
+`presentation.state` events. The matching lifecycle/state pair shares a sequence;
+the state must still be accepted after its lifecycle event. A reconnect clears
+the old status, then restores it from the server's latest state snapshot. Stale
+events cannot revive a stopped run or stop a newer run. Fullscreen changes alone
+do not change this status.
+
 The current backend allows five minutes to reconnect after either device
 disconnects and a maximum approved session lifetime of four hours. Those are
 server limits, not guarantees that a phone can remain paired indefinitely in the
@@ -79,8 +88,8 @@ They are disabled unless the foreground phone is approved, authenticated, and
 the desktop is connected. Taps are never queued or replayed after suspension or
 network loss. Delivery failures appear in the connection notice.
 
-The extension displays a temporary “Next slide” or “Previous slide” toast in its
-open Presenter Pal dialog to demonstrate relay delivery. It does not navigate
-Google Slides yet. Speaker notes remain sample text; their label no longer claims
-to show the presentation's current slide. No background service or lock-screen
-controls are added.
+The extension invokes Google's native Next/Previous controls and observes the
+resulting slide state, including animation steps that retain the same slide.
+Speaker notes remain sample text. No background service or lock-screen controls
+are added. Preview cache synchronization runs over this same socket and must
+complete before the normal editor Slideshow action is released.

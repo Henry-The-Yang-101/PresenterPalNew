@@ -26,6 +26,10 @@ class PairingControllerTest {
             events.trySend(PhoneEvent(type, PhoneEventPayload(sessionId = "session", role = "phone",
                 state = state, peerConnected = peerConnected, error = error)))
         }
+        fun presentation(type: String, instance: String = "run-1", seq: Long = 1, mode: String? = null) {
+            events.trySend(PhoneEvent(type, PhoneEventPayload(sessionId = "session", instanceId = instance,
+                seq = seq, deckId = "deck", mode = mode)))
+        }
         override suspend fun receive() = events.receiveCatching().getOrNull()
         override suspend fun heartbeat() { heartbeats++ }
         override suspend fun navigate(command: PhoneSlideCommand) { commands += command }
@@ -54,6 +58,66 @@ class PairingControllerTest {
 
     private fun TestScope.controller(backend: Backend, store: MemoryStore = MemoryStore()) =
         PairingController(backgroundScope, backend, store, now = { testScheduler.currentTime })
+
+    @Test
+    fun `presentation status changes only for approved observations and accepts state following start with the same sequence`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        socket.presentation("presentation.start"); runCurrent()
+        assertFalse(controller.state.value.presentationStarted)
+        socket.emit("pairing.approved"); socket.emit("peer.status", peerConnected = true); runCurrent()
+        assertFalse(controller.state.value.presentationStarted) // Being paired is not being in a slideshow.
+        socket.presentation("presentation.start"); runCurrent()
+        assertTrue(controller.state.value.presentationStarted)
+        socket.presentation("presentation.state", mode = "presenting"); runCurrent()
+        assertTrue(controller.state.value.presentationStarted)
+        socket.presentation("presentation.stop", seq = 2); runCurrent()
+        assertFalse(controller.state.value.presentationStarted)
+        socket.presentation("presentation.state", seq = 2, mode = "idle"); runCurrent()
+        socket.presentation("presentation.start", seq = 1); runCurrent()
+        assertFalse(controller.state.value.presentationStarted) // An older event cannot revive a stopped run.
+        socket.presentation("presentation.start", instance = "run-2"); runCurrent()
+        socket.presentation("presentation.stop", instance = "run-1", seq = 99); runCurrent()
+        assertTrue(controller.state.value.presentationStarted)
+        socket.presentation("presentation.state", instance = "run-2", seq = 2, mode = "idle"); runCurrent()
+        assertFalse(controller.state.value.presentationStarted)
+    }
+
+    @Test
+    fun `reconnect restores presentation from state alone and disconnect does not leave started status`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        socket.emit("pairing.approved"); socket.emit("peer.status", peerConnected = true)
+        socket.presentation("presentation.state", seq = 5, mode = "presenting"); runCurrent()
+        assertTrue(controller.state.value.presentationStarted)
+        controller.setForeground(false); runCurrent()
+        assertFalse(controller.state.value.presentationStarted)
+        backend.readyState = "approved"
+        controller.setForeground(true); runCurrent()
+        val resumed = backend.sockets.last()
+        resumed.emit("peer.status", peerConnected = true)
+        resumed.presentation("presentation.state", seq = 5, mode = "presenting"); runCurrent()
+        assertTrue(controller.state.value.presentationStarted) // Replayed snapshot, no new start event.
+        resumed.emit("peer.status", peerConnected = false); runCurrent()
+        assertFalse(controller.state.value.presentationStarted)
+        resumed.emit("peer.status", peerConnected = true)
+        resumed.presentation("presentation.state", seq = 6, mode = "idle"); runCurrent()
+        assertFalse(controller.state.value.presentationStarted)
+    }
+
+    @Test
+    fun `malformed lifecycle metadata does not change presentation status`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        socket.emit("pairing.approved"); socket.emit("peer.status", peerConnected = true); runCurrent()
+        socket.presentation("presentation.start", seq = 0)
+        socket.presentation("presentation.start", instance = "../invalid")
+        socket.presentation("presentation.state", mode = "unknown"); runCurrent()
+        assertFalse(controller.state.value.presentationStarted)
+    }
 
     @Test
     fun `slide commands require approval and connected desktop and are never replayed`() = runTest {
