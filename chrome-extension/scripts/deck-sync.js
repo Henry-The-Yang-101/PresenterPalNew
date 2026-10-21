@@ -9,6 +9,7 @@ export class DeckSync {
     Object.assign(this, { connection, catalog, render, notify, release, now });
     this.entries = new Map(); this.order = []; this.fingerprints = new Map(); this.generation = 0;
     this.saved = false; this.catalogDue = Infinity; this.manifest = null; this.pending = []; this.gate = null;
+    this.notesDue = Infinity;
   }
   changed() {
     this.generation++; this.manifest = null; this.ready = false; this.inFlight = null; this.pending = [];
@@ -17,7 +18,9 @@ export class DeckSync {
   }
   snapshot(value) {
     if (value.slides.length > MAX_SLIDES) { this.fail("This deck exceeds the 500-slide preview limit."); return; }
-    const saveChanged = this.saved !== value.saved || this.saves !== value.saves;
+    const saveChanged = this.saved !== value.saved;
+    // A completed save may be a notes-only edit: re-read notes without invalidating previews.
+    if (this.saves !== value.saves) this.notesDue = Math.min(this.notesDue, this.now() + 1000);
     this.saved = value.saved; this.saves = value.saves; this.catalogUrl = value.catalogUrl;
     const signatures = new Map(value.slides.map(s => [s.slideId, s.signature]));
     const changed = [...signatures].filter(([id, sig]) => this.fingerprints.get(id) !== sig).map(([id]) => id);
@@ -38,6 +41,19 @@ export class DeckSync {
   sendNotes() {
     if (!this.notes || this.notes.signature === this.notesSent) return;
     if (this.connection.sendNotes?.(this.notes.payload)) this.notesSent = this.notes.signature;
+  }
+  setNotes(value) {
+    if (!Array.isArray(value.notes) || value.notes.length !== value.slides.length || !value.notes.every(n => typeof n === 'string')) return;
+    const payload = notesPayload(this.deckId, value.slides, value.notes);
+    this.notes = { payload, signature: JSON.stringify(payload) };
+    this.sendNotes();
+  }
+  async refreshNotes() {
+    if (this.notesBusy || this.now() < this.notesDue || !this.saved || !this.catalogUrl) return;
+    this.notesBusy = true; this.notesDue = Infinity;
+    try { this.setNotes(await this.catalog(this.catalogUrl)); }
+    catch { this.notesDue = this.now() + 3000; }
+    finally { this.notesBusy = false; }
   }
   begin(requestId) {
     this.changed(); this.gate = { requestId, verified: false };
@@ -67,11 +83,7 @@ export class DeckSync {
       if (newRevision && (!knownEdit || !this.fingerprints.has(id))) { this.entries.get(id).dirty = true; this.entries.get(id).due = this.now(); }
     }
     this.order = value.slides; this.serverRevision = value.revision; this.catalogDue = Infinity;
-    if (Array.isArray(value.notes) && value.notes.length === value.slides.length && value.notes.every(n => typeof n === 'string')) {
-      const payload = notesPayload(this.deckId, value.slides, value.notes);
-      this.notes = { payload, signature: JSON.stringify(payload) };
-      this.sendNotes();
-    }
+    this.setNotes(value);
     return true;
   }
   async publish(force = false) {
@@ -96,6 +108,7 @@ export class DeckSync {
       return;
     }
     this.sendNotes();
+    await this.refreshNotes();
     if (this.busy || this.error || this.now() < (this.retryAt ?? 0)) return;
     this.busy = true;
     try {

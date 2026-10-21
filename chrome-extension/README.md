@@ -113,8 +113,10 @@ dropping slides. Notes do not gate Present.
 
 Notes edits leave the filmstrip thumbnails unchanged, so the save indicator is
 their only signal. A `MutationObserver` on the badge's `aria-label` counts every
-completed save, even when "Saving…" clears between two 500 ms polls, and each new
-count schedules a catalog refresh.
+completed save, even when "Saving…" clears between two 500 ms polls. Each new
+count re-reads the catalog for notes only, so it neither resets preview
+synchronization nor re-exports slides, and it continues while previews report an
+error.
 
 ## Verification
 

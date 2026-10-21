@@ -37,8 +37,13 @@ object SpeakerNotesWidget : PresenterWidget {
         val controls = LocalSlideControls.current
         
         val baseFontSize = 18.sp
-        var browsed by remember { mutableIntStateOf(0) }
-        val speakerNotes = LocalSpeakerNotes.current.copy(browsed = browsed)
+        val live = LocalSpeakerNotes.current
+        var browsed by remember(live.deck.deckId) { mutableIntStateOf(0) }
+        // Follow the presented slide, so a brief desktop disconnect keeps showing it instead of slide 1.
+        LaunchedEffect(live.presenting, live.slideNumber) {
+            if (live.presenting) live.slideNumber?.let { browsed = it - 1 }
+        }
+        val speakerNotes = live.copy(browsed = browsed)
         val current = speakerNotes.current
         val (currentNotes, isStatus) = when {
             speakerNotes.deck.notes.isEmpty() -> "Waiting for speaker notes from your computer…" to true

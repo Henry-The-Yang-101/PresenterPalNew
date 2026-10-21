@@ -65,6 +65,13 @@ test('oversized notes shrink every slide evenly instead of dropping slides', () 
   assert.ok(new TextEncoder().encode(JSON.stringify({ v: 1, type: 'notes.update', payload })).length <= MAX_NOTES_MESSAGE_BYTES);
 });
 
+test('truncation never splits an emoji', () => {
+  const text = 'x'.repeat(MAX_NOTES_CHARACTERS - 2) + '😀' + 'tail';
+  const clipped = notesPayload('deck', ['a'], [text]).notes[0].text;
+  assert.equal(clipped, 'x'.repeat(MAX_NOTES_CHARACTERS - 2) + '…');
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(clipped));
+});
+
 test('notes are sent after a saved catalog refresh, deduplicated, and resent after reconnect', async () => {
   let now = 0, accept = true, notes = ['Hello', ''];
   const sent = [];
@@ -87,21 +94,29 @@ test('notes are sent after a saved catalog refresh, deduplicated, and resent aft
   assert.equal(sent.at(-1).notes[0].text, 'Edited');
 });
 
-test('a save the poll never saw still refreshes notes when the save count advances', async () => {
-  let now = 0, notes = ['Hello'];
-  const sent = [];
+test('a notes-only save refreshes notes without invalidating previews', async () => {
+  let now = 0, notes = ['Hello'], revision = '1';
+  const sent = [], renders = [];
   const connection = { state: { peerConnected: true }, capabilities: ['previews.ws.v1'], canPresent: () => true,
     sendPreviewMessage: () => true, sendPreviewBytes: () => true, sendNotes: payload => (sent.push(payload), true) };
-  const sync = new DeckSync({ connection, now: () => now, catalog: async () => ({ slides: ['a'], revision: '1', notes }),
-    render: async () => ({ dataUrl: `data:image/webp;base64,${btoa('image')}`, width: 8, height: 5 }) });
+  const sync = new DeckSync({ connection, now: () => now, catalog: async () => ({ slides: ['a'], revision, notes }),
+    render: async id => (renders.push(id), { dataUrl: `data:image/webp;base64,${btoa('image')}`, width: 8, height: 5 }) });
   sync.deckId = 'deck';
   const snapshot = saves => sync.snapshot({ slides: [{ slideId: 'a', signature: 'a' }], saved: true, saves, catalogUrl: 'https://docs.google.com/catalog' });
-  snapshot(0); now += 3000; await sync.tick(); await sync.tick();
-  notes = ['Edited'];
-  snapshot(0); now += 3000; await sync.tick(); await sync.tick();
-  assert.equal(sent.length, 1); // Thumbnails and "saved" are unchanged, so nothing refreshes.
-  snapshot(1); now += 3000; await sync.tick();
+  snapshot(0); now += 3000; await sync.tick(); await sync.tick(); await sync.tick();
+  const manifest = sync.manifest, rendered = renders.length;
+  assert.ok(manifest);
+
+  notes = ['Edited']; revision = '2';
+  snapshot(1); now += 1000; await sync.tick(); await sync.tick();
   assert.equal(sent.at(-1).notes[0].text, 'Edited');
+  assert.equal(sync.manifest, manifest);
+  assert.equal(renders.length, rendered);
+
+  sync.error = 'Preview preparation failed.';
+  notes = ['Edited again'];
+  snapshot(2); now += 1000; await sync.tick();
+  assert.equal(sent.at(-1).notes[0].text, 'Edited again');
 });
 
 test('the editor counts a save even when "Saving…" clears between polls', async () => {
