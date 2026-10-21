@@ -25,6 +25,9 @@ observer and publish the actual slide ID/number/count. Commands never increment
 an assumed slide counter, and opening the dialog never replays old commands.
 The earlier `slides.next` and `slides.prev` names remain understood.
 
+See [slide navigation](../docs/SLIDE_NAVIGATION.md) for the native control mechanism,
+animation semantics, and live phone-to-Presenter-view verification.
+
 The background service worker owns one session per Slides tab and sends an
 application heartbeat every 20 seconds. Closing the dialog keeps the connection
 alive; reopening it or refreshing Slides reuses the session. Transient socket
