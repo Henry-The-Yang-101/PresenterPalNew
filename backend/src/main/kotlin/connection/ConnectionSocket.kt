@@ -65,6 +65,11 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
                             rejectConnection(failure.error, failure.message)
                             break
                         }
+                        is ClientCommand.Notes -> try { store.publishNotes(connection, message.value) }
+                        catch (failure: ConnectionFailure) {
+                            rejectConnection(failure.error, failure.message)
+                            break
+                        }
                         is ClientCommand.Manifest, is ClientCommand.Preview, is ClientCommand.RequestPreviews,
                         is ClientCommand.ReceivedPreview, is ClientCommand.PreviewsReady -> try { store.syncPreviews(connection, message) }
                         catch (failure: ConnectionFailure) {

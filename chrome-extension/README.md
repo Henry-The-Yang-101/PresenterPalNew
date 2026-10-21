@@ -100,6 +100,17 @@ save/menu labels and Google's unofficial DOM/export endpoints may change; large
 virtualized decks and restricted exports need broader live validation. Static
 previews do not reproduce animation steps, video, or GIF playback.
 
+## Speaker notes
+
+The HTML presentation view used for the slide catalog also contains each slide's
+speaker notes (`aside.slide-notes`). Each catalog refresh extracts them as plain
+text, keeping line breaks and marking list items with `•`, and sends one
+`notes.update` snapshot in saved slide order. Unchanged notes are not resent;
+reconnecting resends them. Notes are sent only when the backend advertises
+`notes.v1`. Each slide is capped at 5,000 characters, and a deck whose notes
+exceed the 480 KiB message budget shortens every slide evenly rather than
+dropping slides. Notes do not gate Present.
+
 ## Verification
 
 No dependencies need to be installed. Run protocol/lifecycle tests with Node:

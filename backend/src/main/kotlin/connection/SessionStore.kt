@@ -62,6 +62,7 @@ interface SessionStore {
     fun disconnect(connection: ClientConnection)
     fun relaySlide(connection: ClientConnection, command: SlideCommand)
     fun publishPresentation(connection: ClientConnection, state: PresentationState)
+    fun publishNotes(connection: ClientConnection, notes: NotesUpdate)
     fun syncPreviews(connection: ClientConnection, command: ClientCommand)
     fun sweep()
     fun close()
@@ -92,6 +93,7 @@ class InMemorySessionStore(
         var phoneHash: String? = null,
         var presentation: PresentationState? = null,
         var manifest: PreviewManifest? = null,
+        var notes: NotesUpdate? = null,
         var requested: Set<String> = emptySet(),
         var inFlight: String? = null,
         var disconnectDeadline: Long? = null,
@@ -181,7 +183,7 @@ class InMemorySessionStore(
         val connection = ClientConnection(hash, session.id, credential.role, policy.outboundQueueCapacity)
         session.connections[hash] = connection
         connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
-            capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start", "presentation.stop", "previews.ws.v1") else null,
+            capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start", "presentation.stop", "previews.ws.v1", "notes.v1") else null,
             state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))
         if (credential.role == "desktop") {
             session.requests.values.forEach { connection.emit("pairing.requested", pendingPayload(session, it)) }
@@ -246,6 +248,19 @@ class InMemorySessionStore(
         if (lifecycle != null) phone?.emit(lifecycle, state.lifecycleEvent(session.id))
         // No preview/export work or suspension separates start from this state.
         phone?.emit("presentation.state", state.event(session.id))
+    }
+
+    override fun publishNotes(connection: ClientConnection, notes: NotesUpdate): Unit = synchronized(lock) {
+        sweepLocked()
+        notes.validate()
+        val session = sessions[connection.sessionId] ?: fail(401, "session_ended", "Session ended")
+        if (connection.credentialHash != session.desktopHash || session.connections[connection.credentialHash] !== connection) {
+            fail(403, "forbidden", "Only the active desktop can publish speaker notes")
+        }
+        if (session.phoneHash == null) fail(403, "pairing_pending", "Approve a phone first")
+        // Kept for replay: a phone that connects later still receives the latest notes.
+        session.notes = notes
+        session.phoneHash?.let(session.connections::get)?.emit("notes.update", notes.event(session.id))
     }
 
     override fun syncPreviews(connection: ClientConnection, command: ClientCommand): Unit = synchronized(lock) {
@@ -315,6 +330,7 @@ class InMemorySessionStore(
     private fun replayPresentation(session: Session, phone: ClientConnection) {
         session.presentation?.let { phone.emit("presentation.state", it.event(session.id)) }
         session.manifest?.let { phone.emit("previews.manifest", it.event(session.id)) }
+        session.notes?.let { phone.emit("notes.update", it.event(session.id)) }
     }
 
     override fun sweep(): Unit = synchronized(lock) { sweepLocked() }

@@ -1,5 +1,6 @@
 package com.presenterpal.app.pairing
 
+import com.presenterpal.app.notes.DeckNotes
 import com.presenterpal.app.previews.ObservedSlide
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,8 @@ class PairingController(
     private val mutableState = MutableStateFlow(PairingState())
     val state = mutableState.asStateFlow()
     val slidePreviews = backend.slidePreviews
+    private val deckNotes = MutableStateFlow(DeckNotes())
+    val speakerNotes = deckNotes.asStateFlow()
     private var credential: PhoneCredential? = null
     private var foreground = false
     private var task: Job? = null
@@ -225,6 +228,7 @@ class PairingController(
                 "desktop_busy" -> "Desktop could not receive the slide command. Try again when it reconnects."
                 else -> "The slide command could not be delivered."
             }) }
+            "notes.update" -> if (payload.deckId != null && payload.notes != null) deckNotes.value = DeckNotes(payload.deckId, payload.notes)
             "pairing.rejected" -> throw PairingFailure("The desktop rejected this phone. Enter a code to try again.", terminal = true)
             "pairing.expired" -> throw PairingFailure("Approval timed out. Get a code from the extension and try again.", terminal = true)
             "session.ended" -> throw PairingFailure(when (payload.reason) {
@@ -314,6 +318,7 @@ class PairingController(
     private fun forget(message: String) {
         credential = null
         backend.clearSlidePreviews()
+        deckNotes.value = DeckNotes()
         val cleared = runCatching { store.clear() }.getOrDefault(false)
         mutableState.value = PairingState(message = message,
             storageWarning = if (cleared) "" else "Saved pairing could not be removed. Close the session in Chrome before restarting the app.")

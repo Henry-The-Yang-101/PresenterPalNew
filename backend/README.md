@@ -207,7 +207,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 
 | Server type | Payload / behavior |
 | --- | --- |
-| `connection.ready` | `sessionId`, `role`, `state`; desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1` |
+| `connection.ready` | `sessionId`, `role`, `state`; desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1`, `notes.v1` |
 | `pairing.requested` | Desktop only: `sessionId`, `requestId`, `deviceLabel`, `matchingPhrase` |
 | `pairing.approved` | Both participants: `sessionId`, `requestId`, `state: "approved"` |
 | `pairing.rejected` | Desktop and affected pending phone: `sessionId`, `requestId`; pending socket closes |
@@ -216,6 +216,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 | `heartbeat.ack` | `sessionId` |
 | `slide.next`, `slide.previous` | Approved phone → paired desktop only: `sessionId` |
 | `presentation.start`, `presentation.stop` | Approved phone only: server-derived lifecycle event with `sessionId`, `instanceId`, `seq`, `deckId`; followed by `presentation.state` |
+| `notes.update` | Desktop → approved phone: `sessionId`, `deckId`, `notes` (`slideId`, `text` per slide, saved order). Latest is replayed when the phone connects |
 | `command.error` | Sending phone only: `sessionId`, `error`, `reason`; socket stays open |
 | `session.ended` | `sessionId`, `reason`; socket closes |
 | `connection.error` | `error`, `reason`; socket closes with policy violation (1008) |

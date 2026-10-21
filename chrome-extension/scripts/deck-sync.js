@@ -1,4 +1,5 @@
 import { hash, imageBytes, makeManifest, previewPacket, MAX_DECK_BYTES, MAX_SLIDES } from './preview-wire.js';
+import { notesPayload } from './notes-wire.js';
 
 // One editor/paired phone per tab. Images are content-addressed; the ordered
 // manifest is authoritative for membership. Nothing is considered synchronized
@@ -32,7 +33,12 @@ export class DeckSync {
     this.fingerprints = signatures;
   }
   reconnect() {
-    this.changed(); this.catalogDue = this.now() + 3000;
+    this.changed(); this.catalogDue = this.now() + 3000; this.notesSent = null;
+  }
+  // Notes ride along with each saved catalog refresh; the backend keeps the latest for the phone.
+  sendNotes() {
+    if (!this.notes || this.notes.signature === this.notesSent) return;
+    if (this.connection.sendNotes?.(this.notes.payload)) this.notesSent = this.notes.signature;
   }
   begin(requestId) {
     this.changed(); this.gate = { requestId, verified: false };
@@ -62,6 +68,11 @@ export class DeckSync {
       if (newRevision && (!knownEdit || !this.fingerprints.has(id))) { this.entries.get(id).dirty = true; this.entries.get(id).due = this.now(); }
     }
     this.order = value.slides; this.serverRevision = value.revision; this.catalogDue = Infinity;
+    if (Array.isArray(value.notes) && value.notes.length === value.slides.length && value.notes.every(n => typeof n === 'string')) {
+      const payload = notesPayload(this.deckId, value.slides, value.notes);
+      this.notes = { payload, signature: JSON.stringify(payload) };
+      this.sendNotes();
+    }
     return true;
   }
   async publish(force = false) {
@@ -85,6 +96,7 @@ export class DeckSync {
         : 'Pair and approve your phone before starting, or cancel and end the pairing session.', this.gate.requestId);
       return;
     }
+    this.sendNotes();
     if (this.busy || this.error || this.now() < (this.retryAt ?? 0)) return;
     this.busy = true;
     try {

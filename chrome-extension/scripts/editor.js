@@ -3,6 +3,13 @@
     if (!/\/edit(?:$|\/)/.test(location.pathname)) return null;
     let enabled = false, stopped = false, scanning = false, previous = '', revision = 0, pending = null, bypass = false, overlay;
     const keyboardWindows = new Set();
+    // Speaker notes sit beside each slide as <aside class="slide-notes"> paragraphs.
+    function notesText(aside) {
+      if (!aside) return '';
+      const text = el => [...el.childNodes].map(n => n.nodeName === 'BR' ? '\n' : n.nodeType === 1 ? text(n) : n.textContent).join('');
+      const blocks = [...aside.querySelectorAll('p, li')].filter(el => !el.querySelector('p, li'));
+      return (blocks.length ? blocks : [aside]).map(el => (el.closest('li') ? '• ' : '') + text(el)).join('\n').replace(/\u00a0/g, ' ').trim();
+    }
     const fingerprint = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2,'0')).join('');
     async function scan(force = false) {
       if (stopped || !document.querySelector('#punch-start-presentation-left')) return;
@@ -78,7 +85,8 @@
           });
           if (!slides.length || slides.some(s => !globalThis.PresenterSlides.idPattern.test(s.slideId) || !s.revision) ||
               new Set(slides.map(s=>s.slideId)).size !== slides.length || new Set(slides.map(s=>s.revision)).size !== 1) throw new Error('Incomplete catalog');
-          send({ type:'editor.catalog.result', requestId:message.requestId, slides:slides.map(s=>s.slideId), revision:slides[0].revision });
+          const notes = sections.map(el => notesText(el.parentElement?.querySelector(':scope > aside.slide-notes')));
+          send({ type:'editor.catalog.result', requestId:message.requestId, slides:slides.map(s=>s.slideId), revision:slides[0].revision, notes });
         } catch { send({type:'editor.catalog.result',requestId:message.requestId,error:'Google could not provide a complete slide list.'}); }
       }
       if (message.type === 'editor.progress' && pending && pending.requestId === message.requestId) notice(message.text);

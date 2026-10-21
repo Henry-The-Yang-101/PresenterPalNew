@@ -2,6 +2,8 @@ package com.presenterpal.app.pairing
 
 import com.presenterpal.app.events.VolumeEvent
 import com.presenterpal.app.events.handleVolume
+import com.presenterpal.app.notes.SlideNotes
+import com.presenterpal.app.notes.SpeakerNotes
 import com.presenterpal.app.widgets.core.SlideControls
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.*
@@ -117,6 +119,25 @@ class PairingControllerTest {
         socket.presentation("presentation.start", instance = "../invalid")
         socket.presentation("presentation.state", mode = "unknown"); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
+    }
+
+    @Test
+    fun `speaker notes follow the observed slide and clear with the pairing`() = runTest {
+        val backend = Backend().apply { readyState = "approved" }
+        val controller = controller(backend, MemoryStore(pairingJson.encodeToString(pending.copy(approved = true))))
+        controller.setForeground(true); runCurrent()
+        val socket = backend.sockets.last()
+        socket.emit("peer.status", peerConnected = true)
+        socket.events.trySend(PhoneEvent("notes.update", PhoneEventPayload(sessionId = "session", deckId = "deck",
+            notes = listOf(SlideNotes("s1", "Welcome"), SlideNotes("s2", "Thanks")))))
+        socket.events.trySend(PhoneEvent("presentation.state", PhoneEventPayload(sessionId = "session",
+            instanceId = "run", seq = 1, mode = "presenting", deckId = "deck", slideId = "s2")))
+        runCurrent()
+        val notes = SpeakerNotes(controller.speakerNotes.value, controller.state.value.presentationStarted, controller.state.value.observedSlide)
+        assertEquals("Thanks", notes.current?.text)
+        assertEquals(2, notes.slideNumber)
+        controller.forgetLocally(); runCurrent()
+        assertTrue(controller.speakerNotes.value.notes.isEmpty())
     }
 
     @Test
