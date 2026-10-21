@@ -17,7 +17,7 @@ const pairing = await response.json();
 console.log(`Compare this phrase and approve in Slides: ${pairing.matchingPhrase}`);
 console.log("Commands: next, previous, reconnect, end. Desktop keys should produce the same state messages.");
 const cache = new Map(); let manifest, receivedBytes = 0;
-let socket, approved = false, lastState, reconnecting = false, ending = false;
+let socket, approved = false, lastState, boundary, reconnecting = false, ending = false;
 function connect() {
   socket = new WebSocket(`${base.replace(/^http/, "ws")}/v1/ws`);
   socket.binaryType = "arraybuffer";
@@ -33,11 +33,19 @@ function connect() {
 }
 async function receive(event) {
   const p = event.payload;
-  if (event.type === "connection.ready") { approved = p.state === "approved"; lastState = null; }
+  if (event.type === "connection.ready") { approved = p.state === "approved"; lastState = null; boundary = null; }
   if (event.type === "pairing.approved") approved = true;
   if (event.type !== "heartbeat.ack") console.log(JSON.stringify(event));
+  if (event.type === 'presentation.start' || event.type === 'presentation.stop') {
+    boundary = { ...p, mode: event.type === 'presentation.start' ? 'presenting' : 'idle' };
+  }
   if (event.type === "presentation.state") {
     if (lastState?.instanceId === p.instanceId && p.seq <= lastState.seq) throw new Error("Out-of-order state");
+    if (boundary) {
+      if (['instanceId','seq','deckId','mode'].some(key => boundary[key] !== p[key])) throw new Error('Lifecycle event does not match its following state');
+      console.log(`PASS: presentation.${boundary.mode === 'presenting' ? 'start' : 'stop'} followed by matching state.`);
+      boundary = null;
+    }
     lastState = p;
   }
   if (event.type === 'previews.manifest') {

@@ -1,28 +1,25 @@
 (() => {
   const adapter = globalThis.PresenterSlides;
   if (!adapter || !/\/presentation\/(?:u\/\d+\/)?d\//.test(location.pathname)) return;
-  let port, observer, poll, reconnect, debounce, last = "", force = false, stopped = false;
+  // The editor observes and controls this iframe directly. Do not let its own
+  // content script race the editor for ownership of the same slideshow.
+  try { if (window.frameElement?.matches('iframe.punch-present-iframe') && /\/edit(?:$|\/)/.test(window.parent.location.pathname)) return; } catch {}
+  let port, poll, reconnect, last = "", stopped = false;
   let previewBusy = false, lastRefresh = 0;
   const cache = new Map();
   const isTop = window === window.top;
   const send = message => { try { port?.postMessage(message); } catch { /* Worker is restarting. */ } };
   const editor = globalThis.PresenterEditor?.create(send);
-  function sample() {
-    const state = adapter.read(document, location);
+  function observed(state, force = false) {
     if (!state || (!isTop && state.mode !== "presenting")) return;
     const signature = JSON.stringify(state);
     if (signature !== last || force || (state.mode === "presenting" && Date.now() - lastRefresh >= 30_000)) {
       lastRefresh = Date.now();
       last = signature;
-      force = false;
       send({ type: "observed", state });
     }
   }
-  function schedule(refresh = false) {
-    force ||= refresh;
-    clearTimeout(debounce);
-    debounce = setTimeout(sample, 100);
-  }
+  const observer = globalThis.PresenterSlidesObserver.create({ document, location, adapter, onState: observed });
   async function preview(slideId, requestId, exportedSvg) {
     if (previewBusy) return send({ type: "preview", requestId, slideId, error: "busy" });
     previewBusy = true;
@@ -74,29 +71,25 @@
       port = chrome.runtime.connect({ name: "presenter-pal-player" });
       port.onMessage.addListener(message => {
         editor?.handle(message);
-        if (message.type === "sync") schedule(true);
+        if (message.type === "sync") observer.sample(true);
         if (message.type === "navigate") {
-          const result = adapter.navigate(document, message.command);
+          const result = observer.navigate(message.command);
           send({ type: "navigation", result });
-          schedule(true); // Boundary/animation commands may retain the same slide.
+          observer.sample(true); // Boundary/animation commands may retain the same slide.
         }
         if (message.type === "preview.request" && adapter.idPattern.test(message.slideId)) preview(message.slideId, message.requestId, message.svg);
       });
       port.onDisconnect.addListener(() => { port = null; if (!stopped) reconnect = setTimeout(connect, 1000); });
       editor?.scan(true);
-      schedule(true);
+      observer.sample(true);
     } catch { stop(); } // Invalidated extension context: user must refresh this tab.
   }
   function stop() {
-    stopped = true; observer?.disconnect(); clearInterval(poll); clearTimeout(debounce); clearTimeout(reconnect); port?.disconnect(); cache.clear(); editor?.stop();
+    stopped = true; observer.stop(); clearInterval(poll); clearTimeout(reconnect); port?.disconnect(); cache.clear(); editor?.stop();
   }
-  observer = new MutationObserver(() => schedule());
-  observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-posinset", "aria-setsize", "aria-selected", "aria-label", "style", "id"] });
   // Mutations can be continuous during media/animations. Poll also detects SPA
   // transitions and provides a bounded fallback without observing every keypress.
-  poll = setInterval(sample, 1000);
-  document.addEventListener("keydown", e => { if (["ArrowLeft", "ArrowRight", "PageUp", "PageDown", " "].includes(e.key)) schedule(true); }, true);
-  document.addEventListener("click", () => schedule(true), true);
+  poll = setInterval(() => observer.sample(), 1000);
   window.addEventListener("pagehide", stop, { once: true });
   connect();
 })();

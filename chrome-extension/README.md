@@ -4,10 +4,12 @@ Load this directory as an unpacked extension at `chrome://extensions` (enable
 Developer mode, then choose **Load unpacked**). Refresh an open Google Slides
 presentation after loading or reloading the extension.
 
-The toolbar/dialog runs in the top-level editor. A separate content script runs
-in matching Slides frames to observe and control the active slideshow, even with
-the pairing dialog closed. Google-specific selectors and export URLs are isolated
-in `scripts/slides-adapter.js`.
+The toolbar/dialog runs in the top-level editor. Its player script observes and
+controls the same-origin `iframe.punch-present-iframe`, even with the pairing
+dialog closed. Standalone presentation documents observe themselves. The embedded
+viewer skips its own player script so it cannot race the editor for ownership.
+Google-specific selectors and export URLs are isolated in `scripts/slides-adapter.js`;
+iframe/document lifecycle listeners live in `scripts/slides-observer.js`.
 
 ## Pairing
 
@@ -48,6 +50,22 @@ work. Each slideshow run has an `instanceId` and increasing `seq`; presentation
 exit sends `mode: "idle"`. Reconnect requests a fresh observation. An animation
 step or navigation boundary can produce another state with the same slide ID.
 This is an observation, not a per-command execution acknowledgement.
+
+The editor observes iframe creation, load, visibility, and removal. Start waits
+for a visible iframe with a consistent active slide ID/number/count. Removing the
+iframe sends idle directly, even if no unload event arrives. Replacing the iframe
+ends the old run before observing the new one. Fullscreen changes only request a
+fresh sample: leaving fullscreen can leave the slideshow running. DOM changes
+use a bounded 100 ms throttle, with a one-second fallback poll.
+
+The updated backend derives `presentation.start` immediately before the first
+presenting state and `presentation.stop` immediately before idle. Both messages
+in each pair share `instanceId` and `seq`. Later slide observations and reconnects
+do not repeat start. Lifecycle messages are server-to-phone events; the extension
+still sends observed state, retaining compatibility with older backends. See the
+[WebSocket lifecycle contract](../backend/README.md#presentation-state-and-static-previews).
+Deploying the backend update is required to receive the new events. Phone UI
+handling remains a separate mobile integration task.
 
 The editor watches slide content and waits three seconds after changes plus Google's
 Saved to Drive status. The signed-in HTML presentation view supplies the full saved

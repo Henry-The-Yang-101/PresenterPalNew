@@ -39,6 +39,7 @@
       ],
       "js": [
         "scripts/slides-adapter.js",
+        "scripts/slides-observer.js",
         "scripts/preview-codec.js",
         "scripts/editor.js",
         "scripts/player.js"
