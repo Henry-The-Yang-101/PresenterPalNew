@@ -28,11 +28,13 @@ async function connect(token) {
   sockets.push(ws);
   ws.binaryType = "arraybuffer";
   const inbox = [];
+  const receivedTypes = [];
   const waiters = [];
   const closed = new Promise(resolve => ws.addEventListener('close', resolve, { once: true }));
   ws.addEventListener('message', ({ data }) => {
     const message = typeof data === "string" ? JSON.parse(data) : {v:1,type:"previews.binary",payload:data};
     assert.equal(message.v, 1);
+    receivedTypes.push(message.type);
     const index = waiters.findIndex(item => item.type === message.type);
     if (index < 0) inbox.push(message);
     else {
@@ -58,7 +60,7 @@ async function connect(token) {
     ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('WebSocket failed')); }, { once: true });
   });
   ws.send(JSON.stringify({ v: 1, type: 'authenticate', payload: { token } }));
-  return { ws, event, closed, inbox, ready: await event('connection.ready') };
+  return { ws, event, closed, inbox, receivedTypes, ready: await event('connection.ready') };
 }
 
 async function heartbeat(socket, sessionId) {
@@ -123,6 +125,23 @@ try {
   const contentHash = await hash(bytes);
   const manifest = await makeManifest('smoke-deck',[{slideId:'one',contentHash,width:8,height:5,byteLength:bytes.length}]);
   const send = (socket,type,payload) => socket.ws.send(JSON.stringify({v:1,type,payload}));
+  assert.ok(previewPair.desktop.ready.capabilities.includes('presentation.start'));
+  assert.ok(previewPair.desktop.ready.capabilities.includes('presentation.stop'));
+  const presentation = {instanceId:'smoke-run',seq:1,deckId:'smoke-deck',mode:'presenting',slideId:'one',slideNumber:1,slideCount:1};
+  send(previewPair.desktop,'presentation.state',presentation);
+  const started = await previewPair.phone.event('presentation.start');
+  assert.equal(started.instanceId,presentation.instanceId);
+  assert.equal(started.seq,presentation.seq);
+  assert.deepEqual(await previewPair.phone.event('presentation.state'),{sessionId:previewPair.session.sessionId,...presentation});
+  assert.deepEqual(previewPair.phone.receivedTypes.slice(-2),['presentation.start','presentation.state']);
+  send(previewPair.desktop,'presentation.state',{...presentation,seq:2});
+  await previewPair.phone.event('presentation.state');
+  assert.equal(previewPair.phone.receivedTypes.filter(t=>t==='presentation.start').length,1);
+  const idle = {instanceId:presentation.instanceId,seq:3,deckId:presentation.deckId,mode:'idle'};
+  send(previewPair.desktop,'presentation.state',idle);
+  assert.equal((await previewPair.phone.event('presentation.stop')).seq,idle.seq);
+  assert.deepEqual(await previewPair.phone.event('presentation.state'),{sessionId:previewPair.session.sessionId,...idle});
+  assert.deepEqual(previewPair.phone.receivedTypes.slice(-2),['presentation.stop','presentation.state']);
   send(previewPair.desktop,'previews.manifest',manifest);
   assert.equal((await previewPair.phone.event('previews.manifest')).manifestHash,manifest.manifestHash);
   send(previewPair.phone,'previews.request',{syncId:manifest.syncId,manifestHash:manifest.manifestHash,hashes:[contentHash]});
@@ -143,6 +162,7 @@ try {
   previewPair.desktop.ws.send(heartbeatText.padEnd(524288,' '));
   await previewPair.desktop.event('heartbeat.ack');
   assert.equal(pairs[1].phone.inbox.some(e=>e.type.startsWith('previews.')),false);
+  assert.equal(pairs[1].phone.receivedTypes.some(t=>t.startsWith('presentation.')),false);
   for (const pair of pairs) {
     await heartbeat(pair.desktop, pair.session.sessionId);
     await heartbeat(pair.phone, pair.session.sessionId);
@@ -159,6 +179,8 @@ try {
   assert.equal(first.phone.ready.state, 'approved');
   assert.equal((await first.phone.event('peer.status')).peerConnected, true);
   assert.equal((await first.desktop.event('peer.status')).peerConnected, true);
+  assert.equal((await first.phone.event('presentation.state')).mode,'idle');
+  assert.equal(first.phone.receivedTypes.some(t=>t==='presentation.start'||t==='presentation.stop'),false);
   await navigate(first, 'slide.next');
   // Commands fail visibly while the desktop is absent, with no offline replay.
   first.desktop.ws.close();
@@ -185,7 +207,7 @@ try {
   await api(`/v1/sessions/${pairs[1].session.sessionId}`, 'DELETE', 204, undefined, pairs[1].session.desktopToken);
   await pairs[1].desktop.event('session.ended');
   await pairs[1].phone.event('session.ended');
-  console.log(`PASS: ${base.protocol === 'https:' ? 'HTTPS/WSS' : 'HTTP/WS'}, two isolated pairs, approval gates, next/prev relay, binary WebP cache handshake, exact 512 KiB message, heartbeat, reconnect, offline errors, allowlist, and termination`);
+  console.log(`PASS: ${base.protocol === 'https:' ? 'HTTPS/WSS' : 'HTTP/WS'}, presentation start/state and stop/state ordering, two isolated pairs, approval gates, next/prev relay, binary WebP cache handshake, exact 512 KiB message, heartbeat, reconnect, offline errors, allowlist, and termination`);
 } finally {
   for (const session of sessions) {
     await fetch(new URL(`/v1/sessions/${session.sessionId}`, base), {

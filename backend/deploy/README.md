@@ -163,3 +163,20 @@ public WSS smoke checks passed. The extension's signed-in Google Slides test the
 verified editor preloading, missing-image transfer, cache reuse on duplicate/
 reorder/delete/reconnect, and the Present gate against a simulated phone. Phone
 application implementation is still pending; see [the contract](../../docs/PREVIEW_PROTOCOL.md).
+
+## Presentation lifecycle update on October 21, 2026
+
+Release `20261021T165233Z-ce427391365d-dirty` deployed the server-derived
+`presentation.start`/`presentation.stop` events. The normal deployment completed
+local build/tests, checksum-verified upload, activation, loopback health, and public
+HTTPS health. The public WSS smoke check verified start immediately followed by
+its matching state, stop followed by idle, pair isolation, and reconnect without
+replaying lifecycle events, alongside the existing preview/command checks.
+
+The reloaded extension and rebuilt iOS 27 simulator app then paired through the
+public service. The saved five-slide CS 346 deck completed the real phone preview
+handshake. Starting through the normal Slideshow button changed the mobile header
+to `presentation started`; Escape returned it to `presentation not started` while
+the phone stayed connected. The newly created blank deck did not expose Google's
+save indicator and remained behind the existing save-confirmation gate; no deck
+content was changed to work around that condition.
