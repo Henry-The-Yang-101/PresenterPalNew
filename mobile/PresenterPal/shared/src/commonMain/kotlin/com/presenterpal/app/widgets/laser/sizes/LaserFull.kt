@@ -1,0 +1,45 @@
+package com.presenterpal.app.widgets.laser.sizes
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.presenterpal.app.widgets.laser.ColorSwatchRow
+import com.presenterpal.app.widgets.laser.Flashlight
+import com.presenterpal.app.widgets.laser.FlashlightState
+import com.presenterpal.app.widgets.laser.StatusLabel
+import com.presenterpal.app.widgets.laser.flashlightToggle
+
+/** Full slot: big flashlight with the colour swatches always visible underneath. */
+@Composable
+fun LaserFull(state: FlashlightState, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().flashlightToggle(state),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Flashlight(
+                state.isOn,
+                state.color.color,
+                horizontal = false,
+                Modifier.fillMaxHeight(0.7f)
+            )
+            Spacer(Modifier.height(12.dp))
+            StatusLabel(state.isOn)
+        }
+        ColorSwatchRow(
+            state.color,
+            { state.color = it },
+            Modifier.padding(top = 8.dp, bottom = 16.dp)
+        )
+    }
+}

@@ -1,0 +1,12 @@
+package com.presenterpal.app.ui
+
+import androidx.compose.ui.graphics.Color
+
+// App-wide accent colours.
+val AccentRed = Color(0xFFEA4D47)
+val AccentYellow = Color(0xFFE8FF6A)
+val AccentGreen = Color(0xFF92FF5A)
+val AccentBlue = Color(0xFF4A4AFF)
+
+// Neutral surface fill.
+val Tertiary = Color(0xFF383838)
