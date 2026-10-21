@@ -40,7 +40,6 @@ object SpeakerNotesWidget : PresenterWidget {
         var browsed by remember { mutableIntStateOf(0) }
         val speakerNotes = LocalSpeakerNotes.current.copy(browsed = browsed)
         val current = speakerNotes.current
-        // Status lines are dimmed so they are never mistaken for the presenter's own notes.
         val (currentNotes, isStatus) = when {
             speakerNotes.deck.notes.isEmpty() -> "Waiting for speaker notes from your computer…" to true
             current == null -> "Notes for this slide haven't synced yet." to true
@@ -63,7 +62,6 @@ object SpeakerNotesWidget : PresenterWidget {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    // Each slide's notes start scrolled to the top.
                     .verticalScroll(remember(current?.slideId) { ScrollState(0) })
                     .pointerInput(size) {
                         awaitPointerEventScope {
@@ -97,7 +95,6 @@ object SpeakerNotesWidget : PresenterWidget {
                         disabledContentColor = Color.DarkGray
                     )
 
-                    // Without a slideshow there is nothing to navigate, so the buttons browse notes.
                     Button(
                         onClick = if (speakerNotes.presenting) controls.previous else ({ browsed = speakerNotes.browse(-1) }),
                         enabled = if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowsePrevious,

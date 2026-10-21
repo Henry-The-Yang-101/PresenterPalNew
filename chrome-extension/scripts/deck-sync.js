@@ -35,7 +35,6 @@ export class DeckSync {
   reconnect() {
     this.changed(); this.catalogDue = this.now() + 3000; this.notesSent = null;
   }
-  // Notes ride along with each saved catalog refresh; the backend keeps the latest for the phone.
   sendNotes() {
     if (!this.notes || this.notes.signature === this.notesSent) return;
     if (this.connection.sendNotes?.(this.notes.payload)) this.notesSent = this.notes.signature;

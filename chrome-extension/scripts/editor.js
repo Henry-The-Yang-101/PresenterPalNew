@@ -3,7 +3,6 @@
     if (!/\/edit(?:$|\/)/.test(location.pathname)) return null;
     let enabled = false, stopped = false, scanning = false, previous = '', revision = 0, pending = null, bypass = false, overlay;
     const keyboardWindows = new Set();
-    // Speaker notes sit beside each slide as <aside class="slide-notes"> paragraphs.
     function notesText(aside) {
       if (!aside) return '';
       const text = el => [...el.childNodes].map(n => n.nodeName === 'BR' ? '\n' : n.nodeType === 1 ? text(n) : n.textContent).join('');

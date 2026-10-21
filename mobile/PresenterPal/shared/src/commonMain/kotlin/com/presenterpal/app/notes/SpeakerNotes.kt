@@ -18,7 +18,6 @@ data class SpeakerNotes(
     val browsed: Int = 0,
 ) {
     private val index: Int? get() {
-        // Before a slideshow the phone browses notes itself, starting at the first slide.
         if (!presenting) return browsed.coerceAtMost(deck.notes.lastIndex).takeIf { it >= 0 }
         val slideId = observed?.takeIf { it.deckId == deck.deckId }?.slideId ?: return null
         return deck.notes.indexOfFirst { it.slideId == slideId }.takeIf { it >= 0 }
@@ -32,7 +31,6 @@ data class SpeakerNotes(
     val canBrowsePrevious: Boolean get() = !presenting && (index ?: 0) > 0
     val canBrowseNext: Boolean get() = !presenting && index?.let { it < deck.notes.lastIndex } == true
 
-    /** The [browsed] value [step] slides away from the one shown, kept within the deck. */
     fun browse(step: Int): Int = ((index ?: 0) + step).coerceIn(0, maxOf(0, deck.notes.lastIndex))
 }
 

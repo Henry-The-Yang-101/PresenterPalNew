@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import { DeckSync } from '../scripts/deck-sync.js';
 import { notesPayload, MAX_NOTES_CHARACTERS, MAX_NOTES_MESSAGE_BYTES } from '../scripts/notes-wire.js';
 
-// Just enough DOM for the editor's catalog parser.
 class FakeNode {
   constructor(name, attrs = {}, children = [], text = '') {
     Object.assign(this, { nodeName: name.toUpperCase(), nodeType: name === '#text' ? 3 : 1, attrs, childNodes: children, text });
