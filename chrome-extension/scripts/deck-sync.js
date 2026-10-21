@@ -17,8 +17,8 @@ export class DeckSync {
   }
   snapshot(value) {
     if (value.slides.length > MAX_SLIDES) { this.fail("This deck exceeds the 500-slide preview limit."); return; }
-    const saveChanged = this.saved !== value.saved;
-    this.saved = value.saved; this.catalogUrl = value.catalogUrl;
+    const saveChanged = this.saved !== value.saved || this.saves !== value.saves;
+    this.saved = value.saved; this.saves = value.saves; this.catalogUrl = value.catalogUrl;
     const signatures = new Map(value.slides.map(s => [s.slideId, s.signature]));
     const changed = [...signatures].filter(([id, sig]) => this.fingerprints.get(id) !== sig).map(([id]) => id);
     const membership = JSON.stringify([...signatures.keys()]) !== JSON.stringify([...this.fingerprints.keys()]);

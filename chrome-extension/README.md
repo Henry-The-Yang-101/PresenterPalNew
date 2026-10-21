@@ -111,6 +111,11 @@ reconnecting resends them. Notes are sent only when the backend advertises
 exceed the 480 KiB message budget shortens every slide evenly rather than
 dropping slides. Notes do not gate Present.
 
+Notes edits leave the filmstrip thumbnails unchanged, so the save indicator is
+their only signal. A `MutationObserver` on the badge's `aria-label` counts every
+completed save, even when "Saving…" clears between two 500 ms polls, and each new
+count schedules a catalog refresh.
+
 ## Verification
 
 No dependencies need to be installed. Run protocol/lifecycle tests with Node:

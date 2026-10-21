@@ -87,3 +87,54 @@ test('notes are sent after a saved catalog refresh, deduplicated, and resent aft
   accept = true; await sync.tick();
   assert.equal(sent.at(-1).notes[0].text, 'Edited');
 });
+
+test('a save the poll never saw still refreshes notes when the save count advances', async () => {
+  let now = 0, notes = ['Hello'];
+  const sent = [];
+  const connection = { state: { peerConnected: true }, capabilities: ['previews.ws.v1'], canPresent: () => true,
+    sendPreviewMessage: () => true, sendPreviewBytes: () => true, sendNotes: payload => (sent.push(payload), true) };
+  const sync = new DeckSync({ connection, now: () => now, catalog: async () => ({ slides: ['a'], revision: '1', notes }),
+    render: async () => ({ dataUrl: `data:image/webp;base64,${btoa('image')}`, width: 8, height: 5 }) });
+  sync.deckId = 'deck';
+  const snapshot = saves => sync.snapshot({ slides: [{ slideId: 'a', signature: 'a' }], saved: true, saves, catalogUrl: 'https://docs.google.com/catalog' });
+  snapshot(0); now += 3000; await sync.tick(); await sync.tick();
+  notes = ['Edited'];
+  snapshot(0); now += 3000; await sync.tick(); await sync.tick();
+  assert.equal(sent.length, 1); // Thumbnails and "saved" are unchanged, so nothing refreshes.
+  snapshot(1); now += 3000; await sync.tick();
+  assert.equal(sent.at(-1).notes[0].text, 'Edited');
+});
+
+test('the editor counts a save even when "Saving…" clears between polls', async () => {
+  const sent = [], observers = [];
+  const badge = { label: 'Saved to Drive', getAttribute() { return this.label; } };
+  const context = vm.createContext({ crypto, TextEncoder, setTimeout, setInterval: () => 1, clearInterval() {},
+    location: { pathname: '/presentation/d/deck/edit' }, window: { addEventListener() {}, removeEventListener() {} },
+    document: { querySelector: selector => selector === '#docs-save-indicator-badge' ? badge
+      : selector === '#punch-html-viewer-link' ? { href: 'https://docs.google.com/catalog' } : {}, querySelectorAll: () => [] },
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; observers.push(this); }
+      observe(target, options) { this.target = target; this.options = options; }
+      disconnect() { this.target = null; }
+    } });
+  vm.runInContext(readFileSync(new URL('../scripts/editor.js', import.meta.url), 'utf8'), context);
+  const editor = context.PresenterEditor.create(m => sent.push(m));
+  await editor.scan();
+  assert.equal(observers[0].target, badge);
+  assert.equal(sent.at(-1).saves, 0);
+
+  // Both mutations land before the next poll; the badge already reads "Saved" again.
+  observers[0].callback([{ oldValue: 'Saved to Drive' }, { oldValue: 'Saving…' }]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(sent.at(-1).saves, 1);
+  assert.equal(sent.at(-1).saved, true);
+
+  badge.label = 'Saving…'; observers[0].callback([{ oldValue: 'Saved to Drive' }]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(sent.at(-1).saves, 1); // Still saving.
+  badge.label = 'Saved to Drive'; observers[0].callback([{ oldValue: 'Saving…' }]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(sent.at(-1).saves, 2);
+  editor.stop();
+  assert.equal(observers[0].target, null);
+});
