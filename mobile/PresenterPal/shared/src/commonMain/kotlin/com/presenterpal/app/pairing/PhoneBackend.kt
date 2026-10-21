@@ -86,7 +86,7 @@ class KtorPhoneBackend(private val baseUrl: String = BACKEND_URL) : PhoneBackend
     override fun clearSlidePreviews() { previews.clear(); previewSession = null }
     private var previewSession: String? = null
     private val client = HttpClient {
-        install(WebSockets) { maxFrameSize = 524_288 }
+        install(WebSockets)
         install(HttpTimeout) { requestTimeoutMillis = 15_000; connectTimeoutMillis = 15_000 }
     }
 
