@@ -181,7 +181,7 @@ class InMemorySessionStore(
         val connection = ClientConnection(hash, session.id, credential.role, policy.outboundQueueCapacity)
         session.connections[hash] = connection
         connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
-            capabilities = if (credential.role == "desktop") listOf("presentation.state", "previews.ws.v1") else null,
+            capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start", "presentation.stop", "previews.ws.v1") else null,
             state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))
         if (credential.role == "desktop") {
             session.requests.values.forEach { connection.emit("pairing.requested", pendingPayload(session, it)) }
@@ -235,7 +235,17 @@ class InMemorySessionStore(
         val old = session.presentation
         if (old?.instanceId == state.instanceId && state.seq <= old.seq) return@synchronized
         session.presentation = state
-        session.phoneHash?.let(session.connections::get)?.emit("presentation.state", state.event(session.id))
+        val phone = session.phoneHash?.let(session.connections::get)
+        // Derive edges only from authorized, fresh observations. Repeated slide
+        // samples and reconnect snapshots must not restart a phone's timer/UI.
+        val lifecycle = when {
+            state.mode == "presenting" && (old?.mode != "presenting" || old.instanceId != state.instanceId) -> "presentation.start"
+            state.mode == "idle" && old?.mode == "presenting" -> "presentation.stop"
+            else -> null
+        }
+        if (lifecycle != null) phone?.emit(lifecycle, state.lifecycleEvent(session.id))
+        // No preview/export work or suspension separates start from this state.
+        phone?.emit("presentation.state", state.event(session.id))
     }
 
     override fun syncPreviews(connection: ClientConnection, command: ClientCommand): Unit = synchronized(lock) {

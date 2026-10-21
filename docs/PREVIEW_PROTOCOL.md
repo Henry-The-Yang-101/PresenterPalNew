@@ -38,8 +38,11 @@ at every attempt, not a previously compressed image.
 
 ## Manifest and cache handshake
 
-The backend advertises `previews.ws.v1` and `presentation.state` to the desktop in
-`connection.ready.capabilities`. The desktop publishes:
+The backend advertises `previews.ws.v1`, `presentation.state`, `presentation.start`,
+and `presentation.stop` to the desktop in `connection.ready.capabilities`. Start
+and stop are server-to-phone lifecycle events derived from observed state. They
+do not gate previews; see the [lifecycle contract](../backend/README.md#presentation-state-and-static-previews).
+The desktop publishes:
 
 ```json
 {"v":1,"type":"previews.manifest","payload":{"deckId":"deck","syncId":"fresh-uuid","manifestHash":"sha256","slides":[{"slideId":"slide-1","contentHash":"sha256-of-webp","width":800,"height":450,"byteLength":12345}]}}

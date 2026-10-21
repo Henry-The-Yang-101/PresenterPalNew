@@ -346,6 +346,7 @@ class ConnectionRoutesTest {
             pair.desktop.send(Frame.Text("""{"v":1,"type":"presentation.state","payload":${protocolJson.encodeToString(value)}}"""))
         }
         publish(state)
+        assertEquals("presentation.start", pair.phone.nextEvent().type)
         assertEquals(state.event(pair.session.sessionId), pair.phone.nextEvent().payload)
         publish(state.copy(seq = 1, slideNumber = 4)) // Duplicate/old snapshot is ignored.
         pair.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
@@ -376,6 +377,67 @@ class ConnectionRoutesTest {
         other.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         assertEquals("heartbeat.ack", other.phone.nextEvent().type)
         resumed.close(); pair.desktop.close(); other.phone.close(); other.desktop.close()
+    }
+
+    @Test
+    fun `observed lifecycle sends start immediately before state and stop once without replaying edges`() = testApplication {
+        backend()
+        val api = apiClient()
+        val pair = api.approvedPair()
+        val other = api.approvedPair()
+        val playing = PresentationState("run-1", 2, "presenting", "deck", "slide-3", 3, 5)
+        suspend fun publish(state: PresentationState) {
+            pair.desktop.send(Frame.Text("""{"v":1,"type":"presentation.state","payload":${protocolJson.encodeToString(state)}}"""))
+        }
+        suspend fun expect(type: String, payload: EventPayload, phone: DefaultClientWebSocketSession = pair.phone) {
+            val event = phone.nextEvent()
+            assertEquals(type, event.type)
+            assertEquals(payload, event.payload)
+        }
+        publish(PresentationState("run-1", 1, "idle", "deck"))
+        assertEquals("presentation.state", pair.phone.nextEvent().type) // No stop before the first start.
+        publish(playing)
+        expect("presentation.start", playing.lifecycleEvent(pair.session.sessionId))
+        expect("presentation.state", playing.event(pair.session.sessionId))
+        publish(playing) // Duplicate start observation is dropped with its state.
+        publish(playing.copy(seq = 3)) // Animation/resync: state only.
+        expect("presentation.state", playing.copy(seq = 3).event(pair.session.sessionId))
+        val idle = PresentationState("run-1", 4, "idle", "deck")
+        publish(idle)
+        expect("presentation.stop", idle.lifecycleEvent(pair.session.sessionId))
+        expect("presentation.state", idle.event(pair.session.sessionId))
+        publish(idle.copy(seq = 5))
+        expect("presentation.state", idle.copy(seq = 5).event(pair.session.sessionId))
+        val restarted = playing.copy(instanceId = "run-2", seq = 1)
+        publish(restarted)
+        expect("presentation.start", restarted.lifecycleEvent(pair.session.sessionId))
+        expect("presentation.state", restarted.event(pair.session.sessionId))
+        pair.phone.close(); pair.desktop.awaitEvent("peer.status")
+        val resumed = api.connect(pair.phoneToken)
+        resumed.awaitEvent("connection.ready"); resumed.awaitEvent("peer.status")
+        expect("presentation.state", restarted.event(pair.session.sessionId), resumed)
+        publish(restarted.copy(seq = 2))
+        expect("presentation.state", restarted.copy(seq = 2).event(pair.session.sessionId), resumed)
+        other.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+        assertEquals("heartbeat.ack", other.phone.nextEvent().type) // No event leaked to another pair.
+        resumed.close(); pair.desktop.close(); other.phone.close(); other.desktop.close()
+    }
+
+    @Test
+    fun `unapproved desktop cannot generate lifecycle events and phone cannot forge them`() = testApplication {
+        backend()
+        val api = apiClient()
+        val session = api.post("/v1/sessions").body<CreateSessionResponse>()
+        val desktop = api.connect(session.desktopToken)
+        desktop.awaitEvent("connection.ready")
+        desktop.send(Frame.Text("""{"v":1,"type":"presentation.state","payload":{"instanceId":"run","seq":1,"mode":"presenting","deckId":"deck"}}"""))
+        assertEquals("pairing_pending", desktop.awaitEvent("connection.error").payload.error)
+        for (type in listOf("presentation.start", "presentation.stop")) {
+            val pair = api.approvedPair()
+            pair.phone.send(Frame.Text("""{"v":1,"type":"$type","payload":{"instanceId":"run","seq":1,"deckId":"deck"}}"""))
+            assertEquals("unsupported_message", pair.phone.awaitEvent("connection.error").payload.error)
+            pair.desktop.close()
+        }
     }
 
     @Test

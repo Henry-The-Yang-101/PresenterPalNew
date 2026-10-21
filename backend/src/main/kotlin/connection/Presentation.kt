@@ -19,6 +19,11 @@ data class PresentationState(
     }
     fun event(sessionId: String) = EventPayload(sessionId = sessionId, instanceId = instanceId,
         seq = seq, mode = mode, deckId = deckId, slideId = slideId, slideNumber = slideNumber, slideCount = slideCount)
+
+    // A lifecycle event and its immediately following state describe the same
+    // observation, so they deliberately share instanceId and seq.
+    fun lifecycleEvent(sessionId: String) = EventPayload(sessionId = sessionId,
+        instanceId = instanceId, seq = seq, deckId = deckId)
 }
 
 fun validPresentationId(value: String) = value.matches(Regex("[A-Za-z0-9_.-]{1,160}"))

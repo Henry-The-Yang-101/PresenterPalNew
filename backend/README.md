@@ -207,7 +207,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 
 | Server type | Payload / behavior |
 | --- | --- |
-| `connection.ready` | `sessionId`, `role`, `state`; desktop also receives `capabilities: ["presentation.state", "preview.http"]` |
+| `connection.ready` | `sessionId`, `role`, `state`; desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1` |
 | `pairing.requested` | Desktop only: `sessionId`, `requestId`, `deviceLabel`, `matchingPhrase` |
 | `pairing.approved` | Both participants: `sessionId`, `requestId`, `state: "approved"` |
 | `pairing.rejected` | Desktop and affected pending phone: `sessionId`, `requestId`; pending socket closes |
@@ -215,6 +215,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 | `peer.status` | Approved participant availability: `sessionId`, `peerConnected`; desktop initially receives `false` |
 | `heartbeat.ack` | `sessionId` |
 | `slide.next`, `slide.previous` | Approved phone → paired desktop only: `sessionId` |
+| `presentation.start`, `presentation.stop` | Approved phone only: server-derived lifecycle event with `sessionId`, `instanceId`, `seq`, `deckId`; followed by `presentation.state` |
 | `command.error` | Sending phone only: `sessionId`, `error`, `reason`; socket stays open |
 | `session.ended` | `sessionId`, `reason`; socket closes |
 | `connection.error` | `error`, `reason`; socket closes with policy violation (1008) |
@@ -293,6 +294,31 @@ and `.`. Optional slide fields are omitted when unknown. `mode: "idle"` has no
 slide fields. Preview caches belong to the editor deck and survive slideshow runs. Use
 `peer.status` alongside the last observation to distinguish a disconnected desktop.
 
+The backend derives lifecycle messages from accepted observations. Entering
+`presenting` (or observing a new `instanceId` already presenting) sends these two
+text frames in order, without waiting for preview work:
+
+```json
+{"v":1,"type":"presentation.start","payload":{"sessionId":"pair-id","instanceId":"run-uuid","seq":42,"deckId":"google-deck-id"}}
+{"v":1,"type":"presentation.state","payload":{"sessionId":"pair-id","instanceId":"run-uuid","seq":42,"mode":"presenting","deckId":"google-deck-id","slideId":"google-slide-id","slideNumber":5,"slideCount":12}}
+```
+
+Transitioning from `presenting` to `idle` sends `presentation.stop` with the same
+lifecycle fields, immediately followed by the idle `presentation.state`. A
+lifecycle event and its state share `instanceId` and `seq`: they describe one
+observation. Deduplicate state snapshots separately from lifecycle events so the
+first slide state is not discarded after handling start. Repeated presenting or
+idle observations do not repeat lifecycle events, and an initial idle observation
+does not emit stop. Reconnect replays only the latest state and preview manifest;
+it never replays historical start/stop events. A client reconnecting mid-talk must
+restore its presentation UI from `presentation.state.mode`.
+
+`presentation.start` and `presentation.stop` are server-to-phone events, not
+client commands. The extension continues publishing `presentation.state` from
+the visible, ready slideshow iframe; the server derives both boundaries under
+the existing desktop authentication, approval, session routing, and sequence
+checks. Fullscreen changes alone do not start or stop a presentation.
+
 An approved phone cannot publish state. No client routing fields, tokens, or
 arbitrary payload keys are accepted. A state message confirms an observation;
 it does not correlate/acknowledge a particular command. Next/Previous may return
@@ -307,7 +333,8 @@ canonical hashes, limits, editing/reordering/deletion semantics, and reconnect r
 The backend stores the latest manifest but no image cache. Mobile implementation
 of this contract is still pending.
 
-Desktop `connection.ready` advertises `presentation.state` and `previews.ws.v1`.
+Desktop `connection.ready` advertises `presentation.state`, `presentation.start`,
+`presentation.stop`, and `previews.ws.v1`.
 Extensions wait for those capabilities and approval before publishing.
 
 ### Credentials
