@@ -89,6 +89,16 @@ on this Mac because no Android SDK was configured.
 
 Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
 
+### Speaker notes
+
+The Speaker Notes widget shows the notes for the observed slide. `notes.update`
+replaces the deck's notes (`DeckNotes`), and `SpeakerNotes` matches them to
+`observedSlide` the same way `SlidePreviews` does. Before a slideshow starts, the
+widget's < and > buttons browse the notes on the phone, starting at the first
+slide; during a slideshow they control the slides. Before notes arrive, or for
+a slide without notes, the widget shows a dimmed status line. Notes are cleared
+when the pairing ends.
+
 ### Volume-button slide controls
 
 While an approved presentation is connected and the app is active, volume up

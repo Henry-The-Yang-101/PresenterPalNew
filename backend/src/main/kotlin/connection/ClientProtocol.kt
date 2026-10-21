@@ -22,6 +22,7 @@ sealed interface ClientCommand {
     data class PreviewsReady(val value: PreviewReady) : ClientCommand
     data class Preview(val value: PreviewPacket) : ClientCommand
     data class Present(val state: PresentationState) : ClientCommand
+    data class Notes(val value: NotesUpdate) : ClientCommand
 }
 
 @Serializable
@@ -50,6 +51,7 @@ fun decodeClientCommand(text: String): ClientCommand {
         "previews.request" -> ClientCommand.RequestPreviews(payload<PreviewRequest>(message))
         "previews.received" -> ClientCommand.ReceivedPreview(payload<PreviewReceived>(message))
         "previews.ready" -> ClientCommand.PreviewsReady(payload<PreviewReady>(message))
+        "notes.update" -> ClientCommand.Notes(payload<NotesUpdate>(message).validate())
         "heartbeat" -> {
             if (message.payload != null) invalidMessage("Heartbeat must not contain a payload")
             ClientCommand.Heartbeat

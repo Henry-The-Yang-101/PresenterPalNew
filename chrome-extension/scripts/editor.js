@@ -3,6 +3,21 @@
     if (!/\/edit(?:$|\/)/.test(location.pathname)) return null;
     let enabled = false, stopped = false, scanning = false, previous = '', revision = 0, pending = null, bypass = false, overlay;
     const keyboardWindows = new Set();
+    function notesText(aside) {
+      if (!aside) return '';
+      const text = el => [...el.childNodes].map(n => n.nodeName === 'BR' ? '\n' : n.nodeType === 1 ? text(n) : n.textContent).join('');
+      const blocks = [...aside.querySelectorAll('p, li')].filter(el => !el.querySelector('p, li'));
+      return (blocks.length ? blocks : [aside]).map(el => (el.closest('li') ? '• ' : '') + text(el)).join('\n').replace(/\u00a0/g, ' ').trim();
+    }
+    // "Saving…" can appear and clear between two 500 ms polls; notes edits leave the
+    // thumbnails unchanged, so count every completed save the badge reports.
+    let saves = 0, sawUnsaved = false, badge = null;
+    const isSaved = label => /saved to drive/i.test(label ?? '');
+    const saveObserver = typeof MutationObserver === 'function' ? new MutationObserver(records => {
+      const label = badge?.getAttribute('aria-label');
+      if (!isSaved(label) || records.some(r => !isSaved(r.oldValue))) sawUnsaved = true;
+      if (sawUnsaved && isSaved(label)) { sawUnsaved = false; saves++; scan(true); }
+    }) : null;
     const fingerprint = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2,'0')).join('');
     async function scan(force = false) {
       if (stopped || !document.querySelector('#punch-start-presentation-left')) return;
@@ -19,10 +34,15 @@
         const slides = await Promise.all(elements.map(async el => ({ slideId: el.getAttribute('data-slide-page-id'),
           signature: await fingerprint(el.querySelector('svg')?.outerHTML ?? el.textContent) })));
         const catalogUrl = document.querySelector('#punch-html-viewer-link')?.href;
-        const saved = /saved to drive/i.test(document.querySelector('#docs-save-indicator-badge')?.getAttribute('aria-label') ?? '');
-        const value = JSON.stringify({ slides, saved, catalogUrl });
+        const indicator = document.querySelector('#docs-save-indicator-badge');
+        if (saveObserver && indicator && indicator !== badge) {
+          saveObserver.disconnect(); badge = indicator;
+          saveObserver.observe(badge, { attributes: true, attributeFilter: ['aria-label'], attributeOldValue: true });
+        }
+        const saved = isSaved(indicator?.getAttribute('aria-label'));
+        const value = JSON.stringify({ slides, saved, saves, catalogUrl });
         if (value !== previous || force) {
-          previous = value; send({ type: 'editor.snapshot', slides, saved, catalogUrl, revision: ++revision });
+          previous = value; send({ type: 'editor.snapshot', slides, saved, saves, catalogUrl, revision: ++revision });
         }
       } finally { scanning = false; }
     }
@@ -78,7 +98,8 @@
           });
           if (!slides.length || slides.some(s => !globalThis.PresenterSlides.idPattern.test(s.slideId) || !s.revision) ||
               new Set(slides.map(s=>s.slideId)).size !== slides.length || new Set(slides.map(s=>s.revision)).size !== 1) throw new Error('Incomplete catalog');
-          send({ type:'editor.catalog.result', requestId:message.requestId, slides:slides.map(s=>s.slideId), revision:slides[0].revision });
+          const notes = sections.map(el => notesText(el.parentElement?.querySelector(':scope > aside.slide-notes')));
+          send({ type:'editor.catalog.result', requestId:message.requestId, slides:slides.map(s=>s.slideId), revision:slides[0].revision, notes });
         } catch { send({type:'editor.catalog.result',requestId:message.requestId,error:'Google could not provide a complete slide list.'}); }
       }
       if (message.type === 'editor.progress' && pending && pending.requestId === message.requestId) notice(message.text);
@@ -97,7 +118,7 @@
         } finally { bypass = false; }
       }
     }
-    return { scan, handle, stop() { stopped = true; clearInterval(poll); hide(); for (const w of keyboardWindows) w.removeEventListener('keydown',intercept,true); for (const type of ['pointerdown','mousedown','mouseup','click','keydown']) window.removeEventListener(type,intercept,true); } };
+    return { scan, handle, stop() { stopped = true; clearInterval(poll); saveObserver?.disconnect(); hide(); for (const w of keyboardWindows) w.removeEventListener('keydown',intercept,true); for (const type of ['pointerdown','mousedown','mouseup','click','keydown']) window.removeEventListener(type,intercept,true); } };
   }
   globalThis.PresenterEditor = { create };
 })();

@@ -67,6 +67,7 @@ data class EventPayload(
     val slides: List<PreviewEntry>? = null,
     val hashes: List<String>? = null,
     val contentHash: String? = null,
+    val notes: List<SlideNotes>? = null,
 
 )
 

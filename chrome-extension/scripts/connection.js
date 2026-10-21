@@ -203,6 +203,13 @@ export class PresenterConnection {
     try { this.socket.send(data); return true; } catch { return false; }
   }
 
+  sendNotes(payload) {
+    if (!this.canPresent() || !this.capabilities.includes("notes.v1") || !this.socket || this.socket.bufferedAmount > 65_536) return false;
+    const data = JSON.stringify({ v: 1, type: "notes.update", payload });
+    if (new TextEncoder().encode(data).length > 524_288) return false;
+    try { this.socket.send(data); return true; } catch { return false; }
+  }
+
   sendPreviewBytes(bytes) {
     if (!this.canPresent() || !this.state.peerConnected || !this.capabilities.includes("previews.ws.v1") ||
         !this.socket || this.socket.bufferedAmount > 65_536 || bytes.byteLength > 524_288) return false;

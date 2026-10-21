@@ -1,5 +1,6 @@
 package com.presenterpal.app.pairing
 
+import com.presenterpal.app.notes.SlideNotes
 import com.presenterpal.app.previews.SlidePreviewDeck
 import com.presenterpal.app.previews.emptySlidePreviewDeck
 import io.ktor.client.HttpClient
@@ -40,6 +41,7 @@ data class PhoneEventPayload(
     val mode: String? = null,
     val slideId: String? = null, val nextSlideId: String? = null,
     val slideNumber: Int? = null, val slideCount: Int? = null,
+    val notes: List<SlideNotes>? = null,
 )
 
 @Serializable
