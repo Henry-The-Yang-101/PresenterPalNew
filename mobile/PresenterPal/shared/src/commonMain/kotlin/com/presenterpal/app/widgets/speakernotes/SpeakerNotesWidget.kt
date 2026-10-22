@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -21,16 +21,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.presenterpal.app.notes.LocalSpeakerNotes
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
 import com.presenterpal.app.widgets.core.LocalSlideControls
-
-// TODO: Replace with live presentation state from WebSocket relay
-private val dummyNotes = listOf(
-    "Welcome everyone! Today we're going to talk about Project Antigravity.\n\nMake sure to emphasize the Q3 metrics.",
-    "Slide 2: The architecture.\n\n- Backend: Ktor\n- Frontend: Vanilla JS\n- Mobile: KMP\n\nPause for questions here.",
-    "Slide 3: Next steps.\n\nThank everyone for their time. Remind them about the survey."
-)
 
 object SpeakerNotesWidget : PresenterWidget {
     override val id = "speaker-notes"
@@ -43,7 +37,20 @@ object SpeakerNotesWidget : PresenterWidget {
         val controls = LocalSlideControls.current
         
         val baseFontSize = 18.sp
-        val currentNotes = dummyNotes.first()
+        val live = LocalSpeakerNotes.current
+        var browsed by remember(live.deck.deckId) { mutableIntStateOf(0) }
+        // Follow the presented slide, so a brief desktop disconnect keeps showing it instead of slide 1.
+        LaunchedEffect(live.presenting, live.slideNumber) {
+            if (live.presenting) live.slideNumber?.let { browsed = it - 1 }
+        }
+        val speakerNotes = live.copy(browsed = browsed)
+        val current = speakerNotes.current
+        val (currentNotes, isStatus) = when {
+            speakerNotes.deck.notes.isEmpty() -> "Waiting for speaker notes from your computer…" to true
+            current == null -> "Notes for this slide haven't synced yet." to true
+            current.text.isBlank() -> "No speaker notes for this slide." to true
+            else -> current.text to false
+        }
 
         Column(
             modifier = modifier
@@ -56,11 +63,11 @@ object SpeakerNotesWidget : PresenterWidget {
                 text = currentNotes,
                 fontSize = baseFontSize * fontSizeMultiplier,
                 lineHeight = (baseFontSize * fontSizeMultiplier) * 1.5f,
-                color = Color(0xFFE0E0E0), // Soft white text for readability
+                color = Color(0xFFE0E0E0).copy(alpha = if (isStatus) 0.6f else 1f), // Soft white text for readability
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(remember(current?.slideId) { ScrollState(0) })
                     .pointerInput(size) {
                         awaitPointerEventScope {
                             while (true) {
@@ -94,8 +101,8 @@ object SpeakerNotesWidget : PresenterWidget {
                     )
 
                     Button(
-                        onClick = controls.previous,
-                        enabled = controls.enabled,
+                        onClick = if (speakerNotes.presenting) controls.previous else ({ browsed = speakerNotes.browse(-1) }),
+                        enabled = if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowsePrevious,
                         colors = navButtonColors,
                         contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.width(88.dp).semantics { contentDescription = "Previous slide" }
@@ -104,15 +111,15 @@ object SpeakerNotesWidget : PresenterWidget {
                     }
 
                     Text(
-                        text = "Sample notes",
+                        text = speakerNotes.slideNumber?.let { "Slide $it" } ?: "Speaker notes",
                         color = Color(0xFFE0E0E0),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
 
                     Button(
-                        onClick = controls.next,
-                        enabled = controls.enabled,
+                        onClick = if (speakerNotes.presenting) controls.next else ({ browsed = speakerNotes.browse(1) }),
+                        enabled = if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowseNext,
                         colors = navButtonColors,
                         contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.width(88.dp).semantics { contentDescription = "Next slide" }

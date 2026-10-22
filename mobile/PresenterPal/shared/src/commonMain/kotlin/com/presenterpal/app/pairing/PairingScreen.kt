@@ -23,6 +23,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.presenterpal.app.getPlatform
 import com.presenterpal.app.harness.WidgetHarness
+import com.presenterpal.app.notes.LocalSpeakerNotes
+import com.presenterpal.app.notes.SpeakerNotes
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreviews
 import com.presenterpal.app.ui.GlassInk
@@ -40,6 +42,7 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
     val controller = model.controller
     val state by controller.state.collectAsState()
     val previewDeck by controller.slidePreviews.collectAsState()
+    val deckNotes by controller.speakerNotes.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var interactive by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
@@ -85,7 +88,8 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
             if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk,
                 modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             CompositionLocalProvider(LocalSlideControls provides slideControls,
-                LocalSlidePreviews provides SlidePreviews(previewDeck, state.presentationStarted, state.observedSlide)) {
+                LocalSlidePreviews provides SlidePreviews(previewDeck, state.presentationStarted, state.observedSlide),
+                LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.presentationStarted, state.observedSlide)) {
                 Box(Modifier.weight(1f)) { WidgetHarness() }
             }
         }
