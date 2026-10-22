@@ -22,3 +22,6 @@ node_modules/
 # Xcode user state
 xcuserdata/
 *.xcuserstate
+
+# Per-developer Xcode signing config
+Local.xcconfig

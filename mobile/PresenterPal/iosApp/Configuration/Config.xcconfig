@@ -5,3 +5,6 @@ PRODUCT_BUNDLE_IDENTIFIER=com.presenterpal.app.PresenterPal$(TEAM_ID)
 
 CURRENT_PROJECT_VERSION=1
 MARKETING_VERSION=1.0
+
+// Per-developer overrides (gitignored). Create Local.xcconfig with e.g. TEAM_ID=ABCDE12345
+#include? "Local.xcconfig"
