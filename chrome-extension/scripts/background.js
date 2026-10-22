@@ -79,7 +79,9 @@ function getDeck(tabId, deckId) {
     catalog: async catalogUrl => {
       const url = new URL(catalogUrl);
       if (url.origin !== 'https://docs.google.com' || !url.pathname.includes(`/d/${deckId}/htmlpresent`)) throw new Error('Invalid Slides catalog');
-      const html = await googleExports.text(url.href, { contentType:'text/html', label:'Google slide list export' });
+      const html = await googleExports.text(url.href, {
+        contentType:'text/html', label:'Google slide list export', maxBytes:8 * 1024 * 1024,
+      });
       return askEditor(tabId, { type:'editor.catalog', html });
     },
     render: async slideId => {

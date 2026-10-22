@@ -78,6 +78,10 @@ the editor or audience. Images are WebP, normally 800 pixels wide, starting at
 quality 100 and reducing by five until they fit the 511 KiB image budget. A final
 resize fallback handles pathological inputs. The complete binary WebSocket message
 fits 512 KiB, including its metadata header. Quality 100 is still a lossy setting.
+Slide SVG downloads have no source-byte cutoff: a large embedded image or vector
+export can still become a small phone preview. SVG validation and download/decode
+timeouts still apply; the 511 KiB image limit is enforced after rendering and
+compression. The HTML slide catalog retains its separate 8 MiB download limit.
 
 The extension publishes a manifest of stable slide IDs, ordered membership, sizes,
 and image hashes. The phone requests only missing content hashes, so rearranging,

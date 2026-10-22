@@ -147,6 +147,11 @@ These links do not supply image pixels. Image/resource references must still be
 embedded image data or local fragments; external dependencies, malformed exports,
 scripts, and foreign objects fail with a specific reason. The console includes
 the failing stage and reason without logging the exported SVG or resource URLs.
+SVG downloads have no source-byte cutoff: embedded source images and vector data
+can be much larger than the final preview. The existing download/decode timeouts
+and SVG validation still apply. The 511 KiB image budget is enforced on encoded
+WebP bytes after rendering, with quality reduction and resizing as described
+above. The HTML slide catalog has a separate 8 MiB download limit.
 
 While a Presenter Pal pairing session is active, the Slideshow button,
 Ctrl/Command+Enter, and recognized presentation menu actions are held in an overlay.

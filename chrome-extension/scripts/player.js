@@ -25,7 +25,7 @@
     previewBusy = true;
     let stage = "export request";
     try {
-      if (typeof exportedSvg !== "string" || exportedSvg.length > 8 * 1024 * 1024) throw new Error("export unavailable");
+      if (typeof exportedSvg !== "string") throw new Error("export unavailable");
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(exportedSvg));
       const contentHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
       let item = cache.get(slideId);

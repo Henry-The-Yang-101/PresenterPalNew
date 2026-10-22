@@ -15,8 +15,8 @@ export class GoogleExports {
     return error;
   }
 
-  text(url, { contentType, label }) {
-    const key = `${contentType}:${url}`;
+  text(url, { contentType, label, maxBytes = Infinity }) {
+    const key = `${contentType}:${maxBytes}:${url}`;
     if (this.pending.has(key)) return this.pending.get(key);
     const result = this.tail.then(async () => {
       if (this.now() < this.cooldownUntil) throw this.limited(false);
@@ -44,7 +44,10 @@ export class GoogleExports {
         for (;;) {
           const { done, value } = await reader.read(); if (done) break;
           size += value.byteLength;
-          if (size > 8 * 1024 * 1024) throw new Error(`${label} exceeds the 8 MiB export budget.`);
+          // SVG input size does not predict the size of its rendered WebP.
+          // Only metadata callers impose a download budget; previews are
+          // constrained after rasterization and encoding instead.
+          if (size > maxBytes) throw new Error(`${label} exceeds the ${maxBytes / (1024 * 1024)} MiB download limit.`);
           chunks.push(value);
         }
       } finally { await reader.cancel(); }
