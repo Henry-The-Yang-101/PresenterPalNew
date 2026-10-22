@@ -1,7 +1,7 @@
 import { hash, imageBytes, makeManifest, previewPacket, MAX_DECK_BYTES, MAX_SLIDES } from './preview-wire.js';
 import { notesPayload } from './notes-wire.js';
 
-const MAX_RATE_LIMIT_ATTEMPTS = 3;
+const MAX_RATE_LIMIT_ATTEMPTS = 8;
 const MAX_RATE_LIMIT_WAIT = 180_000;
 
 // One editor/paired phone per tab. Images are content-addressed; the ordered

@@ -27,11 +27,15 @@ export class GoogleExports {
         credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(15_000),
       });
       if (response.status === 429) {
-        const header = response.headers.get('retry-after');
-        const seconds = header?.trim() && Number(header);
-        const requested = Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : Date.parse(header) - this.now();
-        const backoff = Math.min(300_000, 30_000 * 2 ** Math.min(this.throttles++, 4)) + Math.floor(this.random() * 1000);
-        this.cooldownUntil = this.now() + Math.max(backoff, Number.isFinite(requested) ? requested : 0);
+        const header = response.headers.get('retry-after')?.trim();
+        const seconds = header && /^\d+$/.test(header) ? Number(header) : NaN;
+        const date = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/i.test(header ?? '') ? Date.parse(header) : NaN;
+        const requested = Number.isFinite(seconds) ? seconds * 1000 : date - this.now();
+        // Follow Google's requested wait when supplied. Otherwise probe using
+        // short exponential backoff, not an assumed browser-export quota.
+        const backoff = Math.min(64_000, 1000 * 2 ** Math.min(this.throttles++, 6));
+        const delay = Number.isFinite(requested) && requested >= 0 ? requested : backoff;
+        this.cooldownUntil = this.now() + delay + Math.floor(this.random() * 1000);
         await response.body?.cancel();
         throw this.limited(true);
       }

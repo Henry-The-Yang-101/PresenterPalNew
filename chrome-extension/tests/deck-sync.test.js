@@ -160,18 +160,18 @@ test('a temporary Google limit displays a countdown and resumes without losing p
   ready(h.sync);assert.equal(h.released.length,1);
 });
 
-test('three throttled attempts stop with Retry, and Retry cannot bypass the remaining cooldown',async()=>{
+test('eight throttled attempts stop with Retry, and Retry cannot bypass the remaining cooldown',async()=>{
   const h=harness(), notifications=[];let calls=0;
   const render=h.sync.render;h.sync.notify=(...args)=>notifications.push(args);
-  h.sync.render=async()=>{calls++;const error=new Error('Google export rate limit');error.retryAfter=30_000;throw error;};
+  h.sync.render=async()=>{calls++;const error=new Error('Google export rate limit');error.retryAfter=1000;throw error;};
   h.sync.begin('present');h.advance(3000);await h.tick();
-  h.advance(30_000);await h.tick();h.advance(30_000);await h.tick();
-  assert.equal(calls,3);assert.match(h.sync.error,/Google repeatedly limited/);assert.equal(notifications.at(-1)[2],'error');
-  await h.tick(20);assert.equal(calls,3);
-  h.sync.reconnect();await h.tick();assert.equal(calls,3);assert.match(h.sync.error,/Google repeatedly limited/);
+  for(let i=0;i<7;i++){h.advance(1000);await h.tick();}
+  assert.equal(calls,8);assert.match(h.sync.error,/Google repeatedly limited/);assert.equal(notifications.at(-1)[2],'error');
+  await h.tick(20);assert.equal(calls,8);
+  h.sync.reconnect();await h.tick();assert.equal(calls,8);assert.match(h.sync.error,/Google repeatedly limited/);
   h.sync.render=render;h.sync.begin('retry');await h.tick();
   assert.equal(h.renders.length,0);assert.equal(notifications.at(-1)[2],'waiting');
-  h.advance(30_000);await h.tick(4);ready(h.sync);assert.equal(h.released[0][0],'retry');
+  h.advance(3000);await h.tick(4);ready(h.sync);assert.equal(h.released[0][0],'retry');
 });
 
 test('long server cooldowns fail visibly rather than leaving an hours-long spinner',async()=>{
@@ -199,11 +199,12 @@ test('notes-only refreshes respect Google cooldown rather than retrying every th
 });
 
 test('a 60-slide deck resumes at the throttled slide and reuses every prepared export on Present',async()=>{
-  const h=harness(), attempts=new Map();const render=h.sync.render;
+  const h=harness(), attempts=new Map(), retryTimes=[];const render=h.sync.render;
   const exports=new GoogleExports({now:h.sync.now,wait:async ms=>h.advance(ms),random:()=>0,
     fetch:async id=>{
       const count=(attempts.get(id)??0)+1;attempts.set(id,count);
-      return id==='slide-35'&&count<=2 ? new Response('',{status:429})
+      if(id==='slide-35')retryTimes.push(h.sync.now());
+      return id==='slide-35'&&count<=4 ? new Response('',{status:429})
         : new Response('<svg/>',{headers:{'content-type':'image/svg+xml'}});
     }});
   h.sync.render=async id=>{await exports.text(id,{contentType:'image/svg+xml',label:'Google slide export'});return render(id);};
@@ -213,11 +214,12 @@ test('a 60-slide deck resumes at the throttled slide and reuses every prepared e
     if(h.sync.retryAt>h.sync.now())h.advance(h.sync.retryAt-h.sync.now());
   }
   assert.equal(h.sync.error,'');assert.equal(h.sync.manifest.slides.length,60);
-  assert.equal(h.renders.length,60);assert.equal(attempts.get('slide-35'),3);
-  assert.equal([...attempts.values()].reduce((sum,n)=>sum+n,0),62);
+  assert.equal(h.renders.length,60);assert.equal(attempts.get('slide-35'),5);
+  assert.deepEqual(retryTimes.slice(1).map((time,i)=>time-retryTimes[i]),[1000,2000,4000,8000]);
+  assert.equal([...attempts.values()].reduce((sum,n)=>sum+n,0),64);
   assert.equal(h.released.length,0);ready(h.sync);assert.equal(h.released.length,1);
   h.sync.begin('present-again');await h.tick(3);
-  assert.equal(h.renders.length,60);assert.equal([...attempts.values()].reduce((sum,n)=>sum+n,0),62);
+  assert.equal(h.renders.length,60);assert.equal([...attempts.values()].reduce((sum,n)=>sum+n,0),64);
   assert.equal(h.released.length,1);ready(h.sync);assert.equal(h.released.length,2);
 });
 

@@ -162,7 +162,10 @@ manifest challenge. An unchanged deck reuses its verified exports. Google export
 SVG and catalog downloads share a queue across tabs with at least one second
 between request starts; identical concurrent downloads are coalesced. The queue
 honors numeric and HTTP-date `Retry-After` values, including waits longer than
-two minutes. The overlay shows the remaining cooldown. Three throttled attempts
+two minutes and shorter than the local fallback. Without a valid server wait,
+the fallback is 1, 2, 4, 8, 16, 32, then 64 seconds. Both server waits and local
+backoff add up to one second of jitter; minimum request spacing still applies.
+The overlay shows the remaining cooldown. Eight throttled attempts
 or a cooldown exceeding the three-minute preparation wait budget produce an
 explicit error with Retry/Cancel. Retry cannot bypass the server's cooldown;
 verified exports are retained. These are client safeguards, not a claim about
