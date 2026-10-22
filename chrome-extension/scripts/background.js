@@ -2,6 +2,9 @@ import { PresenterConnection } from "./connection.js";
 import { PresentationCoordinator } from "./presentation.js";
 import "./slides-adapter.js";
 import { DeckSync } from "./deck-sync.js";
+import { GoogleExports } from "./google-exports.js";
+
+const googleExports = new GoogleExports();
 
 const presentations = new Map();
 const decks = new Map();
@@ -53,26 +56,9 @@ async function getConnection(tabId) {
 }
 
 async function exportSvg(senderUrl, slideId) {
-  const response = await fetch(globalThis.PresenterSlides.exportUrl(new URL(senderUrl), slideId), {
-    credentials: "include", cache: "no-store", signal: AbortSignal.timeout(15_000),
+  return googleExports.text(globalThis.PresenterSlides.exportUrl(new URL(senderUrl), slideId), {
+    contentType: 'image/svg+xml', label: 'Google slide export',
   });
-  if (response.status === 429) {
-    const error = new Error('Google export rate limit');
-    error.retryAfter = Math.min(120_000, Math.max(30_000, (Number(response.headers.get('retry-after')) || 30) * 1000));
-    throw error;
-  }
-  if (!response.ok || !response.headers.get("content-type")?.includes("image/svg+xml")) throw new Error(`Export status ${response.status}, ${response.headers.get("content-type")}`);
-  const reader = response.body.getReader();
-  const chunks = []; let size = 0;
-  try {
-    while (true) {
-      const {done, value} = await reader.read(); if (done) break;
-      size += value.byteLength;
-      if (size > 8 * 1024 * 1024) throw new Error("Export exceeds preview budget");
-      chunks.push(value);
-    }
-  } finally { await reader.cancel(); }
-  return new Blob(chunks).text();
 }
 
 function askEditor(tabId, message) {
@@ -93,22 +79,17 @@ function getDeck(tabId, deckId) {
     catalog: async catalogUrl => {
       const url = new URL(catalogUrl);
       if (url.origin !== 'https://docs.google.com' || !url.pathname.includes(`/d/${deckId}/htmlpresent`)) throw new Error('Invalid Slides catalog');
-      const response = await fetch(url, { credentials:'include', cache:'no-store', signal:AbortSignal.timeout(15_000) });
-      if (!response.ok) throw new Error('Google could not export the slide list.');
-      const reader = response.body.getReader(); const chunks = []; let length = 0;
-      try { for (;;) { const {done,value} = await reader.read(); if (done) break; length += value.length;
-        if (length > 8 * 1024 * 1024) throw new Error('Slide catalog too large.'); chunks.push(value); } }
-      finally { await reader.cancel(); }
-      return askEditor(tabId, { type:'editor.catalog', html:await new Blob(chunks).text() });
+      const html = await googleExports.text(url.href, { contentType:'text/html', label:'Google slide list export' });
+      return askEditor(tabId, { type:'editor.catalog', html });
     },
     render: async slideId => {
       const port = editors.get(tabId);
       const svg = await exportSvg(port.sender.url, slideId);
       return askEditor(tabId, { type:'preview.request', slideId, svg });
     },
-    notify: (text, requestId) => {
+    notify: (text, requestId, status = 'progress') => {
       if (connections.get(tabId)?.state.previewStatus !== text) connections.get(tabId)?.update({ previewStatus:text });
-      try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text }); } catch {}
+      try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text, failed:status === 'error', waiting:status === 'waiting' }); } catch {}
     },
     release: (requestId, generation) => {
       try { editors.get(tabId)?.postMessage({ type:'editor.confirm', requestId, generation }); } catch {}

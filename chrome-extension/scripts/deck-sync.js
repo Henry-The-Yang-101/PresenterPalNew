@@ -1,6 +1,9 @@
 import { hash, imageBytes, makeManifest, previewPacket, MAX_DECK_BYTES, MAX_SLIDES } from './preview-wire.js';
 import { notesPayload } from './notes-wire.js';
 
+const MAX_RATE_LIMIT_ATTEMPTS = 3;
+const MAX_RATE_LIMIT_WAIT = 180_000;
+
 // One editor/paired phone per tab. Images are content-addressed; the ordered
 // manifest is authoritative for membership. Nothing is considered synchronized
 // until the phone acknowledges this exact challenge and complete manifest.
@@ -17,7 +20,10 @@ export class DeckSync {
     this.error = '';
   }
   snapshot(value) {
-    if (value.slides.length > MAX_SLIDES) { this.fail("This deck exceeds the 500-slide preview limit."); return; }
+    const previousLimit = this.snapshotLimitError;
+    this.snapshotLimitError = value.slides.length > MAX_SLIDES ? 'This deck exceeds the 500-slide preview limit.' : '';
+    if (this.snapshotLimitError) { this.fail(this.snapshotLimitError); return; }
+    if (previousLimit && this.error === previousLimit) this.error = '';
     const saveChanged = this.saved !== value.saved;
     // A completed save may be a notes-only edit: re-read notes without invalidating previews.
     if (this.saves !== value.saves) this.notesDue = Math.min(this.notesDue, this.now() + 1000);
@@ -49,20 +55,35 @@ export class DeckSync {
     this.sendNotes();
   }
   async refreshNotes() {
-    if (this.notesBusy || this.now() < this.notesDue || !this.saved || !this.catalogUrl) return;
+    if (this.notesBusy || this.rateLimitAttempts >= MAX_RATE_LIMIT_ATTEMPTS || (this.error && this.rateLimitDeadline) ||
+        this.now() < this.notesDue || !this.saved || !this.catalogUrl) return;
     this.notesBusy = true; this.notesDue = Infinity;
     try { this.setNotes(await this.catalog(this.catalogUrl)); }
-    catch { this.notesDue = this.now() + 3000; }
+    catch (error) { this.notesDue = this.now() + (error.retryAfter || 3000); }
     finally { this.notesBusy = false; }
   }
   begin(requestId) {
     this.changed(); this.gate = { requestId, verified: false };
+    this.rateLimitAttempts = 0;
+    this.rateLimitDeadline = this.retryAt > this.now() ? this.now() + MAX_RATE_LIMIT_WAIT : null;
     // Existing previews remain valid when the saved revision and editor
     // fingerprints still agree. Do not re-export an unchanged deck on Present.
     this.catalogDue = Math.max(this.now(), this.catalogDue === Infinity ? 0 : this.catalogDue);
+    if (this.snapshotLimitError) this.fail(this.snapshotLimitError);
   }
   cancel() { this.gate = null; }
-  fail(message) { this.error = message; this.notify(message, this.gate?.requestId); }
+  fail(message) { this.error = message; this.notify(message, this.gate?.requestId, 'error'); }
+  exportsSucceeded() {
+    this.rateLimitAttempts = 0; this.rateLimitDeadline = null; this.retryAt = 0;
+  }
+  exportWait() {
+    const seconds = Math.max(1, Math.ceil((this.retryAt - this.now()) / 1000));
+    if (this.rateLimitAttempts >= MAX_RATE_LIMIT_ATTEMPTS || this.now() >= this.rateLimitDeadline || this.retryAt > this.rateLimitDeadline) {
+      this.fail(`Google repeatedly limited slide exports. Wait at least ${seconds} seconds, then choose Retry.`);
+    } else {
+      this.notify(`Google is limiting slide exports. Retrying in ${seconds} seconds…`, this.gate?.requestId, 'waiting');
+    }
+  }
   async refreshCatalog() {
     const generation = this.generation;
     const value = await this.catalog(this.catalogUrl);
@@ -84,6 +105,7 @@ export class DeckSync {
     }
     this.order = value.slides; this.serverRevision = value.revision; this.catalogDue = Infinity;
     this.setNotes(value);
+    this.exportsSucceeded();
     return true;
   }
   async publish(force = false) {
@@ -102,15 +124,20 @@ export class DeckSync {
   }
   async tick() {
     if (!this.connection.canPresent() || !this.connection.capabilities.includes('previews.ws.v1')) {
-      if (this.gate) this.notify(this.connection.state.approved
+      if (this.gate && !this.error) this.notify(this.connection.state.approved
         ? 'Reconnect to a backend that supports preview synchronization.'
         : 'Pair and approve your phone before starting, or cancel and end the pairing session.', this.gate.requestId);
       return;
     }
     this.sendNotes();
     await this.refreshNotes();
-    if (this.busy || this.error || this.now() < (this.retryAt ?? 0)) return;
+    if (this.busy || this.error) return;
+    if (this.rateLimitAttempts >= MAX_RATE_LIMIT_ATTEMPTS || this.now() < (this.retryAt ?? 0) ||
+        (this.rateLimitDeadline && this.now() >= this.rateLimitDeadline)) {
+      this.exportWait(); return;
+    }
     this.busy = true;
+    const gate = this.gate, generation = this.generation;
     try {
       if (!this.saved || !this.catalogUrl) { this.notify('Waiting for Google Slides to finish saving…', this.gate?.requestId); return; }
       if (this.catalogDue !== Infinity) {
@@ -123,6 +150,10 @@ export class DeckSync {
         return;
       }
       if (this.manifest && this.connection.state.peerConnected && this.pending.length) {
+        if (this.now() - this.lastProgress > 30_000) {
+          this.fail('Preview images could not be sent to the phone. Check the connection and retry.');
+          return;
+        }
         const contentHash = this.pending[0];
         const entry = [...this.entries.values()].find(e => !e.dirty && e.contentHash === contentHash);
         if (entry && this.connection.sendPreviewBytes(previewPacket(this.manifest, contentHash, entry.bytes))) {
@@ -139,6 +170,7 @@ export class DeckSync {
         if (entry.version !== version || this.entries.get(todo) !== entry) return;
         if ([...this.entries.values()].reduce((n,e) => n + (e === entry ? 0 : e.bytes?.length ?? 0), bytes.length) > MAX_DECK_BYTES) throw new Error('This deck exceeds the 32 MiB phone-preview budget.');
         Object.assign(entry, { bytes, contentHash, width:result.width, height:result.height, dirty:false });
+        this.exportsSucceeded();
         if (!this.gate) await this.publish();
         return;
       }
@@ -162,9 +194,12 @@ export class DeckSync {
       }
 
     } catch (error) {
+      if (this.gate !== gate || this.generation !== generation) return; // Superseded work cannot fail its replacement.
       if (error.retryAfter) {
         this.retryAt = this.now() + error.retryAfter;
-        this.notify('Google is limiting exports. Retrying after a short pause…', this.gate?.requestId);
+        this.rateLimitDeadline ??= this.now() + MAX_RATE_LIMIT_WAIT;
+        if (error.attempted !== false) this.rateLimitAttempts = (this.rateLimitAttempts ?? 0) + 1;
+        this.exportWait();
       } else this.fail(error.message || 'Preview synchronization failed. Cancel and retry.');
     }
     finally { this.busy = false; }

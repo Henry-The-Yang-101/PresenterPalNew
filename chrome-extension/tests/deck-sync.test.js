@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DeckSync } from '../scripts/deck-sync.js';
 import { makeManifest, canonicalManifest, hash, previewPacket, MAX_IMAGE_BYTES } from '../scripts/preview-wire.js';
 import '../scripts/preview-codec.js';
+import { GoogleExports } from '../scripts/google-exports.js';
 
 function harness() {
   let now = 0, ids = ['a','b'], revision = '1';
@@ -104,4 +105,128 @@ test('a prepared slide transfers while later slides are still waiting to render'
   await h.tick();assert.equal(h.binary.length,1);assert.deepEqual(h.renders,['a']);
   h.sync.receive({type:'previews.received',payload:{syncId:m.syncId,contentHash:m.slides[0].contentHash}});
   await h.tick();assert.deepEqual(h.renders,['a','b']);
+});
+
+test('preview export failures are terminal notifications and Retry requires a fresh cache acknowledgement',async()=>{
+  const h=harness(), notifications=[];
+  h.sync.notify=(...args)=>notifications.push(args);
+  const render=h.sync.render;
+  h.sync.render=async()=>{throw new Error('Static preview unavailable (validating SVG): external resource.');};
+  h.sync.begin('first-attempt');h.advance(3000);await h.tick();
+  assert.match(h.sync.error,/external resource/);
+  assert.deepEqual(notifications.at(-1),[h.sync.error,'first-attempt','error']);
+  assert.equal(h.released.length,0);
+  h.sync.connection.canPresent=()=>false;await h.tick();
+  assert.equal(notifications.at(-1)[2],'error'); // Connection notices cannot conceal the failure.
+  h.sync.connection.canPresent=()=>true;h.sync.render=render;
+  h.sync.begin('retry');await h.tick(4);
+  assert.equal(h.sync.error,'');assert.equal(h.released.length,0);
+  ready(h.sync);assert.equal(h.released[0][0],'retry');
+});
+
+test('backpressure before the first image is sent has a bounded no-progress timeout',async()=>{
+  const h=harness(), notifications=[];
+  h.sync.notify=(...args)=>notifications.push(args);
+  h.sync.begin('present');h.advance(3000);await h.tick(4);
+  const m=h.sync.manifest;
+  h.sync.receive({type:'previews.request',payload:{syncId:m.syncId,manifestHash:m.manifestHash,hashes:[m.slides[0].contentHash]}});
+  h.sync.connection.sendPreviewBytes=()=>false;
+  await h.tick();assert.equal(h.sync.inFlight,null);
+  h.advance(30_001);await h.tick();
+  assert.match(h.sync.error,/could not be sent/);
+  assert.equal(notifications.at(-1)[2],'error');assert.equal(h.released.length,0);
+});
+
+test('a cancelled export cannot apply its late error to a replacement attempt',async()=>{
+  const h=harness();let reject;
+  h.sync.begin('old-attempt');h.advance(3000);
+  h.sync.render=()=>new Promise((resolve,fail)=>{reject=fail;});
+  const old=h.sync.tick();await new Promise(r=>setImmediate(r));
+  h.sync.cancel();h.sync.begin('new-attempt');
+  reject(new Error('Old export failed'));await old;
+  assert.equal(h.sync.error,'');assert.equal(h.sync.gate.requestId,'new-attempt');
+});
+
+test('a temporary Google limit displays a countdown and resumes without losing prepared slides',async()=>{
+  const h=harness(), notifications=[];let calls=0;
+  const render=h.sync.render;h.sync.notify=(...args)=>notifications.push(args);
+  h.sync.render=async id=>{if(++calls<=2){const error=new Error('Google export rate limit');error.retryAfter=calls*30_000;throw error;}return render(id);};
+  h.sync.begin('present');h.advance(3000);await h.tick();
+  assert.equal(notifications.at(-1)[2],'waiting');assert.match(notifications.at(-1)[0],/30 seconds/);
+  h.advance(1000);await h.tick();assert.equal(calls,1);assert.match(notifications.at(-1)[0],/29 seconds/);
+  h.advance(29_000);await h.tick();assert.equal(calls,2);assert.match(notifications.at(-1)[0],/60 seconds/);
+  h.advance(60_000);await h.tick(4);
+  assert.equal(h.sync.error,'');assert.equal(h.sync.rateLimitAttempts,0);assert.equal(h.released.length,0);
+  ready(h.sync);assert.equal(h.released.length,1);
+});
+
+test('three throttled attempts stop with Retry, and Retry cannot bypass the remaining cooldown',async()=>{
+  const h=harness(), notifications=[];let calls=0;
+  const render=h.sync.render;h.sync.notify=(...args)=>notifications.push(args);
+  h.sync.render=async()=>{calls++;const error=new Error('Google export rate limit');error.retryAfter=30_000;throw error;};
+  h.sync.begin('present');h.advance(3000);await h.tick();
+  h.advance(30_000);await h.tick();h.advance(30_000);await h.tick();
+  assert.equal(calls,3);assert.match(h.sync.error,/Google repeatedly limited/);assert.equal(notifications.at(-1)[2],'error');
+  await h.tick(20);assert.equal(calls,3);
+  h.sync.reconnect();await h.tick();assert.equal(calls,3);assert.match(h.sync.error,/Google repeatedly limited/);
+  h.sync.render=render;h.sync.begin('retry');await h.tick();
+  assert.equal(h.renders.length,0);assert.equal(notifications.at(-1)[2],'waiting');
+  h.advance(30_000);await h.tick(4);ready(h.sync);assert.equal(h.released[0][0],'retry');
+});
+
+test('long server cooldowns fail visibly rather than leaving an hours-long spinner',async()=>{
+  const h=harness();
+  h.sync.render=async()=>{const error=new Error('Google export rate limit');error.retryAfter=600_000;throw error;};
+  h.sync.begin('present');h.advance(3000);await h.tick();
+  assert.match(h.sync.error,/Wait at least 600 seconds/);assert.equal(h.released.length,0);
+});
+
+test('deferral by another tab does not count as a failed request, but the wait is still bounded',async()=>{
+  const h=harness();
+  h.sync.render=async()=>{const error=new Error('Shared cooldown');error.retryAfter=30_000;error.attempted=false;throw error;};
+  h.sync.begin('present');h.advance(3000);await h.tick();
+  assert.equal(h.sync.rateLimitAttempts,0);
+  for(let i=0;i<6;i++){h.advance(30_000);await h.tick();}
+  assert.match(h.sync.error,/Google repeatedly limited/);assert.equal(h.released.length,0);
+});
+
+test('notes-only refreshes respect Google cooldown rather than retrying every three seconds',async()=>{
+  const h=harness();let calls=0;
+  h.sync.notesDue=0;h.sync.catalog=async()=>{calls++;const error=new Error('Google export rate limit');error.retryAfter=30_000;throw error;};
+  await h.sync.refreshNotes();assert.equal(calls,1);
+  h.advance(3000);await h.sync.refreshNotes();assert.equal(calls,1);
+  h.advance(27_000);await h.sync.refreshNotes();assert.equal(calls,2);
+});
+
+test('a 60-slide deck resumes at the throttled slide and reuses every prepared export on Present',async()=>{
+  const h=harness(), attempts=new Map();const render=h.sync.render;
+  const exports=new GoogleExports({now:h.sync.now,wait:async ms=>h.advance(ms),random:()=>0,
+    fetch:async id=>{
+      const count=(attempts.get(id)??0)+1;attempts.set(id,count);
+      return id==='slide-35'&&count<=2 ? new Response('',{status:429})
+        : new Response('<svg/>',{headers:{'content-type':'image/svg+xml'}});
+    }});
+  h.sync.render=async id=>{await exports.text(id,{contentType:'image/svg+xml',label:'Google slide export'});return render(id);};
+  h.order(Array.from({length:60},(_,i)=>`slide-${i+1}`));h.snapshot();h.sync.begin('large-deck');h.advance(3000);
+  for(let i=0;i<100&&!h.sync.manifest;i++){
+    await h.tick();
+    if(h.sync.retryAt>h.sync.now())h.advance(h.sync.retryAt-h.sync.now());
+  }
+  assert.equal(h.sync.error,'');assert.equal(h.sync.manifest.slides.length,60);
+  assert.equal(h.renders.length,60);assert.equal(attempts.get('slide-35'),3);
+  assert.equal([...attempts.values()].reduce((sum,n)=>sum+n,0),62);
+  assert.equal(h.released.length,0);ready(h.sync);assert.equal(h.released.length,1);
+  h.sync.begin('present-again');await h.tick(3);
+  assert.equal(h.renders.length,60);assert.equal([...attempts.values()].reduce((sum,n)=>sum+n,0),62);
+  assert.equal(h.released.length,1);ready(h.sync);assert.equal(h.released.length,2);
+});
+
+test('clicking Present cannot clear an oversized editor deck error',async()=>{
+  const h=harness(), notifications=[];h.sync.notify=(...args)=>notifications.push(args);
+  h.order(Array.from({length:501},(_,i)=>`slide-${i+1}`));h.snapshot();
+  h.sync.begin('oversized-deck');h.advance(3000);await h.tick(4);
+  assert.match(h.sync.error,/500-slide/);assert.equal(h.renders.length,0);assert.equal(h.released.length,0);
+  assert.deepEqual(notifications.at(-1),[h.sync.error,'oversized-deck','error']);
+  h.order(['a','b']);h.snapshot();h.sync.begin('smaller-deck');h.advance(3000);await h.tick(4);
+  assert.equal(h.sync.error,'');ready(h.sync);assert.equal(h.released[0][0],'smaller-deck');
 });

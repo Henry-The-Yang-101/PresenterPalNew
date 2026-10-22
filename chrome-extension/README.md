@@ -97,7 +97,20 @@ blocked until updated. See [the phone contract](../docs/PREVIEW_PROTOCOL.md).
 
 Static preview exports preserve linked text and shapes while removing their
 hyperlink destinations. Embedded images and local SVG references are retained;
-external image dependencies still fail explicitly.
+external image dependencies still fail explicitly. A preparation error stops
+the spinner and shows its reason with **Retry** and **Cancel**. Retry performs
+a fresh cache challenge rather than bypassing synchronization.
+
+All slide-image and catalog downloads share one queue across paired tabs, with
+at least one second between request starts. Concurrent requests for the same
+export share their download. HTTP 429 pauses the entire queue using increasing
+backoff (starting at 30 seconds, plus jitter), respecting both seconds and HTTP
+dates in `Retry-After` without shortening Google's requested cooldown. This pacing
+reduces bursts; it does not assume a published quota for Google's browser exports.
+During a cooldown the overlay shows a retry countdown. Preparation stops with
+Retry/Cancel after three throttled attempts or when a cooldown would exceed its
+three-minute wait budget. Manual Retry and phone reconnects cannot bypass the
+shared cooldown. Prepared image bytes remain available for reuse.
 
 The phone implements native WebP validation/decoding and the manifest/receipt
 handshake. This editor gate does not intercept direct

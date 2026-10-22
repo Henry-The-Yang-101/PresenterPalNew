@@ -159,6 +159,20 @@
 
 #presenter-pal-sync-gate .presenter-pal-sync-cancel:hover { background: #f0f4f9; }
 #presenter-pal-sync-gate .presenter-pal-sync-cancel:focus-visible { outline: 2px solid #0b57d0; outline-offset: 2px; }
+#presenter-pal-sync-gate [hidden] { display: none; }
+#presenter-pal-sync-gate .presenter-pal-sync-error,
+#presenter-pal-sync-gate .presenter-pal-sync-status {
+  align-self: stretch;
+  margin: 24px 0;
+  overflow-wrap: anywhere;
+  font: 400 14px/20px Roboto, Arial, sans-serif;
+}
+#presenter-pal-sync-gate .presenter-pal-sync-error { color: #b3261e; }
+#presenter-pal-sync-gate .presenter-pal-sync-actions {
+  display: flex;
+  align-self: flex-end;
+  gap: 8px;
+}
 @keyframes presenter-pal-sync-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   #presenter-pal-sync-gate .presenter-pal-sync-progress { animation: none; }

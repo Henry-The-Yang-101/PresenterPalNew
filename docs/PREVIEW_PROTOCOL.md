@@ -153,10 +153,24 @@ Ctrl/Command+Enter, and recognized presentation menu actions are held in an over
 A final check re-reads the saved catalog/revision and editor fingerprints, exports
 any invalidated slides, verifies the revision stayed stable, and sends a fresh
 manifest challenge. An unchanged deck reuses its verified exports. Google export
-429 responses trigger a bounded retry delay instead of allowing a stale start. After the phone acknowledges that exact
+429 responses trigger shared, increasing backoff instead of allowing a stale start.
+SVG and catalog downloads share a queue across tabs with at least one second
+between request starts; identical concurrent downloads are coalesced. The queue
+honors numeric and HTTP-date `Retry-After` values, including waits longer than
+two minutes. The overlay shows the remaining cooldown. Three throttled attempts
+or a cooldown exceeding the three-minute preparation wait budget produce an
+explicit error with Retry/Cancel. Retry cannot bypass the server's cooldown;
+verified exports are retained. These are client safeguards, not a claim about
+the unpublished rate limit of Google's browser export endpoints.
+After the phone acknowledges that exact
 manifest, the editor is sampled once more before releasing the original action.
 Errors/offline phones/old phone clients never silently bypass the gate. Cancel
 returns to editing. Ending the pairing session restores normal Slides behavior.
+Terminal preparation failures replace the spinner with the error and a Retry
+button. Retry starts a fresh request/challenge and still requires the phone's
+matching complete-cache acknowledgement. Normal preparation keeps the compact
+title/spinner appearance. A requested image that cannot be sent also fails after
+30 seconds without transfer progress.
 Google DOM controls are unofficial and English labels currently identify the save
 indicator and menu variants. Direct navigation to a presentation URL, another
 browser/tab, or external launch mechanisms are outside this editor gate.

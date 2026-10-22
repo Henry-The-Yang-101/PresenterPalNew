@@ -2,6 +2,7 @@
   function create(send) {
     if (!/\/edit(?:$|\/)/.test(location.pathname)) return null;
     let enabled = false, stopped = false, scanning = false, previous = '', revision = 0, pending = null, bypass = false, overlay;
+    let overlayProgress, overlayError, overlayRetry;
     const keyboardWindows = new Set();
     function notesText(aside) {
       if (!aside) return '';
@@ -46,8 +47,17 @@
         }
       } finally { scanning = false; }
     }
-    function hide() { overlay?.remove(); overlay = null; }
-    function notice() {
+    function hide() { overlay?.remove(); overlay = overlayProgress = overlayError = overlayRetry = null; }
+    function preparePresent() {
+      const requestId = pending.requestId;
+      notice();
+      scan(true).then(() => {
+        if (pending?.requestId === requestId) send({ type:'editor.present', requestId });
+      }).catch(() => {
+        if (pending?.requestId === requestId) notice('Could not read the Slides editor. Reload this tab and retry.', true);
+      });
+    }
+    function notice(text = '', failed = false, waiting = false) {
       if (!overlay) {
         overlay = document.createElement('div'); overlay.id = 'presenter-pal-sync-gate';
         const box = document.createElement('div'); box.className = 'presenter-pal-sync-card';
@@ -56,10 +66,24 @@
         const title = document.createElement('h2'); title.id = 'presenter-pal-sync-title'; title.textContent = 'Preparing PresenterPal';
         const progress = document.createElement('div'); progress.className = 'presenter-pal-sync-progress';
         progress.setAttribute('role', 'progressbar'); progress.setAttribute('aria-label', 'Preparing PresenterPal');
+        const error = document.createElement('p'); error.className = 'presenter-pal-sync-error';
+        error.setAttribute('role', 'alert');
+        const actions = document.createElement('div'); actions.className = 'presenter-pal-sync-actions';
+        const retry = document.createElement('button'); retry.className = 'presenter-pal-sync-cancel'; retry.textContent = 'Retry';
+        retry.onclick = () => { if (pending) { pending.requestId = crypto.randomUUID(); preparePresent(); } };
         const cancel = document.createElement('button'); cancel.className = 'presenter-pal-sync-cancel'; cancel.textContent = 'Cancel';
         cancel.onclick = () => { send({type:'editor.cancel', requestId: pending?.requestId}); pending = null; hide(); };
-        box.append(title, progress, cancel); overlay.append(box); document.documentElement.append(overlay); cancel.focus();
+        actions.append(retry, cancel); box.append(title, progress, error, actions);
+        overlayProgress = progress; overlayError = error; overlayRetry = retry;
+        overlay.append(box); document.documentElement.append(overlay); cancel.focus();
       }
+      overlayProgress.hidden = failed;
+      overlayError.hidden = !failed && !waiting;
+      overlayError.className = failed ? 'presenter-pal-sync-error' : 'presenter-pal-sync-status';
+      overlayError.setAttribute('role', failed ? 'alert' : 'status');
+      const message = failed || waiting ? text : '';
+      if (overlayError.textContent !== message) overlayError.textContent = message;
+      overlayRetry.hidden = !failed || !pending;
     }
 
     function startTarget(event) {
@@ -78,8 +102,7 @@
       event.preventDefault(); event.stopImmediatePropagation();
       if (pending) return;
       pending = { requestId: crypto.randomUUID(), target, fromBeginning:event.type === 'keydown' && event.shiftKey };
-      notice('Checking the complete deck and waiting for the phone to confirm its cache…');
-      scan(true).then(() => send({ type:'editor.present', requestId: pending?.requestId }));
+      preparePresent();
     }
     for (const type of ['pointerdown','mousedown','mouseup','click','keydown']) window.addEventListener(type, intercept, true);
     const poll = setInterval(() => scan(), 500);
@@ -102,17 +125,17 @@
           send({ type:'editor.catalog.result', requestId:message.requestId, slides:slides.map(s=>s.slideId), revision:slides[0].revision, notes });
         } catch { send({type:'editor.catalog.result',requestId:message.requestId,error:'Google could not provide a complete slide list.'}); }
       }
-      if (message.type === 'editor.progress' && pending && pending.requestId === message.requestId) notice(message.text);
+      if (message.type === 'editor.progress' && pending && pending.requestId === message.requestId) notice(message.text, message.failed === true, message.waiting === true);
       if (message.type === 'editor.release' && pending && pending.requestId === message.requestId) {
         let target = pending.target; const fromBeginning = pending.fromBeginning; pending = null; hide();
-        if (!target.isConnected) { notice('The presentation control changed. Cancel and click Slideshow again.'); return; }
+        if (!target.isConnected) { notice('The presentation control changed. Cancel and click Slideshow again.', true); return; }
         bypass = true;
         try {
           if (fromBeginning) {
             const dropdown = document.querySelector('#punch-start-presentation-right');
             for (const type of ['mousedown','mouseup','click']) dropdown?.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,view:window}));
             target = [...document.querySelectorAll('[role="menuitem"]')].find(el=>/^Start from beginning/.test(el.textContent.trim()));
-            if (!target) { notice('The presentation menu changed. Cancel and choose Slideshow again.'); return; }
+            if (!target) { notice('The presentation menu changed. Cancel and choose Slideshow again.', true); return; }
           }
           for (const type of ['mousedown','mouseup','click']) target.dispatchEvent(new MouseEvent(type, { bubbles:true, cancelable:true, view:window, button:0 }));
         } finally { bypass = false; }
