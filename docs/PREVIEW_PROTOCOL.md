@@ -138,8 +138,13 @@ Saved to Drive before exporting. The signed-in HTML presentation view supplies
 the complete order and saved revision; SVG exports supply image content. Changed
 saved revisions revalidate affected slides (conservatively including unobserved
 slides), while image hashes suppress
-unchanged network transfers. Jobs are serialized and newer edits invalidate
-in-progress results. Exports may take longer than the three-second debounce.
+unchanged network transfers. Export/render jobs are serialized and newer edits
+invalidate in-progress results. One asynchronous transfer pump per paired tab
+publishes partial manifests and drains prepared images independently of those
+jobs, including during Google cooldowns. It uses the existing timer and socket,
+with one image awaiting acknowledgement; a batch's manifest stays active until
+its requested images are acknowledged. Exports may take longer than the
+three-second debounce.
 
 SVG hyperlink destinations (`href` and `xlink:href` on SVG `a` elements) are
 removed before rasterizing; their visible contents and transforms are preserved.
@@ -157,7 +162,9 @@ While a Presenter Pal pairing session is active, the Slideshow button,
 Ctrl/Command+Enter, and recognized presentation menu actions are held in an overlay.
 A final check re-reads the saved catalog/revision and editor fingerprints, exports
 any invalidated slides, verifies the revision stayed stable, and sends a fresh
-manifest challenge. An unchanged deck reuses its verified exports. Google export
+manifest challenge after earlier transfers drain. Partial batches and cache
+acknowledgements received before final verification cannot release Present.
+An unchanged deck reuses its verified exports. Google export
 429 responses trigger shared, increasing backoff instead of allowing a stale start.
 SVG and catalog downloads share a queue across tabs with at least one second
 between request starts; identical concurrent downloads are coalesced. The queue

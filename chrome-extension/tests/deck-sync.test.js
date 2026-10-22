@@ -67,7 +67,7 @@ test('missing images use binary stop-and-wait and stale receipts do not advance'
 });
 test('phone reconnect and incomplete decks cannot release Present',async()=>{
   const h=harness();h.sync.begin('present');h.advance(3000);await h.tick(1);
-  assert.equal(h.sync.manifest,null);assert.equal(h.released.length,0);
+  assert.ok(h.sync.manifest.slides.some(s=>!s.contentHash));assert.equal(h.released.length,0);
   await h.tick(3);const old=h.sync.manifest;h.sync.reconnect();
   h.sync.receive({type:'previews.ready',payload:{syncId:old.syncId,manifestHash:old.manifestHash}});
   assert.equal(h.released.length,0);
@@ -98,13 +98,90 @@ test('an edit invalidates its own in-progress export but not another slide expor
   assert.equal(h.sync.entries.get('a').dirty,false);assert.equal(h.sync.entries.get('b').dirty,true);
 });
 
-test('a prepared slide transfers while later slides are still waiting to render',async()=>{
+test('exporting the next slide overlaps a transfer without replacing its active manifest',async()=>{
   const h=harness();h.advance(3000);await h.tick();const m=h.sync.manifest;
   assert.equal(m.slides[1].contentHash,null);
   h.sync.receive({type:'previews.request',payload:{syncId:m.syncId,manifestHash:m.manifestHash,hashes:[m.slides[0].contentHash]}});
-  await h.tick();assert.equal(h.binary.length,1);assert.deepEqual(h.renders,['a']);
+  await h.tick();assert.equal(h.binary.length,1);assert.deepEqual(h.renders,['a','b']);
+  assert.equal(h.sync.manifest,m);
   h.sync.receive({type:'previews.received',payload:{syncId:m.syncId,contentHash:m.slides[0].contentHash}});
-  await h.tick();assert.deepEqual(h.renders,['a','b']);
+  await h.tick();assert.notEqual(h.sync.manifest.syncId,m.syncId);
+  assert.ok(h.sync.manifest.slides.every(s=>s.contentHash));
+});
+
+test('one transfer pump drains prepared slides during cooldown while Present stays gated',async()=>{
+  const h=harness(), render=h.sync.render;let blocked=0;
+  h.order(['a','b','c','d']);h.snapshot();h.sync.begin('present');h.advance(3000);
+  h.sync.render=async id=>{
+    if(id==='d'&&!blocked++){const error=new Error('Google export rate limit');error.retryAfter=30_000;throw error;}
+    return render(id);
+  };
+  await h.tick(4);
+  const batch=h.sync.manifest, hashes=batch.slides.filter(s=>s.contentHash).map(s=>s.contentHash);
+  assert.equal(hashes.length,3);assert.equal(blocked,1);assert.equal(h.sync.gate.verified,false);
+  h.sync.receive({type:'previews.request',payload:{syncId:batch.syncId,manifestHash:batch.manifestHash,hashes}});
+  // Reentrant timer ticks never start one sender per image or send ahead of a receipt.
+  await Promise.all(Array.from({length:12},()=>h.sync.tick()));
+  assert.equal(h.binary.length,1);assert.equal(h.sync.inFlight,hashes[0]);
+  h.sync.receive({type:'previews.received',payload:{syncId:'stale',contentHash:hashes[0]}});
+  await h.tick();assert.equal(h.binary.length,1);
+  for(let i=0;i<hashes.length;i++){
+    assert.equal(h.sync.inFlight,hashes[i]);
+    h.sync.receive({type:'previews.received',payload:{syncId:batch.syncId,contentHash:hashes[i]}});
+    h.advance(250);await h.tick();
+  }
+  assert.equal(h.binary.length,3);assert.deepEqual(h.renders,['a','b','c']);assert.equal(blocked,1);
+  assert.equal(h.sync.manifest,batch);assert.ok(h.sync.retryAt>h.sync.now());
+  ready(h.sync);assert.equal(h.released.length,0);
+  h.advance(h.sync.retryAt-h.sync.now());await h.tick(3);
+  const final=h.sync.manifest;
+  assert.equal(h.sync.gate.verified,true);assert.notEqual(final.syncId,batch.syncId);
+  const missing=final.slides[3].contentHash;
+  h.sync.receive({type:'previews.request',payload:{syncId:final.syncId,manifestHash:final.manifestHash,hashes:[missing]}});
+  await h.tick();assert.equal(h.binary.length,4);
+  h.sync.receive({type:'previews.received',payload:{syncId:final.syncId,contentHash:missing}});
+  ready(h.sync);assert.equal(h.released.length,1);
+});
+
+test('phone transfers progress while the single export job is awaiting a render',async()=>{
+  const h=harness(), render=h.sync.render;let finish, calls=0;
+  h.sync.begin('present');h.advance(3000);await h.tick();
+  const batch=h.sync.manifest, contentHash=batch.slides[0].contentHash;
+  h.sync.render=async id=>{calls++;await new Promise(resolve=>{finish=resolve;});return render(id);};
+  const exporting=h.sync.tick();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.sync.busy,true);assert.equal(calls,1);
+  h.sync.receive({type:'previews.request',payload:{syncId:batch.syncId,manifestHash:batch.manifestHash,hashes:[contentHash]}});
+  await Promise.all(Array.from({length:8},()=>h.sync.tick()));
+  assert.equal(h.binary.length,1);assert.equal(calls,1);assert.equal(h.sync.busy,true);
+  h.sync.receive({type:'previews.received',payload:{syncId:batch.syncId,contentHash}});
+  finish();await exporting;await h.tick();
+  assert.equal(calls,1);assert.equal(h.sync.gate.verified,true);assert.equal(h.released.length,0);
+  ready(h.sync);assert.equal(h.released.length,1);
+});
+
+test('acknowledging a complete batch before final verification cannot release Present',async()=>{
+  const h=harness();h.advance(3000);await h.tick(3);
+  const catalog=h.sync.catalog;let calls=0, finish;
+  h.sync.catalog=async()=>{if(++calls===2)await new Promise(resolve=>{finish=resolve;});return catalog();};
+  h.sync.begin('present');const verifying=h.sync.tick();await new Promise(resolve=>setImmediate(resolve));
+  await h.tick();const batch=h.sync.manifest;
+  assert.ok(batch.slides.every(s=>s.contentHash));assert.equal(h.sync.gate.verified,false);
+  ready(h.sync);assert.equal(h.sync.ready,true);assert.equal(h.released.length,0);
+  finish();await verifying;
+  assert.equal(h.sync.gate.verified,true);assert.equal(h.sync.ready,false);
+  assert.notEqual(h.sync.manifest.syncId,batch.syncId);
+  h.sync.receive({type:'previews.ready',payload:{syncId:batch.syncId,manifestHash:batch.manifestHash}});
+  assert.equal(h.released.length,0);ready(h.sync);assert.equal(h.released.length,1);
+});
+
+test('a phone request arriving during manifest hashing preserves its active batch',async()=>{
+  const h=harness();h.advance(3000);await h.tick(3);
+  const batch=h.sync.manifest, publishing=h.sync.publish(true);
+  const hashes=batch.slides.map(s=>s.contentHash);
+  h.sync.receive({type:'previews.request',payload:{syncId:batch.syncId,manifestHash:batch.manifestHash,hashes}});
+  assert.equal(await publishing,false);assert.equal(h.sync.manifest,batch);
+  assert.deepEqual(h.sync.pending,hashes);
+  await h.sync.transfer();assert.equal(h.binary.length,1);assert.equal(h.sync.inFlight,hashes[0]);
 });
 
 test('preview export failures are terminal notifications and Retry requires a fresh cache acknowledgement',async()=>{
@@ -209,7 +286,7 @@ test('a 60-slide deck resumes at the throttled slide and reuses every prepared e
     }});
   h.sync.render=async id=>{await exports.text(id,{contentType:'image/svg+xml',label:'Google slide export'});return render(id);};
   h.order(Array.from({length:60},(_,i)=>`slide-${i+1}`));h.snapshot();h.sync.begin('large-deck');h.advance(3000);
-  for(let i=0;i<100&&!h.sync.manifest;i++){
+  for(let i=0;i<100&&!h.sync.gate.verified;i++){
     await h.tick();
     if(h.sync.retryAt>h.sync.now())h.advance(h.sync.retryAt-h.sync.now());
   }

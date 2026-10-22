@@ -85,8 +85,12 @@ compression. The HTML slide catalog retains its separate 8 MiB download limit.
 
 The extension publishes a manifest of stable slide IDs, ordered membership, sizes,
 and image hashes. The phone requests only missing content hashes, so rearranging,
-duplicating, or deleting slides does not resend unchanged images. Jobs are serial,
-with one image awaiting a phone receipt at a time. The worker holds at most 32 MiB
+duplicating, or deleting slides does not resend unchanged images. Export/render
+jobs are serial. One asynchronous transfer pump per paired tab publishes prepared
+batches and sends images while exports are awaiting Google, rendering, or cooling
+down. It uses the existing timer and WebSocket, with one image awaiting a phone
+receipt at a time; it creates no worker per preview. A batch drains before its
+manifest is replaced. The worker holds at most 32 MiB
 of preview bytes per tab; decks beyond 500 slides or that budget fail explicitly.
 The backend relays bytes without an image cache or preview HTTP routes.
 
@@ -94,7 +98,9 @@ While a pairing session exists, the Slideshow button and recognized presentation
 shortcuts/menu actions wait behind a synchronization overlay. The extension checks
 the saved catalog/revision and editor fingerprints, refreshes invalidated exports,
 then verifies the saved revision stayed stable and sends a fresh
-cache challenge. Only the phone's acknowledgement of the exact complete manifest
+cache challenge after draining any earlier batch. Partial batches cannot release
+Present, even if the phone acknowledges every available image. Only the phone's
+acknowledgement of the exact complete final manifest
 releases Present. Cancel returns to editing; ending pairing restores ordinary
 Slides behavior. Old phone apps cannot acknowledge this contract and will be
 blocked until updated. See [the phone contract](../docs/PREVIEW_PROTOCOL.md).

@@ -16,7 +16,8 @@ export class DeckSync {
   }
   changed() {
     this.generation++; this.manifest = null; this.ready = false; this.inFlight = null; this.pending = [];
-    if (this.gate) this.gate.verified = false;
+    this.manifestDue = true;
+    if (this.gate) this.gate.verified = this.gate.revisionVerified = false;
     this.error = '';
   }
   snapshot(value) {
@@ -87,7 +88,7 @@ export class DeckSync {
   async refreshCatalog() {
     const generation = this.generation;
     const value = await this.catalog(this.catalogUrl);
-    if (generation !== this.generation) return false;
+    if (generation !== this.generation || this.error) return false;
     if (!value.slides.length || value.slides.length > MAX_SLIDES || new Set(value.slides).size !== value.slides.length) throw new Error('This deck exceeds the 500-slide preview limit or its slide list is incomplete.');
     // Visible editor IDs must agree with the saved full catalog. A mismatch
     // means Google has not saved the latest add/delete/reorder operation yet.
@@ -104,25 +105,76 @@ export class DeckSync {
       if (newRevision && (!knownEdit || !this.fingerprints.has(id))) { this.entries.get(id).dirty = true; this.entries.get(id).due = this.now(); }
     }
     this.order = value.slides; this.serverRevision = value.revision; this.catalogDue = Infinity;
+    this.manifestDue = true;
     this.setNotes(value);
     this.exportsSucceeded();
     return true;
   }
   async publish(force = false) {
-    if (!this.order.length) return;
-    const generation = this.generation;
+    if (!this.order.length) return false;
+    const generation = this.generation, gate = this.gate;
     const slides = this.order.map(slideId => {
       const entry = this.entries.get(slideId);
       return entry.dirty || !entry.bytes ? { slideId, contentHash:null, width:0, height:0, byteLength:0 }
         : { slideId, contentHash:entry.contentHash, width:entry.width, height:entry.height, byteLength:entry.bytes.length };
     });
     const manifest = await makeManifest(this.deckId, slides);
-    if (generation !== this.generation) return;
-    if (!force && this.manifest?.manifestHash === manifest.manifestHash) return;
-    if (!this.connection.sendPreviewMessage('previews.manifest', manifest)) return;
+    if (generation !== this.generation || this.error) return false;
+    if (!force && this.manifest?.manifestHash === manifest.manifestHash) return true;
+    // A phone request may have arrived while the manifest hash was computing.
+    if (this.inFlight || this.pending.length) return false;
+    if (!this.connection.sendPreviewMessage('previews.manifest', manifest)) return false;
     this.manifest = manifest; this.ready = false; this.inFlight = null; this.pending = []; this.lastProgress = this.now();
+    if (force && gate?.revisionVerified && this.gate === gate) gate.verified = true;
+    return true;
   }
   async tick() {
+    // One asynchronous transfer pump runs alongside the serial export job.
+    // Later ticks can drain phone transfers even while prepare() awaits Google.
+    const sending = this.transfer();
+    await this.prepare();
+    await sending;
+    await this.transfer();
+  }
+  async transfer() {
+    if (this.transferBusy || this.error || !this.connection.canPresent() ||
+        !this.connection.state.peerConnected || !this.connection.capabilities.includes('previews.ws.v1')) return;
+    this.transferBusy = true;
+    const generation = this.generation;
+    try {
+      // Never replace a batch's manifest before its last image is acknowledged.
+      if (this.manifest && this.inFlight) {
+        if (this.now() - this.lastProgress > 30_000) this.fail('The phone stopped acknowledging preview images. Reconnect and retry.');
+        return;
+      }
+      if (this.manifest && this.pending.length) {
+        if (this.now() - this.lastProgress > 30_000) {
+          this.fail('Preview images could not be sent to the phone. Check the connection and retry.');
+          return;
+        }
+        const contentHash = this.pending[0];
+        const entry = [...this.entries.values()].find(e => !e.dirty && e.contentHash === contentHash);
+        if (entry && this.connection.sendPreviewBytes(previewPacket(this.manifest, contentHash, entry.bytes))) {
+          this.pending.shift(); this.inFlight = contentHash; this.lastProgress = this.now();
+        }
+        return;
+      }
+      if (!this.saved || this.catalogDue !== Infinity || !this.order.length) return;
+      const force = this.gate?.revisionVerified && !this.gate.verified;
+      if (force || this.manifestDue) {
+        // A render finishing during the hash await sets this back to true.
+        this.manifestDue = false;
+        if (!await this.publish(force)) this.manifestDue = true;
+      }
+      if (this.manifest && !this.ready && this.manifest.slides.every(s => s.contentHash) &&
+          this.now() - this.lastProgress > 30_000) {
+        this.fail('The phone has not confirmed its preview cache. Update the phone app to support preview synchronization, then reconnect and retry.');
+      }
+    } catch (error) {
+      if (generation === this.generation) this.fail(error.message || 'Preview transfer failed. Reconnect and retry.');
+    } finally { this.transferBusy = false; }
+  }
+  async prepare() {
     if (!this.connection.canPresent() || !this.connection.capabilities.includes('previews.ws.v1')) {
       if (this.gate && !this.error) this.notify(this.connection.state.approved
         ? 'Reconnect to a backend that supports preview synchronization.'
@@ -143,24 +195,6 @@ export class DeckSync {
       if (this.catalogDue !== Infinity) {
         if (this.now() < this.catalogDue || !await this.refreshCatalog()) return;
       }
-      // Deliver already-rendered slides promptly instead of waiting for the
-      // entire deck to finish rendering. One receipt bounds the transfer queue.
-      if (this.manifest && this.connection.state.peerConnected && this.inFlight) {
-        if (this.now() - this.lastProgress > 30_000) this.fail('The phone stopped acknowledging preview images. Reconnect and retry.');
-        return;
-      }
-      if (this.manifest && this.connection.state.peerConnected && this.pending.length) {
-        if (this.now() - this.lastProgress > 30_000) {
-          this.fail('Preview images could not be sent to the phone. Check the connection and retry.');
-          return;
-        }
-        const contentHash = this.pending[0];
-        const entry = [...this.entries.values()].find(e => !e.dirty && e.contentHash === contentHash);
-        if (entry && this.connection.sendPreviewBytes(previewPacket(this.manifest, contentHash, entry.bytes))) {
-          this.pending.shift(); this.inFlight = contentHash; this.lastProgress = this.now();
-        }
-        return;
-      }
       const todo = this.order.find(id => this.entries.get(id).dirty && this.entries.get(id).due <= this.now());
       if (todo) {
         const entry = this.entries.get(todo), version = entry.version;
@@ -171,28 +205,22 @@ export class DeckSync {
         if ([...this.entries.values()].reduce((n,e) => n + (e === entry ? 0 : e.bytes?.length ?? 0), bytes.length) > MAX_DECK_BYTES) throw new Error('This deck exceeds the 32 MiB phone-preview budget.');
         Object.assign(entry, { bytes, contentHash, width:result.width, height:result.height, dirty:false });
         this.exportsSucceeded();
-        if (!this.gate) await this.publish();
+        this.manifestDue = true;
         return;
       }
       if (this.order.some(id => this.entries.get(id).dirty)) return;
-      if (this.gate && !this.gate.verified) {
+      if (this.gate && !this.gate.revisionVerified) {
         const generation = this.generation, revision = this.serverRevision;
         this.notify('Verifying the saved deck before starting…', this.gate.requestId);
-        if (!await this.refreshCatalog() || generation !== this.generation || revision !== this.serverRevision) return;
-        this.gate.verified = true;
-        // Fresh nonce forces a real cache check even when every byte is unchanged.
-        await this.publish(true);
-      } else if (!this.manifest) await this.publish();
+        if (!await this.refreshCatalog() || this.gate !== gate || generation !== this.generation || revision !== this.serverRevision) return;
+        this.gate.revisionVerified = true;
+        // The transfer pump sends a fresh final challenge after draining the
+        // current batch. Only that challenge can mark the gate verified.
+        this.manifestDue = true;
+      }
       if (!this.connection.state.peerConnected) {
         this.notify('Connect the paired phone to finish synchronizing previews.', this.gate?.requestId); return;
       }
-      if (this.inFlight || (!this.ready && this.manifest && this.now() - this.lastProgress > 30_000)) {
-        if (this.now() - this.lastProgress > 30_000) {
-          this.fail('The phone has not confirmed its preview cache. Update the phone app to support preview synchronization, then reconnect and retry.');
-        }
-        return;
-      }
-
     } catch (error) {
       if (this.gate !== gate || this.generation !== generation) return; // Superseded work cannot fail its replacement.
       if (error.retryAfter) {
@@ -216,7 +244,7 @@ export class DeckSync {
     if (event.type === 'previews.ready' && p.manifestHash === m.manifestHash && !this.inFlight && !this.pending.length &&
         m.slides.every(s => s.contentHash) && !this.order.some(id => this.entries.get(id).dirty) && this.catalogDue === Infinity) {
       this.ready = true;
-      this.notify(`Phone previews synchronized (${m.slides.length} slides).`, this.gate?.requestId);
+      if (!this.gate || this.gate.verified) this.notify(`Phone previews synchronized (${m.slides.length} slides).`, this.gate?.requestId);
       if (this.gate?.verified && this.saved) this.release(this.gate.requestId, this.generation);
     }
   }
