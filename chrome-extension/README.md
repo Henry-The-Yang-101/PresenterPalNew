@@ -95,6 +95,10 @@ releases Present. Cancel returns to editing; ending pairing restores ordinary
 Slides behavior. Old phone apps cannot acknowledge this contract and will be
 blocked until updated. See [the phone contract](../docs/PREVIEW_PROTOCOL.md).
 
+Static preview exports preserve linked text and shapes while removing their
+hyperlink destinations. Embedded images and local SVG references are retained;
+external image dependencies still fail explicitly.
+
 The phone implements native WebP validation/decoding and the manifest/receipt
 handshake. This editor gate does not intercept direct
 navigation to presentation URLs, another tab/browser, or external launch mechanisms.
@@ -123,10 +127,12 @@ error.
 
 ## Verification
 
-No dependencies need to be installed. Run protocol/lifecycle tests with Node:
+The extension itself has no runtime dependencies. Install the XML parser used
+by the Node regression tests, then run them from this directory:
 
 ```sh
-node --test chrome-extension/tests/*.test.js
+npm ci
+npm test
 ```
 
 To simulate a phone without the mobile app, open the extension dialog and use

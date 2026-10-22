@@ -30,15 +30,11 @@
       const contentHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
       let item = cache.get(slideId);
       if (!item || item.contentHash !== contentHash) {
-        const svg = exportedSvg;
         stage = "validating SVG";
-        const xml = new DOMParser().parseFromString(svg, "image/svg+xml");
-        if (xml.querySelector('parsererror, script, foreignObject') || xml.documentElement.localName !== "svg") throw new Error("invalid export");
-        // Only self-contained exports; raw filmstrip SVGs can silently omit assets.
-        if ([...xml.querySelectorAll('[href], [*|href]')].some(el => [...el.attributes].some(a => a.localName === "href" && !/^(data:image\/|#)/.test(a.value)))) throw new Error("external image");
+        const prepared = globalThis.PresenterPreviewSvg.prepare(exportedSvg);
         stage = "rendering SVG";
         const image = new Image();
-        const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        const url = URL.createObjectURL(new Blob([prepared.svg], { type: "image/svg+xml" }));
         try {
           await new Promise((resolve, reject) => {
             const timeout = setTimeout(() => reject(new Error("Image decode timed out")), 10_000);
@@ -48,7 +44,7 @@
           });
           stage = "encoding WebP";
           const canvas = document.createElement("canvas");
-          const box = xml.documentElement.getAttribute("viewBox")?.trim().split(/[ ,]+/).map(Number);
+          const box = prepared.viewBox?.trim().split(/[ ,]+/).map(Number);
           const ratio = box?.length === 4 && box[2] > 0 && box[3] > 0 ? box[3] / box[2] : image.naturalHeight / image.naturalWidth;
           if (!Number.isFinite(ratio) || ratio <= 0) throw new Error("Invalid dimensions");
           canvas.width = Math.max(1, Math.min(800, Math.floor(1600 / ratio)));
@@ -61,8 +57,9 @@
       }
       send({ type: "preview", requestId, slideId, dataUrl: item.dataUrl, width: item.width, height: item.height });
     } catch (error) {
-      console.warn("Presenter Pal preview failed during", stage);
-      send({ type: "preview", requestId, slideId, error: `Static preview unavailable (${stage}).` });
+      const reason = error?.message || 'Unknown preview error.';
+      console.warn("Presenter Pal preview failed during", stage, reason);
+      send({ type: "preview", requestId, slideId, error: `Static preview unavailable (${stage}): ${reason}` });
     } finally { previewBusy = false; }
   }
   function connect() {

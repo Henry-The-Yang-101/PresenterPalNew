@@ -141,6 +141,13 @@ slides), while image hashes suppress
 unchanged network transfers. Jobs are serialized and newer edits invalidate
 in-progress results. Exports may take longer than the three-second debounce.
 
+SVG hyperlink destinations (`href` and `xlink:href` on SVG `a` elements) are
+removed before rasterizing; their visible contents and transforms are preserved.
+These links do not supply image pixels. Image/resource references must still be
+embedded image data or local fragments; external dependencies, malformed exports,
+scripts, and foreign objects fail with a specific reason. The console includes
+the failing stage and reason without logging the exported SVG or resource URLs.
+
 While a Presenter Pal pairing session is active, the Slideshow button,
 Ctrl/Command+Enter, and recognized presentation menu actions are held in an overlay.
 A final check re-reads the saved catalog/revision and editor fingerprints, exports
