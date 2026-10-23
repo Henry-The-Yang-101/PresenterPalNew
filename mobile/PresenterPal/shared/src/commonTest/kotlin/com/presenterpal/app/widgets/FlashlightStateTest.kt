@@ -1,5 +1,9 @@
 package com.presenterpal.app.widgets
 
+import com.presenterpal.app.ui.AccentBlue
+import com.presenterpal.app.ui.AccentGreen
+import com.presenterpal.app.ui.AccentRed
+import com.presenterpal.app.ui.AccentYellow
 import com.presenterpal.app.widgets.laser.FlashlightColor
 import com.presenterpal.app.widgets.laser.FlashlightState
 import kotlin.test.Test
@@ -31,5 +35,40 @@ class FlashlightStateTest {
         state.toggle()
         state.color = FlashlightColor.BLUE
         assertTrue(state.isOn)
+    }
+
+    @Test
+    fun toggleKeepsColor() {
+        val state = FlashlightState()
+        state.color = FlashlightColor.GREEN
+        state.toggle()
+        state.toggle()
+        assertEquals(FlashlightColor.GREEN, state.color)
+    }
+
+    @Test
+    fun colorsUseTheSharedAccents() {
+        assertEquals(AccentRed, FlashlightColor.RED.color)
+        assertEquals(AccentYellow, FlashlightColor.YELLOW.color)
+        assertEquals(AccentGreen, FlashlightColor.GREEN.color)
+        assertEquals(AccentBlue, FlashlightColor.BLUE.color)
+    }
+
+    @Test
+    fun colorsAreDistinctAndLabelled() {
+        val colors = FlashlightColor.entries
+        assertEquals(colors.size, colors.map { it.color }.toSet().size)
+        assertEquals(colors.size, colors.map { it.label }.toSet().size)
+        assertTrue(colors.all { it.label.isNotBlank() })
+    }
+
+    @Test
+    fun eachStateIsIndependent() {
+        val a = FlashlightState()
+        val b = FlashlightState()
+        a.toggle()
+        a.color = FlashlightColor.BLUE
+        assertFalse(b.isOn)
+        assertEquals(FlashlightColor.RED, b.color)
     }
 }
