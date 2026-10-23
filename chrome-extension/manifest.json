@@ -46,7 +46,7 @@
         "scripts/preview-codec.js",
         "scripts/svg-renderer.js",
         "scripts/editor.js",
-        "scripts/svg-viewer-page.js",
+        "scripts/svg-previews.js",
         "scripts/player.js"
       ],
       "all_frames": true,

@@ -25,7 +25,10 @@ test('editor progress stays quiet until Present, iframe shortcut gates, and visu
   vm.runInContext(readFileSync(new URL('../scripts/editor.js',import.meta.url),'utf8'),context);
   const editor=context.PresenterEditor.create(m=>messages.push(m));
   editor.handle({type:'editor.progress',text:'background preload'});assert.equal(overlays.length,0);
-  editor.handle({type:'editor.config',enabled:true});await editor.scan();
+  editor.handle({type:'editor.config',enabled:true});
+  context.PresenterSvgPreviews={materializing:true};await editor.scan();
+  assert.equal(messages.filter(m=>m.type==='editor.snapshot').length,0);
+  context.PresenterSvgPreviews.materializing=false;await editor.scan();
   assert.deepEqual(Array.from(messages.at(-1).slides,s=>s.slideId),['slide-1','slide-2','slide-3']);
   let prevented=false;
   iframeListeners.get('keydown')({type:'keydown',key:'Enter',metaKey:true,target:{},preventDefault(){prevented=true;},stopImmediatePropagation(){}});

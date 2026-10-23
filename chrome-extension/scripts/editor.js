@@ -21,6 +21,7 @@
     }) : null;
     const fingerprint = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2,'0')).join('');
     async function scan(force = false) {
+      if (globalThis.PresenterSvgPreviews?.materializing) return;
       if (stopped || !document.querySelector('#punch-start-presentation-left')) return;
       if (scanning) { if (force) { await new Promise(resolve => setTimeout(resolve, 50)); return scan(true); } return; }
       // Slides directs editor keystrokes through a same-origin about:blank

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SvgAssets, assetUrl } from '../scripts/svg-assets.js';
+import { SvgAssets, assetUrl, sendPreviewAsset } from '../scripts/svg-assets.js';
 const url = 'https://docs.google.com/u/0/slides-images-rt/image';
 const response = (body, type = 'image/png') => new Response(body, { headers: { 'content-type': type } });
 test('resource broker permits only viewer image paths and known public asset hosts', () => {
@@ -39,4 +39,21 @@ test('default asset fetch preserves the browser-global receiver', async () => {
     globalThis.fetch = function () { assert.equal(this, globalThis); return Promise.resolve(response('pixels')); };
     assert.equal((await new SvgAssets().read(url)).bytes.length, 6);
   } finally { globalThis.fetch = original; }
+});
+test('asset broker rejects wrong ports, stale jobs and catalog requests before fetching', async () => {
+  const port = { postMessage() {} }, controller = new AbortController(), jobs = new Map([['request', { port, kind: 'preview.request', controller }]]);
+  const assets = { read: () => assert.fail('unauthorized resource fetch') };
+  const message = { requestId: 'request', assetId: 'asset', url };
+  assert.equal(await sendPreviewAsset({ jobs, assets, port: {}, message }), false);
+  assert.equal(await sendPreviewAsset({ jobs, assets, port, message: { ...message, requestId: 'stale' } }), false);
+  jobs.get('request').kind = 'editor.catalog'; assert.equal(await sendPreviewAsset({ jobs, assets, port, message }), false);
+});
+test('owned preview resources use bounded chunks and stop publishing after invalidation', async () => {
+  const messages = [], port = { postMessage: message => messages.push(message) }, jobs = new Map(), controller = new AbortController();
+  jobs.set('request', { port, kind: 'preview.request', controller });
+  const assets = { read: async () => ({ type: 'image/png', bytes: new Uint8Array(400_000) }) }, message = { requestId: 'request', assetId: 'asset', url };
+  await sendPreviewAsset({ jobs, assets, port, message });
+  assert.equal(messages.length, 3); assert.ok(messages.every(m => m.data.length <= 262144)); assert.equal(messages.at(-1).done, true);
+  messages.length = 0; assets.read = async () => { jobs.clear(); return { type: 'image/png', bytes: new Uint8Array(10) }; };
+  await sendPreviewAsset({ jobs, assets, port, message }); assert.equal(messages.length, 0);
 });

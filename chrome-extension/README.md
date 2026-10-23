@@ -74,10 +74,12 @@ reconnect.
 
 The editor watches slide content and waits three seconds after changes plus Google's
 Saved to Drive status. The signed-in HTML presentation view supplies the full saved
-slide order and revision. A single inactive, muted Slides viewer supplies the
-full rendered SVG for each exact slide ID. The extension clones that SVG, embeds
-image/font dependencies, then rasterizes it locally. It does not call Google's
-per-slide SVG export endpoint or attach a debugger. The editor stays in place.
+slide order and revision. The extension reads filmstrip SVGs directly, captures
+computed styles, embeds image/font dependencies, and rasterizes them at phone
+resolution. It can scroll the filmstrip to materialize missing thumbnails and
+restore its original position. An off-screen viewer iframe inside the editor
+supplies full SVG/glyph outlines when a thumbnail or its resources are unavailable.
+No preview tab/window, per-slide SVG export, or debugger is used.
 See [the renderer fidelity checklist and limitations](../docs/CUSTOM_SVG_RENDERER.md).
 
 Images are WebP, normally 800 pixels wide, starting at quality 100 and reducing by

@@ -3,10 +3,11 @@ import { PresentationCoordinator } from "./presentation.js";
 import "./slides-adapter.js";
 import { DeckSync } from "./deck-sync.js";
 import { GoogleExports } from "./google-exports.js";
-import { SvgViewer, viewerIdentity } from "./svg-viewer.js";
+import { SvgAssets, sendPreviewAsset } from "./svg-assets.js";
 
 const googleExports = new GoogleExports();
-const svgViewer = new SvgViewer({ tabs: chrome.tabs });
+const svgAssets = new SvgAssets();
+const isPreviewViewer = url => { try { return new URL(url).searchParams.has("presenterPalSvg"); } catch { return false; } };
 
 const presentations = new Map();
 const decks = new Map();
@@ -57,15 +58,25 @@ async function getConnection(tabId) {
   return connection;
 }
 
+function finishJob(requestId, error, result) {
+  const job = jobs.get(requestId); if (!job) return;
+  jobs.delete(requestId); clearTimeout(job.timer); job.controller.abort();
+  if (error && job.kind === 'preview.request') { try { job.port.postMessage({ type: 'preview.cancel', requestId }); } catch {} }
+  error ? job.reject(error) : job.resolve(result);
+}
+function invalidatePreviews(tabId) {
+  for (const [id, job] of jobs) if (job.port.sender?.tab?.id === tabId && job.kind === 'preview.request') finishJob(id, new Error('Slide rendering was cancelled.'));
+  try { editors.get(tabId)?.postMessage({ type: 'preview.cancel' }); } catch {}
+}
 function askEditor(tabId, message) {
   const port = editors.get(tabId);
   if (!port) return Promise.reject(new Error('Open the Slides editor to prepare previews.'));
   const requestId = crypto.randomUUID();
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { jobs.delete(requestId); reject(new Error('Google Slides preview preparation timed out. Cancel and retry.')); }, 45_000);
-    jobs.set(requestId, { port, resolve, reject, timer });
+    const timer = setTimeout(() => finishJob(requestId, new Error('Google Slides preview preparation timed out. Cancel and retry.')), 45_000);
+    jobs.set(requestId, { port, resolve, reject, timer, kind: message.type, controller: new AbortController() });
     try { port.postMessage({ ...message, requestId }); }
-    catch { clearTimeout(timer); jobs.delete(requestId); reject(new Error('Slides editor disconnected.')); }
+    catch { finishJob(requestId, new Error('Slides editor disconnected.')); }
   });
 }
 function getDeck(tabId, deckId) {
@@ -80,8 +91,8 @@ function getDeck(tabId, deckId) {
       });
       return askEditor(tabId, { type:'editor.catalog', html });
     },
-    render: slideId => svgViewer.render(tabId, deckId, slideId, new URL(deck.catalogUrl).pathname.match(/\/presentation\/(u\/\d+\/)/)?.[1] || ''),
-    invalidate: () => svgViewer.invalidate(tabId),
+    render: slideId => askEditor(tabId, { type: 'preview.request', deckId, slideId, revision: deck.serverRevision, slideNumber: deck.order.indexOf(slideId) + 1, account: new URL(deck.catalogUrl).pathname.match(/\/presentation\/(u\/\d+\/)/)?.[1] || '' }),
+    invalidate: () => invalidatePreviews(tabId),
     notify: (text, requestId, status = 'progress') => {
       if (connections.get(tabId)?.state.previewStatus !== text) connections.get(tabId)?.update({ previewStatus:text });
       try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text, failed:status === 'error', waiting:status === 'waiting' }); } catch {}
@@ -109,24 +120,26 @@ function getPresentation(tabId) {
 }
 
 chrome.runtime.onConnect.addListener(port => {
-  if (svgViewer.connect(port)) return;
   if (port.name !== "presenter-pal-player") return;
-  if (svgViewer.owns(port.sender?.tab?.id) || viewerIdentity(port.sender?.url)) { port.disconnect(); return; }
+  if (isPreviewViewer(port.sender?.url)) { port.disconnect(); return; }
   const tabId = port.sender?.tab?.id;
   if (!Number.isInteger(tabId) || !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) { port.disconnect(); return; }
   const presentation = getPresentation(tabId);
   port.onDisconnect.addListener(() => {
-    for (const [id, job] of jobs) if (job.port === port) { clearTimeout(job.timer); jobs.delete(id); job.reject(new Error('Slides editor disconnected.')); }
-    if (editors.get(tabId) === port) { svgViewer.invalidate(tabId); editors.delete(tabId); decks.delete(tabId); }
+    for (const [id, job] of jobs) if (job.port === port) finishJob(id, new Error('Slides editor disconnected.'));
+    if (editors.get(tabId) === port) { invalidatePreviews(tabId); editors.delete(tabId); decks.delete(tabId); }
     presentation.disconnect(port);
   });
   enqueue(() => getConnection(tabId)).catch(() => {});
   port.onMessage.addListener(message => {
+    if (message?.type === 'preview.materialized') { const job = jobs.get(message.requestId); if (job?.port === port && job.kind === 'preview.request') port.postMessage({ type: 'editor.scan' }); return; }
+    if (message?.type === 'preview.asset') { sendPreviewAsset({ jobs, assets: svgAssets, port, message }).catch(() => {}); return; }
     if (message?.type === 'preview' || message?.type === 'editor.catalog.result') {
       const job = jobs.get(message.requestId);
       if (!job || job.port !== port) return;
-      jobs.delete(message.requestId); clearTimeout(job.timer);
-      if (message.error) job.reject(new Error(message.error)); else job.resolve(message);
+      if ((message.type === 'preview') !== (job.kind === 'preview.request')) return;
+      if (message.type === 'preview' && !message.error && (typeof message.dataUrl !== 'string' || message.dataUrl.length > 700000 || !message.dataUrl.startsWith('data:image/webp;base64,') || !Number.isInteger(message.width) || !Number.isInteger(message.height) || message.width < 1 || message.width > 800 || message.height < 1 || message.height > 1600)) { finishJob(message.requestId, new Error('The SVG renderer returned an invalid phone preview.')); return; }
+      finishJob(message.requestId, message.error ? new Error(message.error) : null, message);
       return;
     }
     if (message?.type === 'editor.snapshot' && Array.isArray(message.slides) && message.slides.length <= 10_000 &&
@@ -160,7 +173,7 @@ chrome.runtime.onConnect.addListener(port => {
 
 chrome.runtime.onConnect.addListener(port => {
   if (["presenter-pal-player", "presenter-pal-svg-renderer"].includes(port.name)) return;
-  if (svgViewer.owns(port.sender?.tab?.id) || viewerIdentity(port.sender?.url)) { port.disconnect(); return; }
+  if (isPreviewViewer(port.sender?.url)) { port.disconnect(); return; }
   const tabId = port.sender?.tab?.id;
   if (port.name !== "presenter-pal" || !Number.isInteger(tabId) ||
     !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) {
@@ -183,7 +196,7 @@ chrome.runtime.onConnect.addListener(port => {
             if (typeof message.approved !== "boolean" || typeof message.requestId !== "string") return;
             await connection.decide(message.requestId, message.approved);
             break;
-          case "end": svgViewer.invalidate(tabId); await connection.end(); break;
+          case "end": invalidatePreviews(tabId); svgAssets.clear(); await connection.end(); break;
           default: return;
         }
         connection.update();
@@ -199,8 +212,7 @@ chrome.runtime.onConnect.addListener(port => {
 });
 
 chrome.tabs.onRemoved.addListener(tabId => {
-  if (svgViewer.removed(tabId)) return;
-  svgViewer.invalidate(tabId);
+  invalidatePreviews(tabId);
   enqueue(async () => {
     const connection = await getConnection(tabId);
     try { await connection.end(); } catch { connection.finish(); await connection.writes; }

@@ -57,3 +57,22 @@ export class SvgAssets {
   }
   clear() { this.cache.clear(); this.bytes = 0; }
 }
+
+// Only an outstanding preview job on the editor's exact port may download an
+// asset. A page cannot turn this into an arbitrary authenticated fetch proxy.
+export async function sendPreviewAsset({ jobs, assets, port, message }) {
+  const job = jobs.get(message?.requestId);
+  if (!job || job.port !== port || job.kind !== 'preview.request' || typeof message.assetId !== 'string' ||
+      message.assetId.length > 100 || typeof message.url !== 'string') return false;
+  const send = value => { if (jobs.get(message.requestId) === job) port.postMessage({ type: 'preview.asset.result', requestId: message.requestId, assetId: message.assetId, ...value }); };
+  try {
+    const item = await assets.read(message.url, job.controller.signal);
+    for (let offset = 0; offset < item.bytes.length; offset += 192 * 1024) {
+      if (jobs.get(message.requestId) !== job) return true;
+      const part = item.bytes.subarray(offset, offset + 192 * 1024); let binary = '';
+      for (let start = 0; start < part.length; start += 8192) binary += String.fromCharCode(...part.subarray(start, start + 8192));
+      send({ data: btoa(binary), typeHint: item.type, done: offset + part.length === item.bytes.length });
+    }
+  } catch (error) { try { send({ error: error.name === 'AbortError' ? 'Slide resource loading was cancelled.' : error.message }); } catch {} }
+  return true;
+}

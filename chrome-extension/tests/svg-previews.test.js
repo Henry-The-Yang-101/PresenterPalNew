@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+function context() {
+  const result = vm.createContext({ URL, AbortController, DOMException, crypto, setTimeout, clearTimeout, console: { debug() {}, info() {} }, atob });
+  vm.runInContext(readFileSync(new URL('../scripts/svg-previews.js', import.meta.url), 'utf8'), result);
+  return result.PresenterSvgPreviews;
+}
+const api = context(), settle = () => new Promise(resolve => setImmediate(resolve));
+function filmstripDocument(id = 'a') {
+  const background = { localName: 'path', getBBox: () => ({ x: 0, y: 0, width: 365760, height: 205740 }) };
+  const root = { outerHTML: '<svg/>', isConnected: true, querySelectorAll: () => [{ id: 'filmstrip-slide-0-' + id, firstElementChild: background }] };
+  const thumb = { getAttribute: () => id, querySelector: () => root };
+  return { root, document: { baseURI: 'https://docs.google.com/presentation/d/deck/edit', querySelectorAll: () => [thumb], defaultView: { getComputedStyle() {} } } };
+}
+const job = id => ({ requestId: id, slideId: 'a', deckId: 'deck', slideNumber: 1, controller: new AbortController() });
+test('filmstrip uses full authored page bounds instead of the rounded thumbnail viewport', () => {
+  const h = filmstripDocument(), source = api.filmstrip(h.document, 'a');
+  assert.equal(source.root, h.root); assert.equal(source.box.width / source.box.height, 16 / 9);
+  assert.throws(() => api.filmstrip(h.document, 'unmaterialized'), /not currently materialized/);
+});
+test('direct filmstrip rendering packages resources at slide geometry without creating a viewer', async () => {
+  const h = filmstripDocument(), attributes = new Map(), calls = [];
+  const copy = { setAttribute: (key, value) => attributes.set(key, value), querySelectorAll: () => [], querySelector: () => false };
+  const previews = new api.Previews({ document: h.document, send() {}, renderer: {
+    snapshot: () => copy, posters() {},
+    Packager: class { async inline() { calls.push('resources'); } async fonts() { calls.push('fonts'); } },
+    rasterize: async value => { assert.equal(value, copy); return { dataUrl: 'webp', width: 800, height: 450 }; },
+  } });
+  previews.viewer = () => assert.fail('A materialized simple slide must not open a viewer');
+  const result = await previews.render(job('request'));
+  assert.equal(result.source, 'filmstrip'); assert.equal(attributes.get('viewBox'), '0 0 365760 205740');
+  assert.deepEqual(calls, ['fonts', 'resources']);
+});
+test('unavailable custom font/image bytes fall back to embedded outlined SVG rather than silently substituting', async () => {
+  const h = filmstripDocument(), previews = new api.Previews({ document: h.document, send() {} }); let prepared = 0;
+  const fallback = {};
+  previews.package = async source => { prepared++; if (source !== fallback) throw new Error('Font has no embeddable bytes'); return { width: 800, height: 450 }; };
+  previews.viewer = async () => fallback;
+  const result = await previews.render(job('request')); assert.equal(result.source, 'embedded-viewer'); assert.equal(prepared, 2);
+});
+test('cancellation closes the embedded frame and rejects resources; stale chunks cannot complete another job', async () => {
+  const messages = [], previews = new api.Previews({ send: message => messages.push(message) }); let removed = 0;
+  previews.render = value => previews.read('https://docs.google.com/slides-images/a', value);
+  previews.frame = { remove() { removed++; } };
+  previews.handle({ type: 'preview.request', requestId: 'old', slideId: 'a', deckId: 'deck' });
+  const asset = messages[0]; assert.equal(asset.type, 'preview.asset');
+  previews.handle({ type: 'preview.cancel', requestId: 'old' }); await settle();
+  previews.handle({ type: 'preview.asset.result', requestId: 'old', assetId: asset.assetId, data: btoa('stale'), done: true });
+  assert.equal(previews.assets.size, 0); assert.equal(removed, 1); assert.equal(messages.filter(m => m.type === 'preview').length, 0);
+  previews.stop();
+});
+test('replacing an in-progress request cannot publish its late image or error', async () => {
+  const messages = [], previews = new api.Previews({ send: message => messages.push(message) }), resolves = [];
+  previews.render = () => new Promise(resolve => resolves.push(resolve));
+  previews.handle({ type: 'preview.request', requestId: 'old', slideId: 'a', deckId: 'deck' });
+  previews.handle({ type: 'preview.request', requestId: 'new', slideId: 'a', deckId: 'deck' });
+  resolves[0]({ dataUrl: 'old' }); resolves[1]({ dataUrl: 'new' }); await settle();
+  assert.deepEqual(messages.map(m => m.requestId), ['new']); previews.stop();
+});
+test('embedded root identity must match the requested slide and exclude hidden loading views', () => {
+  const root = { children: [{ localName: 'g', id: 'wanted' }] };
+  const wrapper = { getAttribute: () => null, querySelector: selector => selector.includes('svgcontainer') ? root : null };
+  const document = { querySelectorAll: () => [wrapper], defaultView: { getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) } };
+  assert.equal(api.visibleRoot(document, 'wanted').root, root); assert.equal(api.visibleRoot(document, 'other'), null);
+  document.defaultView.getComputedStyle = () => ({ display: 'none' }); assert.equal(api.visibleRoot(document, 'wanted'), null);
+});
+test('local filesystem reads are scoped to the current document image directory', async () => {
+  for (const value of ['filesystem:https://docs.google.com/persistent/docs/documents/other/image/a', 'filesystem:https://evil.example/persistent/docs/documents/deck/image/a', 'filesystem:https://docs.google.com/persistent/docs/documents/deck/image/../../other/image/a']) {
+    await assert.rejects(api.localImage(value, 'deck', new AbortController().signal), /Unsupported local/);
+  }
+});
+test('materialization caches every virtualized window and restores scroll without selecting slides', async () => {
+  const pane = { scrollTop: 200, clientHeight: 100, scrollHeight: 1000, addEventListener() {}, removeEventListener() {} };
+  const messages = [], previews = new api.Previews({ document: { querySelector: () => pane }, send: message => messages.push(message) });
+  previews.revision = 'saved'; const seen = new Set();
+  previews.captureFilmstrip = () => { const first = Math.floor(pane.scrollTop / 100); seen.add(first); };
+  previews.pause = async (_, signal) => signal.throwIfAborted();
+  await previews.materialize(job('request'));
+  assert.deepEqual([...seen].sort((a,b) => a-b), [0,1,2,3,4,5,6,7,8,9]);
+  assert.equal(pane.scrollTop, 200); assert.equal(api.materializing, false); assert.equal(messages.at(-1).type, 'preview.materialized');
+});
+test('aborting filmstrip materialization restores scroll and always resumes fingerprint scans', async () => {
+  const pane = { scrollTop: 250, clientHeight: 100, scrollHeight: 1000, addEventListener() {}, removeEventListener() {} };
+  const previews = new api.Previews({ document: { querySelector: () => pane }, send() {} }), request = job('request');
+  previews.revision = 'saved'; previews.captureFilmstrip = () => {};
+  previews.pause = async () => { request.controller.abort(); request.controller.signal.throwIfAborted(); };
+  await assert.rejects(previews.materialize(request), error => error.name === 'AbortError');
+  assert.equal(pane.scrollTop, 250); assert.equal(api.materializing, false);
+});

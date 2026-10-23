@@ -80,14 +80,15 @@
     return copy;
   }
   class Packager {
-    constructor({ read, base, fontFaces = [] }) {
-      Object.assign(this, { read, base, fontFaces }); this.resources = new Map(); this.serial = 0;
+    constructor({ read, base, fontFaces = [], readLocal }) {
+      Object.assign(this, { read, base, fontFaces, readLocal }); this.resources = new Map(); this.serial = 0;
     }
     async load(url) {
       if (url.protocol === 'data:' || url.protocol === 'blob:') {
         const response = await fetch(url.href), blob = await response.blob();
         return { type: blob.type.split(';')[0].trim().toLowerCase(), bytes: new Uint8Array(await blob.arrayBuffer()) };
       }
+      if (url.protocol === 'filesystem:' && this.readLocal) return this.readLocal(url.href);
       if (url.protocol !== 'https:') throw new Error('Unsupported slide dependency URL scheme.');
       return this.read(url.href);
     }
@@ -235,6 +236,32 @@
     image.setAttribute('preserveAspectRatio', fit === 'fill' ? 'none' : `x${align[parts[0]]}Y${align[parts[1]]} ${fit === 'cover' ? 'slice' : 'meet'}`);
     return image;
   }
+  function posters(original, copy, wrapper) {
+    const originals = Array.from(original.querySelectorAll('foreignObject')), clones = Array.from(copy.querySelectorAll('foreignObject'));
+    for (let index = 0; index < originals.length; index++) {
+      const object = originals[index], clone = clones[index], video = object.querySelector('video'), poster = video?.poster || object.querySelector('img')?.currentSrc;
+      if (!poster) continue; // Packager fails explicitly on unsupported HTML.
+      const media = video || object.querySelector('img'), style = original.ownerDocument.defaultView.getComputedStyle(media);
+      const objectBox = object.getBoundingClientRect(), mediaBox = media.getBoundingClientRect();
+      if (Math.abs(objectBox.width - mediaBox.width) > 2 || Math.abs(objectBox.height - mediaBox.height) > 2 ||
+          Math.abs(objectBox.x - mediaBox.x) > 2 || Math.abs(objectBox.y - mediaBox.y) > 2 || style.transform !== 'none') {
+        throw new Error('This HTML video poster has an unsupported inner layout or transform.');
+      }
+      const image = posterImage(clone, poster, style.objectFit, style.objectPosition);
+      clone.replaceWith(image);
+    }
+    // Google often paints the video thumbnail in the SVG already. HTML players
+    // must never silently replace that with a blank rectangle in our preview.
+    for (const media of wrapper.querySelectorAll('video,iframe')) {
+      if (original.contains(media)) continue;
+      const box = media.getBoundingClientRect(); if (box.width < 1 || box.height < 1) continue;
+      const represented = Array.from(original.querySelectorAll('image')).some(image => {
+        const rect = image.getBoundingClientRect();
+        return Math.abs(rect.x - box.x) < 3 && Math.abs(rect.y - box.y) < 3 && Math.abs(rect.width - box.width) < 3 && Math.abs(rect.height - box.height) < 3;
+      });
+      if (!represented) throw new Error('This video has no SVG thumbnail. Its HTML player cannot yet be placed faithfully in a static preview.');
+    }
+  }
   async function rasterize(root, makeCanvas = () => document.createElement('canvas')) {
     const box = root.getAttribute('viewBox')?.trim().split(/[ ,]+/).map(Number);
     if (box?.length !== 4 || !box.every(Number.isFinite) || box[2] <= 0 || box[3] <= 0) throw new Error('Invalid slide dimensions.');
@@ -253,5 +280,5 @@
       return await globalThis.PresenterPreviewCodec.encode(canvas, makeCanvas);
     } finally { URL.revokeObjectURL(url); }
   }
-  globalThis.PresenterSvgRenderer = { snapshot, Packager, rasterize, fontFaces, cssUrls, parse, dataUrl, posterImage };
+  globalThis.PresenterSvgRenderer = { snapshot, Packager, rasterize, fontFaces, cssUrls, parse, dataUrl, posterImage, posters };
 })();

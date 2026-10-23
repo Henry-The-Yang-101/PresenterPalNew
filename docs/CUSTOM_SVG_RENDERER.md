@@ -39,25 +39,45 @@ Before implementation the following requirements were identified:
 - Delivery: unchanged 100,95,90,...,0 WebP ladder, final size fallback, binary frame
   size/hash/manifest/ACK protocol, and final saved-deck verification.
 - Lifecycle: one serial renderer, bounded waits/cache, cancellation on edit/end/
-  disconnect, no active-tab switching, muted temporary tabs, cleanup after batch.
+  disconnect, no active-tab switching, off-screen iframe cleanup after the batch.
 
 ## Implementation
 
-`SvgViewer` owns a single inactive ordinary Slides `/present` tab. Each request
-navigates that tab to the exact slide ID with an unguessable navigation nonce.
-Only its top-frame `presenter-pal-svg-renderer` port can obtain resources or
-complete the request. Normal pairing/navigation scripts skip marked viewer tabs;
-the worker also rejects pairing ports from those tabs. A stale tab/nonce/frame
-cannot request resources. Tabs are muted and close after 1.5 seconds of inactivity.
-One global queue serializes viewer jobs; the existing independent transfer pump
-continues sending prepared images while rendering runs.
+The editor's `svg-previews.js` controller first reads the exact slide's filmstrip
+SVG. These are vectors, so the 146-pixel thumbnail viewport does not limit the
+output resolution. The authored background path supplies the true slide bounds;
+using the rounded thumbnail viewBox would slightly crop/distort the page.
+Computed styles are captured before cloning and normal WebP encoding produces
+an 800-pixel-wide preview.
 
-The content script waits for the requested SVG, hidden loading indicator, stable
-markup and loaded page fonts. It clones the full viewer SVG, resolves computed
-presentation styles, flattens recognized `iN`/`a11y-iN` build wrappers, and embeds
-image dependencies. Fonts already outlined by Google need no font file; actual
-SVG text embeds matching downloadable @font-face rules and retains their weight,
-style, stretch and unicode ranges. Unsupported custom fonts fail explicitly.
+When a requested slide has not been materialized, the controller scrolls the
+filmstrip through its existing viewport, captures each rendered SVG, then restores
+the original scroll position. It never clicks/selects a slide. Fingerprint scans
+pause during this pass and resume afterward, so transient recycled nodes do not
+look like content edits. A wheel/pointer/key interaction stops the pass and keeps
+the user's new scroll position. The pass has a 15-second time budget; cached SVG
+clones are bounded by 16 Mi characters of serialized markup and tied to the saved
+catalog revision. An uncached/unsupported slide can still use the fallback.
+
+The fallback is one off-screen inert iframe inside the editor with its own ID,
+not Google's `punch-present-iframe` audience class. It has a real 1280x720 viewport
+for layout, disables autoplay/fullscreen, and is excluded from pairing and
+presentation observers. It tries the native slide picker to reuse the loaded
+viewer; if that fails it navigates the iframe to the exact slide ID. It closes
+on cancellation/disconnect and after 1.5 seconds of inactivity. **The extension
+creates no preview tab or browser window.**
+
+The full viewer remains necessary when the filmstrip's font/image bytes are
+unavailable. For example, Google can load `docs-Pacifico` programmatically without
+exposing a downloadable @font-face rule. Substituting a guessed public font
+version would weaken fidelity. The embedded viewer instead supplies Google's
+exact glyph outlines. Browser-local filesystem images are read in the editor's
+origin with a document-image-directory check; failures use that same fallback.
+
+Both sources clone SVG, resolve presentation styles, flatten known viewer build
+wrappers, and embed dependencies. Actual SVG text embeds accessible matching
+@font-face rules with weight/style/stretch/unicode ranges; outlined text needs
+no font file. Nothing is sent until all dependencies have been packaged.
 
 Nested SVG images are recursively packaged. External SVG use references import
 and prefix definitions to avoid ID collisions. Local clipping/mask/gradient/glyph
@@ -67,6 +87,8 @@ silently incomplete preview. Video posters in foreignObject are converted to SVG
 images. HTML players outside the SVG are accepted only when an SVG image already
 represents their rectangle; other video layouts currently fail explicitly.
 
+Only an outstanding preview request on its exact editor port can ask the worker
+for resources. Stale requests and other ports cannot use the broker.
 The worker fetches only known Google slide-image paths, googleusercontent images,
 and public Google Fonts/YouTube thumbnail hosts. Redirects must stay in that set.
 Cookies are included only for Google image hosts, never public font/thumbnail hosts
@@ -101,9 +123,9 @@ promise a universal 1:1 match for every presentation.
   rotated/cropped media, skipped slides and custom aspect ratios need further
   live fidelity checks. Preserving their SVG representation is not proof that
   every Google rendering behavior survives SVG-as-image isolation.
-- The viewer is navigated once per slide. Loading, background timer throttling,
-  Google/network latency and resource size can dominate runtime. No speed claim
-  should be inferred from unit tests.
+- Filmstrip materialization can briefly move the thumbnail scroll position.
+  Google/network latency, complex source SVGs, and embedded-viewer fallback loads
+  can still dominate runtime. No speed claim should be inferred from unit tests.
 
 ## Validation
 
@@ -115,27 +137,29 @@ Actual browser image decoding and fidelity require live Chrome testing; record
 results below separately from these unit checks.
 
 Live Chrome validation on 2026-10-23 used the existing deployed backend and the
-`verify-presentation.mjs` simulated phone. The 66-slide deck synchronized fully;
-it contained six distinct WebP images (many duplicate/blank slides). Every
-received binary image passed WebP structure, dimension and SHA-256 validation.
-The custom-font title and cat image were visually inspected. The title slide's
-WebP hash matched the earlier screenshot prototype exactly. This is evidence for
-those slides, not 66 distinct rich compositions or real Android/iOS testing.
-After the final rerun, clicking Slideshow waited for saved-deck verification
-and a fresh phone acknowledgement, then started slide 7 of 66. The simulated
-phone observed presentation.start/presenting and presentation.stop/idle after
-Escape. The test pairing was ended and no marked viewer tabs remained.
+`verify-presentation.mjs` simulated phone. The no-tab run materialized all 66
+filmstrip SVGs (initially 16 were present). It rendered 65 previews from the
+filmstrip and one from the embedded viewer because `docs-Pacifico` had no
+accessible font bytes. The first-to-last preview completion interval was 21.846
+seconds on this mostly blank/duplicate deck; this is not a benchmark for 66
+unique rich slides. All 66 synchronized. The six distinct received WebP images
+passed structure/dimension/SHA-256 checks. Enlarged filmstrip text layout was
+visually compared with the full-viewer reference, and the custom font/image
+fallback produced the same WebP hash as the previous viewer implementation.
+
+During preview preparation the phone saw only audience `idle` states. After sync,
+no standalone preview tabs, embedded preview iframe or audience iframe remained.
+The editor's selected slide URL stayed the same and the filmstrip scroll position
+was restored. Clicking Slideshow then passed the fresh saved-deck/cache check and
+started the actual presentation; Escape produced stop/idle. The simulated pairing
+was ended after testing. These tests exercise Chrome and a simulated phone, not real
+Android/iOS decoding or arbitrary Google Slides documents.
 
 Video poster placement and downloadable font embedding have unit coverage but
-were not verified against a real video/custom-text-font viewer slide.
-
-The raw SVG never leaves its temporary viewer. No new HTTP upload route,
-WebSocket message type, server deploy or mobile change is needed. The current
-prototype reloads the viewer for each slide; it is not a speed optimization over
-the screenshot branch. Forced worker/browser termination can leave an orphaned
-marked viewer tab; ordinary completion, cancellation, source closure and errors
-clean it up. Source resources and decoded images can temporarily use more memory
-than the retained LRU cache limit.
+were not verified against a real video/custom-text-font viewer slide. The raw
+SVG stays in the editor/its embedded frame; no new HTTP upload route, WebSocket
+message type, server deploy or mobile change is needed. Source resources and
+decoded images can temporarily use more memory than retained cache limits.
 
 References: [SVG image resource restrictions](https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/SVG_as_an_image)
 and [Chrome extension cross-origin fetch boundaries](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests).
