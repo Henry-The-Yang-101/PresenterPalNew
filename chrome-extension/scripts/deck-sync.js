@@ -8,13 +8,14 @@ const MAX_RATE_LIMIT_WAIT = 180_000;
 // manifest is authoritative for membership. Nothing is considered synchronized
 // until the phone acknowledges this exact challenge and complete manifest.
 export class DeckSync {
-  constructor({ connection, catalog, render, notify = () => {}, release = () => {}, now = Date.now }) {
-    Object.assign(this, { connection, catalog, render, notify, release, now });
+  constructor({ connection, catalog, render, invalidate = () => {}, notify = () => {}, release = () => {}, now = Date.now }) {
+    Object.assign(this, { connection, catalog, render, invalidate, notify, release, now });
     this.entries = new Map(); this.order = []; this.fingerprints = new Map(); this.generation = 0;
     this.saved = false; this.catalogDue = Infinity; this.manifest = null; this.pending = []; this.gate = null;
     this.notesDue = Infinity;
   }
   changed() {
+    this.invalidate();
     this.generation++; this.manifest = null; this.ready = false; this.inFlight = null; this.pending = [];
     this.manifestDue = true;
     if (this.gate) this.gate.verified = this.gate.revisionVerified = false;
@@ -64,6 +65,7 @@ export class DeckSync {
     finally { this.notesBusy = false; }
   }
   begin(requestId) {
+    this.suspended = false;
     this.changed(); this.gate = { requestId, verified: false };
     this.rateLimitAttempts = 0;
     this.rateLimitDeadline = this.retryAt > this.now() ? this.now() + MAX_RATE_LIMIT_WAIT : null;
@@ -72,8 +74,8 @@ export class DeckSync {
     this.catalogDue = Math.max(this.now(), this.catalogDue === Infinity ? 0 : this.catalogDue);
     if (this.snapshotLimitError) this.fail(this.snapshotLimitError);
   }
-  cancel() { this.gate = null; }
-  fail(message) { this.error = message; this.notify(message, this.gate?.requestId, 'error'); }
+  cancel() { this.gate = null; this.suspended = true; this.invalidate(); }
+  fail(message) { this.error = message; this.invalidate(); this.notify(message, this.gate?.requestId, 'error'); }
   exportsSucceeded() {
     this.rateLimitAttempts = 0; this.rateLimitDeadline = null; this.retryAt = 0;
   }
@@ -129,7 +131,7 @@ export class DeckSync {
     return true;
   }
   async tick() {
-    // One asynchronous transfer pump runs alongside the serial export job.
+    // One asynchronous transfer pump runs alongside the serial capture job.
     // Later ticks can drain phone transfers even while prepare() awaits Google.
     const sending = this.transfer();
     await this.prepare();
@@ -183,7 +185,7 @@ export class DeckSync {
     }
     this.sendNotes();
     await this.refreshNotes();
-    if (this.busy || this.error) return;
+    if (this.busy || this.error || this.suspended) return;
     if (this.rateLimitAttempts >= MAX_RATE_LIMIT_ATTEMPTS || this.now() < (this.retryAt ?? 0) ||
         (this.rateLimitDeadline && this.now() >= this.rateLimitDeadline)) {
       this.exportWait(); return;

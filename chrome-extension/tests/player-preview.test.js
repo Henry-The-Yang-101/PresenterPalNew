@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
-import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { imageBytes, previewPacket, MAX_IMAGE_BYTES, MAX_MESSAGE_BYTES } from '../scripts/preview-wire.js';
 
-function harness() {
+function harness(search = '') {
   let receive, complete;
   const qualities = [], canvases = [];
   const window = { addEventListener() {} }; window.top = window;
@@ -16,7 +15,7 @@ function harness() {
     postMessage: message => complete(message),
   };
   const context = vm.createContext({
-    window, location: { pathname: '/presentation/d/deck/edit' },
+    window, location: { pathname: '/presentation/d/deck/edit', search },
     chrome: { runtime: { connect: () => port } },
     PresenterSlides: { idPattern: /^slide$/ },
     PresenterSlidesObserver: { create: () => ({ sample() {}, stop() {} }) },
@@ -31,28 +30,26 @@ function harness() {
       canvases.push(canvas); return canvas;
     } },
     // Native image decoding and canvas rendering are covered separately in Chrome.
-    Image: class { set src(value) { queueMicrotask(() => this.onload()); } },
-    crypto: webcrypto, TextEncoder, Blob, URL,
-    DOMParser: class extends DOMParser {
-      constructor() { super({ onError: () => { throw new Error('Invalid XML'); } }); }
-    }, XMLSerializer, btoa,
+    Image: class {
+      naturalWidth = 800; naturalHeight = 450;
+      set src(value) { queueMicrotask(() => this.onload()); }
+    },
+    crypto: webcrypto, TextEncoder, Blob, URL, URLSearchParams, btoa,
     setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {},
     console: { warn() {} },
   });
-  for (const script of ['preview-svg', 'preview-codec', 'player']) {
+  for (const script of ['preview-codec', 'player']) {
     vm.runInContext(readFileSync(new URL(`../scripts/${script}.js`, import.meta.url), 'utf8'), context);
   }
-  return { qualities, canvases, request: svg => new Promise(resolve => {
+  return { qualities, canvases, connected: () => !!receive, request: raster => new Promise(resolve => {
     complete = resolve;
-    receive({ type: 'preview.request', slideId: 'slide', requestId: 'request', svg });
+    receive({ type: 'preview.request', slideId: 'slide', requestId: 'request', raster });
   }) };
 }
 
-test('a source above 8 MiB reaches WebP quality reduction and fits the phone frame', async () => {
+test('captured pixels use the existing WebP quality steps and fit the unchanged phone frame', async () => {
   const h = harness();
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450"><!--' +
-    ('x'.repeat(16 * 1024) + '--><!--').repeat(512) + '--><rect width="800" height="450" fill="red"/></svg>';
-  const result = await h.request(svg);
+  const result = await h.request('data:image/png;base64,aGVsbG8=');
   assert.equal(result.error, undefined);
   assert.equal(result.slideId, 'slide');
   assert.equal(result.requestId, 'request');
@@ -64,10 +61,13 @@ test('a source above 8 MiB reaches WebP quality reduction and fits the phone fra
   assert.ok(packet.length <= MAX_MESSAGE_BYTES);
 });
 
-test('large sources still undergo SVG validation before encoding', async () => {
+test('non-screenshot input is rejected before encoding', async () => {
   const h = harness();
-  const result = await h.request('<svg xmlns="http://www.w3.org/2000/svg"><!--' +
-    ('x'.repeat(16 * 1024) + '--><!--').repeat(512) + '--><script>bad()</script></svg>');
-  assert.match(result.error, /validating SVG.*unsupported script element/);
+  const result = await h.request('https://docs.google.com/image.png');
+  assert.match(result.error, /reading screenshot.*Invalid slide screenshot/);
   assert.deepEqual(h.qualities, []);
+});
+
+test('capture viewers never connect to pairing or presentation observers', () => {
+  assert.equal(harness('?presenterPalCapture=1').connected(), false);
 });

@@ -8,7 +8,8 @@ The toolbar/dialog runs in the top-level editor. Its player script observes and
 controls the same-origin `iframe.punch-present-iframe`, even with the pairing
 dialog closed. Standalone presentation documents observe themselves. The embedded
 viewer skips its own player script so it cannot race the editor for ownership.
-Google-specific selectors and export URLs are isolated in `scripts/slides-adapter.js`;
+Google-specific navigation and export URLs are isolated in `scripts/slides-adapter.js`,
+with background capture selectors in `scripts/capture-page.js`;
 iframe/document lifecycle listeners live in `scripts/slides-observer.js`.
 
 ## Pairing
@@ -37,10 +38,15 @@ Expired/revoked sessions offer **Create new code**. **End session** revokes the
 pair and code. Closing the Slides tab attempts to end its session; a network
 failure leaves server expiry to clean it up.
 
-The extension requests `storage`, the backend HTTPS host, `docs.google.com`, and
-Google's `*.googleusercontent.com` export-download hosts. Google host access lets
-the worker follow the signed-in export redirect; Google cookies are used only by
-the browser and are never sent to Presenter Pal. There is no Google OAuth flow.
+The extension requests `storage`, `debugger`, the backend HTTPS host,
+`docs.google.com`, and Google's `*.googleusercontent.com` export-download hosts.
+The background-capture prototype uses `debugger` only on temporary viewer tabs it
+creates, to capture rendered slide pixels without activating the tab. Chrome can
+show a debugging banner; managed-browser policies or another debugger can prevent
+capture. Reloading this prototype adds that permission to the unpacked extension.
+Google host access still supplies the signed-in HTML catalog and speaker notes.
+Google cookies are used only by the browser and are never sent to Presenter Pal.
+There is no Google OAuth flow.
 Tokens stay in trusted `chrome.storage.session`, unavailable to content scripts,
 and never appear in the page DOM. Only the dialog module is web-accessible.
 Restarting Chrome, reloading the extension, or restarting the backend requires
@@ -73,22 +79,24 @@ reconnect.
 
 The editor watches slide content and waits three seconds after changes plus Google's
 Saved to Drive status. The signed-in HTML presentation view supplies the full saved
-slide order and revision; SVG export supplies self-contained images without moving
-the editor or audience. Images are WebP, normally 800 pixels wide, starting at
+slide order and revision. A temporary inactive, muted viewer supplies rendered
+pixels through Chrome's debugger screenshot API without moving the editor or
+audience. There are no per-slide SVG export requests or automatic SVG fallbacks.
+Images are WebP, normally 800 pixels wide, starting at
 quality 100 and reducing by five until they fit the 511 KiB image budget. A final
 resize fallback handles pathological inputs. The complete binary WebSocket message
 fits 512 KiB, including its metadata header. Quality 100 is still a lossy setting.
-Slide SVG downloads have no source-byte cutoff: a large embedded image or vector
-export can still become a small phone preview. SVG validation and download/decode
-timeouts still apply; the 511 KiB image limit is enforced after rendering and
-compression. The HTML slide catalog retains its separate 8 MiB download limit.
+The screenshot's fonts and images are composited by Google Slides and Chrome;
+the extension does not rebuild SVG resources. A PNG screenshot is decoded in the
+existing editor canvas before WebP encoding. The 511 KiB image limit is enforced
+after compression. The HTML slide catalog retains its separate 8 MiB download limit.
 
 The extension publishes a manifest of stable slide IDs, ordered membership, sizes,
 and image hashes. The phone requests only missing content hashes, so rearranging,
-duplicating, or deleting slides does not resend unchanged images. Export/render
+duplicating, or deleting slides does not resend unchanged images. Capture/render
 jobs are serial. One asynchronous transfer pump per paired tab publishes prepared
-batches and sends images while exports are awaiting Google, rendering, or cooling
-down. It uses the existing timer and WebSocket, with one image awaiting a phone
+batches and sends images while capture jobs are awaiting Google or rendering.
+It uses the existing timer and WebSocket, with one image awaiting a phone
 receipt at a time; it creates no worker per preview. A batch drains before its
 manifest is replaced. The worker holds at most 32 MiB
 of preview bytes per tab; decks beyond 500 slides or that budget fail explicitly.
@@ -96,7 +104,7 @@ The backend relays bytes without an image cache or preview HTTP routes.
 
 While a pairing session exists, the Slideshow button and recognized presentation
 shortcuts/menu actions wait behind a synchronization overlay. The extension checks
-the saved catalog/revision and editor fingerprints, refreshes invalidated exports,
+the saved catalog/revision and editor fingerprints, refreshes invalidated captures,
 then verifies the saved revision stayed stable and sends a fresh
 cache challenge after draining any earlier batch. Partial batches cannot release
 Present, even if the phone acknowledges every available image. Only the phone's
@@ -105,15 +113,23 @@ releases Present. Cancel returns to editing; ending pairing restores ordinary
 Slides behavior. Old phone apps cannot acknowledge this contract and will be
 blocked until updated. See [the phone contract](../docs/PREVIEW_PROTOCOL.md).
 
-Static preview exports preserve linked text and shapes while removing their
-hyperlink destinations. Embedded images and local SVG references are retained;
-external image dependencies still fail explicitly. A preparation error stops
+The capture viewer does not connect to pairing or publish presentation state.
+It checks the actual selected number and SVG slide ID, waits for stable geometry,
+fonts and image decoding, and excludes viewer controls. For most slides it opens
+the following slide and navigates back, which enters the requested slide with its
+builds completed. The last slide advances builds until Next is disabled, bounded
+by 100 steps and a 30-second per-capture deadline. Cancel, edits/reconnects, source
+tab closure, and failures dispose of the viewer; otherwise it closes after 15 idle
+seconds. Capture is a prototype: skipped slides, unusual animations, media and
+large decks still need broader live testing. A mismatched slide fails rather than
+sending another slide's pixels. See [capture details](../docs/BACKGROUND_CAPTURE.md).
+A preparation error stops
 the spinner and shows its reason with **Retry** and **Cancel**. Retry performs
 a fresh cache challenge rather than bypassing synchronization.
 
-All slide-image and catalog downloads share one queue across paired tabs, with
+HTML catalog downloads share one queue across paired tabs, with
 at least one second between request starts. Concurrent requests for the same
-export share their download. HTTP 429 pauses the entire queue for Google's
+catalog share their download. HTTP 429 pauses the catalog queue for Google's
 `Retry-After` value (seconds or HTTP date), plus up to one second of jitter.
 Without a valid server-requested wait, retries use 1, 2, 4, 8, 16, 32, then
 64 seconds, plus jitter. A server-requested wait replaces the local fallback,
@@ -122,7 +138,9 @@ reduces bursts; it does not assume a published quota for Google's browser export
 During a cooldown the overlay shows a retry countdown. Preparation stops with
 Retry/Cancel after eight throttled attempts or when a cooldown would exceed its
 three-minute wait budget. Manual Retry and phone reconnects cannot bypass the
-shared cooldown. Prepared image bytes remain available for reuse.
+shared catalog cooldown. Prepared image bytes remain available for reuse. Pixel
+capture does not call this queue, although saved-deck verification still requires
+a successful catalog read.
 
 The phone implements native WebP validation/decoding and the manifest/receipt
 handshake. This editor gate does not intercept direct

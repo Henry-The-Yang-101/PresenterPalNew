@@ -8,7 +8,8 @@
     "default_title": "Presenter Pal"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "debugger"
   ],
   "host_permissions": [
     "https://presenter-pal.duckdns.org/*",
@@ -41,7 +42,6 @@
         "scripts/slides-adapter.js",
         "scripts/slides-observer.js",
         "scripts/preview-codec.js",
-        "scripts/preview-svg.js",
         "scripts/editor.js",
         "scripts/player.js"
       ],

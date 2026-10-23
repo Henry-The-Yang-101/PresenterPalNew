@@ -1,5 +1,5 @@
 // Content scripts are classic scripts, so load the dialog as an ES module.
-import(chrome.runtime.getURL("scripts/dialog.js"))
+if (!new URLSearchParams(location.search).has('presenterPalCapture')) import(chrome.runtime.getURL("scripts/dialog.js"))
   .then(({ openPresenterPalDialog }) => {
     const anchorId = "docs-revisions-appbarbutton";
     const buttonId = "presenter-pal-toolbar-button";

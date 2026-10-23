@@ -3,8 +3,10 @@ import { PresentationCoordinator } from "./presentation.js";
 import "./slides-adapter.js";
 import { DeckSync } from "./deck-sync.js";
 import { GoogleExports } from "./google-exports.js";
+import { SlideCapture } from "./slide-capture.js";
 
 const googleExports = new GoogleExports();
+const slideCapture = new SlideCapture();
 
 const presentations = new Map();
 const decks = new Map();
@@ -55,12 +57,6 @@ async function getConnection(tabId) {
   return connection;
 }
 
-async function exportSvg(senderUrl, slideId) {
-  return googleExports.text(globalThis.PresenterSlides.exportUrl(new URL(senderUrl), slideId), {
-    contentType: 'image/svg+xml', label: 'Google slide export',
-  });
-}
-
 function askEditor(tabId, message) {
   const port = editors.get(tabId);
   if (!port) return Promise.reject(new Error('Open the Slides editor to prepare previews.'));
@@ -86,9 +82,11 @@ function getDeck(tabId, deckId) {
     },
     render: async slideId => {
       const port = editors.get(tabId);
-      const svg = await exportSvg(port.sender.url, slideId);
-      return askEditor(tabId, { type:'preview.request', slideId, svg });
+      if (!port) throw new Error('Open the Slides editor to prepare previews.');
+      const raster = await slideCapture.capture(tabId, port.sender.url, slideId, decks.get(tabId).order);
+      return askEditor(tabId, { type:'preview.request', slideId, raster });
     },
+    invalidate: () => slideCapture.cancel(tabId),
     notify: (text, requestId, status = 'progress') => {
       if (connections.get(tabId)?.state.previewStatus !== text) connections.get(tabId)?.update({ previewStatus:text });
       try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text, failed:status === 'error', waiting:status === 'waiting' }); } catch {}
@@ -118,11 +116,12 @@ function getPresentation(tabId) {
 chrome.runtime.onConnect.addListener(port => {
   if (port.name !== "presenter-pal-player") return;
   const tabId = port.sender?.tab?.id;
+  if (slideCapture.owned.has(tabId)) { port.disconnect(); return; }
   if (!Number.isInteger(tabId) || !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) { port.disconnect(); return; }
   const presentation = getPresentation(tabId);
   port.onDisconnect.addListener(() => {
     for (const [id, job] of jobs) if (job.port === port) { clearTimeout(job.timer); jobs.delete(id); job.reject(new Error('Slides editor disconnected.')); }
-    if (editors.get(tabId) === port) { editors.delete(tabId); decks.delete(tabId); }
+    if (editors.get(tabId) === port) { slideCapture.cancel(tabId); editors.delete(tabId); decks.delete(tabId); }
     presentation.disconnect(port);
   });
   enqueue(() => getConnection(tabId)).catch(() => {});
@@ -166,6 +165,7 @@ chrome.runtime.onConnect.addListener(port => {
 chrome.runtime.onConnect.addListener(port => {
   if (port.name === "presenter-pal-player") return;
   const tabId = port.sender?.tab?.id;
+  if (slideCapture.owned.has(tabId)) { port.disconnect(); return; }
   if (port.name !== "presenter-pal" || !Number.isInteger(tabId) ||
     !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) {
     port.disconnect();
@@ -187,7 +187,7 @@ chrome.runtime.onConnect.addListener(port => {
             if (typeof message.approved !== "boolean" || typeof message.requestId !== "string") return;
             await connection.decide(message.requestId, message.approved);
             break;
-          case "end": await connection.end(); break;
+          case "end": decks.get(tabId)?.cancel(); await connection.end(); break;
           default: return;
         }
         connection.update();
@@ -203,6 +203,8 @@ chrome.runtime.onConnect.addListener(port => {
 });
 
 chrome.tabs.onRemoved.addListener(tabId => {
+  if (slideCapture.removed(tabId)) return;
+  slideCapture.cancel(tabId);
   enqueue(async () => {
     const connection = await getConnection(tabId);
     try { await connection.end(); } catch { connection.finish(); await connection.writes; }
