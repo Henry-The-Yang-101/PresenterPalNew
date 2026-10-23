@@ -76,8 +76,10 @@ The editor watches slide content and waits three seconds after changes plus Goog
 Saved to Drive status. The signed-in HTML presentation view supplies the full saved
 slide order and revision. The extension reads filmstrip SVGs directly, captures
 computed styles, embeds image/font dependencies, and rasterizes them at phone
-resolution. It can scroll the filmstrip to materialize missing thumbnails and
-restore its original position. An off-screen viewer iframe inside the editor
+resolution. A scoped MAIN-world JavaScript hook asks Google's existing renderer
+to materialize missing thumbnails without scrolling or selecting slides; its
+temporary range override is restored before yielding to user input. If the
+undocumented hook is unavailable, an off-screen viewer iframe inside the editor
 supplies full SVG/glyph outlines when a thumbnail or its resources are unavailable.
 No preview tab/window, per-slide SVG export, or debugger is used.
 See [the renderer fidelity checklist and limitations](../docs/CUSTOM_SVG_RENDERER.md).

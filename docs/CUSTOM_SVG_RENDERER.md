@@ -50,12 +50,24 @@ using the rounded thumbnail viewBox would slightly crop/distort the page.
 Computed styles are captured before cloning and normal WebP encoding produces
 an 800-pixel-wide preview.
 
-When a requested slide has not been materialized, the controller scrolls the
-filmstrip through its existing viewport, captures each rendered SVG, then restores
-the original scroll position. It never clicks/selects a slide. Fingerprint scans
-pause during this pass and resume afterward, so transient recycled nodes do not
-look like content edits. A wheel/pointer/key interaction stops the pass and keeps
-the user's new scroll position. The pass has a 15-second time budget; cached SVG
+When a requested slide has not been materialized, `filmstrip-hook.js` runs in
+Slides' MAIN JavaScript world. It locates the filmstrip controller through the
+Closure scroll-listener map, then validates the controller, viewport, count and
+thumbnail capabilities. It temporarily overrides that controller's `getOffset`
+method to supply an expanded **internal render range**. It restores the exact
+original descriptor synchronously in `finally`, reconciles the real viewport,
+then invokes Google's thumbnail `drawImage()` methods in batches of four.
+It waits for Google's completion flag before committing buffered thumbnail SVGs.
+No DOM scroll offsets, dimensions, selection, focus or global browser APIs are
+patched. The scroll method has been removed.
+
+The MAIN-world bridge supports only render/cancel operations with request IDs;
+it exposes no extension APIs, general evaluator or authenticated resource proxy.
+Both ends reject messages from other frames/origins. Work is bounded by 8 seconds
+and 500 slides, and cancellation stops further batches. Unrecognized internals
+fail closed to the existing invisible viewer fallback. A failed hook is attempted
+only once per saved revision, so each missing slide does not repeat its timeout.
+Fingerprint scans pause during materialization and resume afterward. Cached SVG
 clones are bounded by 16 Mi characters of serialized markup and tied to the saved
 catalog revision. An uncached/unsupported slide can still use the fallback.
 
@@ -123,8 +135,11 @@ promise a universal 1:1 match for every presentation.
   rotated/cropped media, skipped slides and custom aspect ratios need further
   live fidelity checks. Preserving their SVG representation is not proof that
   every Google rendering behavior survives SVG-as-image isolation.
-- Filmstrip materialization can briefly move the thumbnail scroll position.
-  Google/network latency, complex source SVGs, and embedded-viewer fallback loads
+- The hook uses undocumented Google internals, including minified field/method
+  names checked against the live editor build. A Google update may disable this
+  fast path; the capability checks are not a stable API contract. This requires
+  maintenance and further representative-deck validation.
+- Google/network latency, complex source SVGs, and embedded-viewer fallback loads
   can still dominate runtime. No speed claim should be inferred from unit tests.
 
 ## Validation
@@ -154,6 +169,18 @@ was restored. Clicking Slideshow then passed the fresh saved-deck/cache check an
 started the actual presentation; Escape produced stop/idle. The simulated pairing
 was ended after testing. These tests exercise Chrome and a simulated phone, not real
 Android/iOS decoding or arbitrary Google Slides documents.
+
+A subsequent JavaScript-hook run started with 15 materialized thumbnails and
+rendered all 66 without scrolling. The hook recorded vertical position 109 before
+and after, horizontal position 0 before and after; scroll height and selected
+slide URL also stayed unchanged. It used 65 filmstrip previews plus the same
+custom-font fallback. All six unique WebPs were byte-identical to the previous
+no-tab reference, and all 66 were acknowledged. First-to-last preview completion
+was 20.161 seconds on this mostly blank/duplicate deck. Native Slideshow and
+Escape still produced the expected start/presenting and stop/idle events. No
+preview/audience iframe remained after preparation; the simulated pairing was
+ended afterward. The final local batching adjustment yields between cached SVG
+clones as well as between Google draw calls, avoiding one long cloning task.
 
 Video poster placement and downloadable font embedding have unit coverage but
 were not verified against a real video/custom-text-font viewer slide. The raw

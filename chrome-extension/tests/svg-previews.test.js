@@ -71,21 +71,44 @@ test('local filesystem reads are scoped to the current document image directory'
     await assert.rejects(api.localImage(value, 'deck', new AbortController().signal), /Unsupported local/);
   }
 });
-test('materialization caches every virtualized window and restores scroll without selecting slides', async () => {
-  const pane = { scrollTop: 200, clientHeight: 100, scrollHeight: 1000, addEventListener() {}, removeEventListener() {} };
+test('materialization uses the main-world hook once per revision without writing scroll position', async () => {
+  const pane = { get scrollTop() { return 200; }, set scrollTop(_) { assert.fail('Must never scroll'); }, clientHeight: 100 };
   const messages = [], previews = new api.Previews({ document: { querySelector: () => pane }, send: message => messages.push(message) });
-  previews.revision = 'saved'; const seen = new Set();
-  previews.captureFilmstrip = () => { const first = Math.floor(pane.scrollTop / 100); seen.add(first); };
+  previews.revision = 'saved'; const calls = [];
+  previews.renderFilmstrip = async () => { calls.push('hook'); };
+  previews.captureFilmstrip = () => calls.push('capture');
   previews.pause = async (_, signal) => signal.throwIfAborted();
   await previews.materialize(job('request'));
-  assert.deepEqual([...seen].sort((a,b) => a-b), [0,1,2,3,4,5,6,7,8,9]);
+  await previews.materialize(job('next'));
+  assert.deepEqual(calls, ['hook', 'capture']);
   assert.equal(pane.scrollTop, 200); assert.equal(api.materializing, false); assert.equal(messages.at(-1).type, 'preview.materialized');
 });
-test('aborting filmstrip materialization restores scroll and always resumes fingerprint scans', async () => {
-  const pane = { scrollTop: 250, clientHeight: 100, scrollHeight: 1000, addEventListener() {}, removeEventListener() {} };
+test('aborting the hook always resumes fingerprint scans and permits another attempt', async () => {
+  const pane = { clientHeight: 100 };
   const previews = new api.Previews({ document: { querySelector: () => pane }, send() {} }), request = job('request');
   previews.revision = 'saved'; previews.captureFilmstrip = () => {};
-  previews.pause = async () => { request.controller.abort(); request.controller.signal.throwIfAborted(); };
+  previews.renderFilmstrip = async () => { request.controller.abort(); request.controller.signal.throwIfAborted(); };
   await assert.rejects(previews.materialize(request), error => error.name === 'AbortError');
-  assert.equal(pane.scrollTop, 250); assert.equal(api.materializing, false);
+  assert.equal(previews.hasWarmed, undefined); assert.equal(api.materializing, false);
+});
+test('an unsupported Google hook is not retried for every slide in the same revision', async () => {
+  const previews = new api.Previews({ document: { querySelector: () => ({clientHeight: 100}) }, send() {} }); let calls = 0;
+  previews.renderFilmstrip = async () => { calls++; throw new Error('Unsupported hook'); };
+  await assert.rejects(previews.materialize(job('first')), /Unsupported hook/);
+  await previews.materialize(job('second'));
+  assert.equal(calls, 1); assert.equal(api.materializing, false);
+});
+test('bridge ignores other frames, origins and stale tokens and cancels an aborted hook', async () => {
+  const listeners = new Set(), sent = [], origin = 'https://docs.google.com';
+  const view = { addEventListener: (_, cb) => listeners.add(cb), removeEventListener: (_, cb) => listeners.delete(cb), postMessage: value => sent.push(value) };
+  const previews = new api.Previews({ document: { defaultView: view }, location: { origin } }), controller = new AbortController();
+  const pending = previews.renderFilmstrip(controller.signal), id = sent[0].id;
+  const deliver = options => { for (const callback of listeners) callback({ source: view, origin, data: { type: 'presenter-pal:filmstrip-render:result', id }, ...options }); };
+  deliver({ source: {} }); deliver({ origin: 'https://evil.example' }); deliver({ data: { type: sent[0].type + ':result', id: 'stale' } });
+  assert.equal(listeners.size, 1);
+  controller.abort(); await assert.rejects(pending, error => error.name === 'AbortError');
+  assert.equal(listeners.size, 0); assert.equal(sent[1].type, 'presenter-pal:filmstrip-render:cancel');
+  const next = previews.renderFilmstrip(new AbortController().signal);
+  deliver({ data: { type: 'presenter-pal:filmstrip-render:result', id: sent.at(-1).id, count: 66 } }); await next;
+  assert.equal(listeners.size, 0);
 });

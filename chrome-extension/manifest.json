@@ -24,6 +24,12 @@
   },
   "content_scripts": [
     {
+      "matches": ["https://docs.google.com/presentation/*"],
+      "js": ["scripts/filmstrip-hook.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
       "matches": [
         "https://docs.google.com/presentation/*"
       ],
