@@ -29,10 +29,12 @@
     const view = node.ownerDocument.defaultView;
     for (const type of ['mousedown', 'mouseup', 'click']) node.dispatchEvent(new view.MouseEvent(type, { bubbles: true, cancelable: true, view, button: 0 }));
   }
-  function localImage(url, deckId, signal) {
-    const prefix = `filesystem:https://docs.google.com/persistent/docs/documents/${deckId}/image/`;
+  function localImage(url, deckId, signal, kind = 'image') {
+    const prefix = kind === 'font' ? 'filesystem:https://docs.google.com/persistent/docs/fonts/' : `filesystem:https://docs.google.com/persistent/docs/documents/${deckId}/image/`;
     let normalized; try { normalized = new URL(url.slice('filesystem:'.length)); } catch {}
-    if (!url.startsWith('filesystem:') || !normalized?.href.startsWith(prefix.slice('filesystem:'.length)) || normalized.username || normalized.password || /[\r\n]/.test(url)) return Promise.reject(new Error('Unsupported local slide image URL.'));
+    let filename; try { filename = decodeURIComponent(normalized?.pathname.slice(new URL(prefix.slice('filesystem:'.length)).pathname.length)); } catch {}
+    if (!url.startsWith('filesystem:') || !normalized?.href.startsWith(prefix.slice('filesystem:'.length)) || normalized.username || normalized.password || normalized.search || normalized.hash ||
+        !filename || /[/\\\x00-\x1f]/.test(filename) || ['.', '..'].includes(filename)) return Promise.reject(new Error(`Unsupported local slide ${kind} URL.`));
     // Chrome's legacy filesystem URLs are not ordinary HTTPS downloads. Read
     // them in the editor origin; never route them through an extension proxy.
     return new Promise((resolve, reject) => {
@@ -56,8 +58,9 @@
     });
   }
   class Previews {
-    constructor({ send, document = globalThis.document, location = globalThis.location, renderer = globalThis.PresenterSvgRenderer } = {}) {
-      Object.assign(this, { send, document, location, renderer }); this.assets = new Map(); this.snapshots = new Map(); this.snapshotChars = 0;
+    constructor({ send, document = globalThis.document, location = globalThis.location, renderer = globalThis.PresenterSvgRenderer,
+      fontSources = globalThis.PresenterFontSources?.create(document) } = {}) {
+      Object.assign(this, { send, document, location, renderer, fontSources }); this.assets = new Map(); this.snapshots = new Map(); this.snapshotChars = 0;
     }
     async pause(ms, signal) {
       signal.throwIfAborted();
@@ -83,10 +86,17 @@
       for (const style of copy.querySelectorAll('style')) style.remove();
       const read = url => this.read(url, job);
       const faces = copy.querySelector('text,tspan,textPath') ? await this.renderer.fontFaces(document, read) : [];
+      if (this.fontSources && document === this.document && copy.querySelector('text,tspan,textPath')) {
+        try {
+          const captured = await this.fontSources.faces(this.renderer.fontFamilies(copy), signal); faces.push(...captured);
+          if (captured.length) console.info('Presenter Pal captured fonts:', JSON.stringify(captured.map(face => ({ family: face.family, kind: face.kind, length: face.length }))));
+        }
+        catch (error) { signal.throwIfAborted(); console.debug('Presenter Pal font source capture:', error.message); }
+      }
       const packager = new this.renderer.Packager({ read, base: document.baseURI, fontFaces: faces,
-        readLocal: url => localImage(url, job.deckId, signal) });
-      // Fail early when a programmatically loaded font has no embeddable bytes;
-      // the full viewer supplies Google's exact glyph outlines for this case.
+        readLocal: (url, kind) => localImage(url, job.deckId, signal, kind) });
+      // Captured FontFace sources supplement CSS rules. If neither exposes the
+      // exact bytes, the full viewer supplies Google's glyph outlines.
       await packager.fonts(copy); signal.throwIfAborted();
       await packager.inline(copy); signal.throwIfAborted();
       const result = await this.renderer.rasterize(copy); signal.throwIfAborted();
@@ -259,7 +269,7 @@
       for (const item of this.assets.values()) item.reject(new Error('Slide rendering was cancelled.')); this.assets.clear();
       this.closeFrame();
     }
-    stop() { this.cancel(); clearTimeout(this.idleTimer); this.closeFrame(); this.snapshots.clear(); this.snapshotChars = 0; }
+    stop() { this.cancel(); clearTimeout(this.idleTimer); this.closeFrame(); this.snapshots.clear(); this.snapshotChars = 0; this.fontSources?.clear(); }
   }
   globalThis.PresenterSvgPreviews = { Previews, filmstrip, visibleRoot, marker, localImage, create: send => /\/edit(?:$|\/)/.test(location.pathname) ? new Previews({ send }) : null };
 })();

@@ -71,6 +71,14 @@ test('local filesystem reads are scoped to the current document image directory'
     await assert.rejects(api.localImage(value, 'deck', new AbortController().signal), /Unsupported local/);
   }
 });
+test('local font and image directories cannot cross scopes or traverse encoded path separators', async () => {
+  const base = 'filesystem:https://docs.google.com/persistent/docs/';
+  for (const [url, kind] of [[base + 'fonts/Pacifico.ttf', 'image'], [base + 'documents/deck/image/a', 'font'],
+    [base + 'fonts/../private/a', 'font'], [base + 'fonts/%2F..%2Fprivate', 'font'], [base + 'fonts/a?other=1', 'font'],
+    [base + 'documents/deck/image/%2F..%2Fprivate', 'image']]) {
+    await assert.rejects(api.localImage(url, 'deck', new AbortController().signal, kind), /Unsupported local/);
+  }
+});
 test('materialization uses the main-world hook once per revision without writing scroll position', async () => {
   const pane = { get scrollTop() { return 200; }, set scrollTop(_) { assert.fail('Must never scroll'); }, clientHeight: 100 };
   const messages = [], previews = new api.Previews({ document: { querySelector: () => pane }, send: message => messages.push(message) });

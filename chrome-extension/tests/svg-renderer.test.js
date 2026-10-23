@@ -52,6 +52,24 @@ test('font bytes and unicode/weight/style descriptors are embedded; unavailable 
   const result = serialize(root); assert.match(result, /data:font\/woff2;base64/); assert.match(result, /font-weight:700/); assert.match(result, /font-style:italic/); assert.match(result, /unicode-range:U\+0000-00FF/); assert.doesNotMatch(result, /local\(/);
   await assert.rejects(new Packager({ base }).fonts(svg('<text font-family="Missing Custom Font">A</text>')), /cannot be embedded/);
 });
+test('exact browser-local font sources are read with font scope and embed shaping/metric descriptors', async () => {
+  const fontFaces = [{family: 'docs-Pacifico', src: 'url("filesystem:https://docs.google.com/persistent/docs/fonts/exact.woff2")', base,
+    variationSettings: '"wght" 700', featureSettings: '"liga" 1', ascentOverride: '90%', descentOverride: '20%', lineGapOverride: '0%', sizeAdjust: '101%'}];
+  const packager = new Packager({base, fontFaces, readLocal: async (url, kind) => { assert.equal(kind, 'font'); assert.match(url, /fonts\/exact/); return item('exact-bytes', 'font/woff2'); }});
+  const root = svg('<text font-family="docs-Pacifico">testing</text>'); await packager.fonts(root); await packager.inline(root);
+  const result = serialize(root);
+  assert.match(result, /data:font\/woff2;base64/); assert.doesNotMatch(result, /filesystem:/);
+  for (const descriptor of ['font-variation-settings:', 'font-feature-settings:', 'ascent-override:90%', 'descent-override:20%', 'line-gap-override:0%', 'size-adjust:101%']) assert.ok(result.includes(descriptor));
+});
+test('readable local image bytes with missing MIME metadata embed by signature; opaque HTML is rejected', async () => {
+  const packager = new Packager({base, readLocal: async (_, kind) => {
+    assert.equal(kind, 'image'); return {type: '', bytes: Uint8Array.from([0x47,0x49,0x46,0x38,0x39,0x61,1,0,1,0])};
+  }});
+  const root = svg('<image href="filesystem:https://docs.google.com/persistent/docs/documents/deck/image/a"/>');
+  await packager.inline(root); assert.match(serialize(root), /data:image\/gif;base64/);
+  const invalid = new Packager({base, readLocal: async () => item('<html>Sign in</html>', 'application/octet-stream')});
+  await assert.rejects(invalid.inline(svg('<image href="filesystem:https://docs.google.com/persistent/docs/documents/deck/image/a"/>')), /Invalid image/);
+});
 test('CSS URL parsing handles quoted parentheses and escaped local identifiers', async () => {
   const result = await cssUrls('fill:url("#a(b)");stroke:url(\'#a\\62\')', async url => url);
   assert.match(result, /#a\(b\)/); assert.match(result, /#ab/);

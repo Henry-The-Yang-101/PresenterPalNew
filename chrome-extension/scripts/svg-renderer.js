@@ -10,6 +10,8 @@
   const elements = root => [root, ...Array.from(root.getElementsByTagName('*'))];
   const getHref = node => node.getAttribute('href') || node.getAttributeNS(XLINK, 'href');
   const href = (node, value) => { node.removeAttributeNS(XLINK, 'href'); node.setAttribute('href', value); };
+  const fontFamilies = root => [...new Set(elements(root).filter(node => ['text', 'tspan', 'textPath'].includes(node.localName)).flatMap(node =>
+    (node.style?.getPropertyValue('font-family') || node.getAttribute('font-family') || '').split(',').map(value => value.trim().replace(/^['"]|['"]$/g, '').toLowerCase())).filter(Boolean))];
   function parse(source) {
     if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw new Error('SVG document type/entity declarations are not supported.');
     const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
@@ -19,6 +21,16 @@
   function dataUrl(bytes, type) {
     let binary = ''; for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
     return `data:${type};base64,${btoa(binary)}`;
+  }
+  function imageType(bytes) {
+    const head = String.fromCharCode(...bytes.subarray(0, 16));
+    if (bytes[0] === 0x89 && head.slice(1, 8) === 'PNG\r\n\x1a\n') return 'image/png';
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+    if (/^GIF8[79]a/.test(head)) return 'image/gif';
+    if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp';
+    if (head.startsWith('BM')) return 'image/bmp';
+    if (head.slice(4, 8) === 'ftyp' && ['avif', 'avis'].includes(head.slice(8, 12))) return 'image/avif';
+    return '';
   }
   function unescapeCss(value) {
     return value.replace(/\\([\da-f]{1,6})\s?|\\([^\n\r\f])/gi, (_, hex, character) => hex ? String.fromCodePoint(parseInt(hex, 16) || 0xfffd) : character);
@@ -83,12 +95,12 @@
     constructor({ read, base, fontFaces = [], readLocal }) {
       Object.assign(this, { read, base, fontFaces, readLocal }); this.resources = new Map(); this.serial = 0;
     }
-    async load(url) {
+    async load(url, kind = 'image') {
       if (url.protocol === 'data:' || url.protocol === 'blob:') {
         const response = await fetch(url.href), blob = await response.blob();
         return { type: blob.type.split(';')[0].trim().toLowerCase(), bytes: new Uint8Array(await blob.arrayBuffer()) };
       }
-      if (url.protocol === 'filesystem:' && this.readLocal) return this.readLocal(url.href);
+      if (url.protocol === 'filesystem:' && this.readLocal) return this.readLocal(url.href, kind);
       if (url.protocol !== 'https:') throw new Error('Unsupported slide dependency URL scheme.');
       return this.read(url.href);
     }
@@ -98,9 +110,13 @@
       if (chain.includes(url.href) || chain.length >= 8) throw new Error('A slide dependency contains a recursive resource cycle.');
       const key = `${kind}:${url.href}`;
       if (!this.resources.has(key)) this.resources.set(key, (async () => {
-        const item = await this.load(url);
+        const item = { ...await this.load(url, kind) };
+        // Chrome's legacy filesystem can lose the original Blob MIME type.
+        // Recognize standard raster signatures; do not treat login HTML or an
+        // arbitrary opaque payload as an image just because its URL says so.
+        if (!item.type || item.type === 'application/octet-stream') item.type = kind === 'font' ? 'application/octet-stream' : imageType(item.bytes);
         if (kind === 'font') {
-          if (!(item.type.startsWith('font/') || /^(application\/(?:font-woff|vnd.ms-fontobject|octet-stream))$/.test(item.type))) throw new Error('Invalid font dependency.');
+          if (!(item.type.startsWith('font/') || /^(application\/(?:font-woff|font-sfnt|x-font-ttf|x-font-opentype|x-font-woff|vnd.ms-fontobject|octet-stream))$/.test(item.type))) throw new Error('Invalid font dependency.');
         } else if (!item.type.startsWith('image/')) throw new Error('Invalid image dependency.');
         if (item.type === 'image/svg+xml') {
           const nested = parse(new TextDecoder().decode(item.bytes));
@@ -182,7 +198,7 @@
     async fonts(root) {
       const text = elements(root).filter(node => ['text', 'tspan', 'textPath'].includes(node.localName));
       if (!text.length) return;
-      const used = new Set(text.flatMap(node => (node.style?.getPropertyValue('font-family') || node.getAttribute('font-family') || '').split(',').map(f => f.trim().replace(/^['"]|['"]$/g, '').toLowerCase())));
+      const used = new Set(fontFamilies(root));
       const selected = this.fontFaces.filter(face => used.has(face.family.toLowerCase()));
       for (const family of used) if (!genericFonts.has(family) && !selected.some(face => face.family.toLowerCase() === family)) {
         throw new Error(`The font “${family}” cannot be embedded. Google must provide outlined text or an accessible font file.`);
@@ -195,7 +211,10 @@
         if (!/url\(/i.test(src)) throw new Error('A required slide font has no downloadable source.');
         const embedded = await cssUrls(src, url => this.resource(url, face.base, 'font'));
         const family = face.family.replace(/["\\]/g, '\\$&');
-        rules.push(`@font-face{font-family:"${family}";src:${embedded};font-weight:${face.weight || 'normal'};font-style:${face.style || 'normal'};font-stretch:${face.stretch || 'normal'};${face.range ? `unicode-range:${face.range};` : ''}}`);
+        const extras = { 'font-variant': face.variant, 'font-feature-settings': face.featureSettings, 'font-variation-settings': face.variationSettings,
+          'ascent-override': face.ascentOverride, 'descent-override': face.descentOverride, 'line-gap-override': face.lineGapOverride, 'size-adjust': face.sizeAdjust };
+        const descriptors = Object.entries(extras).filter(([, value]) => value).map(([key, value]) => `${key}:${value};`).join('');
+        rules.push(`@font-face{font-family:"${family}";src:${embedded};font-weight:${face.weight || 'normal'};font-style:${face.style || 'normal'};font-stretch:${face.stretch || 'normal'};${face.range ? `unicode-range:${face.range};` : ''}${descriptors}}`);
       }
       style.textContent = rules.join('\n'); root.insertBefore(style, root.firstChild);
     }
@@ -280,5 +299,5 @@
       return await globalThis.PresenterPreviewCodec.encode(canvas, makeCanvas);
     } finally { URL.revokeObjectURL(url); }
   }
-  globalThis.PresenterSvgRenderer = { snapshot, Packager, rasterize, fontFaces, cssUrls, parse, dataUrl, posterImage, posters };
+  globalThis.PresenterSvgRenderer = { snapshot, Packager, rasterize, fontFaces, fontFamilies, cssUrls, parse, dataUrl, posterImage, posters };
 })();

@@ -79,16 +79,34 @@ viewer; if that fails it navigates the iframe to the exact slide ID. It closes
 on cancellation/disconnect and after 1.5 seconds of inactivity. **The extension
 creates no preview tab or browser window.**
 
-The full viewer remains necessary when the filmstrip's font/image bytes are
-unavailable. For example, Google can load `docs-Pacifico` programmatically without
-exposing a downloadable @font-face rule. Substituting a guessed public font
-version would weaken fidelity. The embedded viewer instead supplies Google's
-exact glyph outlines. Browser-local filesystem images are read in the editor's
-origin with a document-image-directory check; failures use that same fallback.
+`font-capture.js` runs in the MAIN world at `document_start`, before Slides loads
+fonts. A constructor proxy forwards the original FontFace call unchanged and
+retains the exact source string or a copy of the binary source slice. The native
+font instance, loading, registration, subclassing and errors are preserved. It
+does not look up a replacement by family name. Only currently registered, loaded
+faces are returned, with their current family, weight/style/stretch, Unicode
+range, feature/variation settings and metric overrides.
+
+`font-sources.js` reads these sources through a request-ID and origin/frame checked
+bridge, using chunks of at most 192 KiB. It validates metadata, chunk length and
+completion and cleans up listeners on cancellation/timeout. Native captures are
+bounded by 256 records / 32 MiB; the isolated source cache is also bounded by
+32 MiB. Oversized or evicted captures can still use the outlined viewer fallback.
+The bridge can only return recorded sources and cannot fetch arbitrary URLs.
+Binary font sources become data URLs; CSS URL sources are resolved through the
+existing asset loader. The exact resources Google supplied are embedded.
+
+The full viewer remains necessary when exact font/image bytes are unavailable.
+Fonts loaded before the hook, in an uncovered worker/frame, from local()-only
+sources, or no longer retained/readable can still require it. Browser-local
+filesystem images are read in the editor's origin with a current-document image
+directory check. Captured fonts use a separate reader scope restricted to
+`/persistent/docs/fonts/`. Cross-scope and encoded-path traversal is rejected.
+Failures use the same invisible fallback.
 
 Both sources clone SVG, resolve presentation styles, flatten known viewer build
 wrappers, and embed dependencies. Actual SVG text embeds accessible matching
-@font-face rules with weight/style/stretch/unicode ranges; outlined text needs
+@font-face rules plus captured sources with font descriptors; outlined text needs
 no font file. Nothing is sent until all dependencies have been packaged.
 
 Nested SVG images are recursively packaged. External SVG use references import
@@ -107,6 +125,14 @@ Cookies are included only for Google image hosts, never public font/thumbnail ho
 or Presenter Pal. Content scripts do not receive credentials. Large resource bytes
 are chunked across extension messages. The 32 MiB LRU bounds retained asset cache,
 not source image size: there is no 8 MiB SVG/image cutoff.
+
+Readable image bytes are embedded as data URLs, including nested SVG dependencies
+that the packager can resolve. Legacy local files can lose their original MIME
+metadata, so common raster signatures (PNG/JPEG/GIF/WebP/BMP/AVIF) are recognized
+before accepting an otherwise opaque payload. This is not a guarantee for every
+image in every deck: expired/revoked URLs, denied reads, unsupported hosts/formats,
+unresolved nested dependencies and missing video posters can still fail. Encoding
+bytes as base64 does not grant access to bytes that the browser cannot read.
 
 The packaged SVG is decoded locally as an image and drawn onto a canvas, then
 encoded by the existing preview-codec.js. Normal output is 800 pixels wide; tall
@@ -181,6 +207,25 @@ Escape still produced the expected start/presenting and stop/idle events. No
 preview/audience iframe remained after preparation; the simulated pairing was
 ended afterward. The final local batching adjustment yields between cached SVG
 clones as well as between Google draw calls, avoiding one long cloning task.
+
+The initial exact-font run captured `docs-Pacifico` as a 222-character CSS source
+from Google's actual FontFace construction. This advanced the direct filmstrip
+path beyond its former missing-font error; the remaining fallback was a local
+resource rejected by the then image-only filesystem scope. All 66 previews still
+synchronized using the existing fallback. A separate scoped font-cache reader
+and missing-MIME raster handling were then added with unit coverage. Final live
+verification of that combined path is pending an extension reload: native Chrome
+controls repeatedly timed out and browser control was interrupted. Do not treat
+the initial capture as proof that Pacifico's final WebP used the filmstrip. A fresh
+Chrome editor tab still used that cached earlier reader and the same fallback.
+
+A separate native Chrome fixture verified the final font-capture, source bridge,
+SVG packaging and WebP decode path using Pacifico. It exercised a real HTTPS URL
+FontFace and a real binary FontFace, verified the captured binary source's SHA-256
+against the original 251,232-byte font, embedded both fonts, and displayed the
+resulting 800x300 WebP with the expected Pacifico lettering. This proves the
+browser font-embedding path, but does not substitute for the pending full Google
+Slides filesystem-font reader check. The temporary test pairing/tabs were ended.
 
 Video poster placement and downloadable font embedding have unit coverage but
 were not verified against a real video/custom-text-font viewer slide. The raw
