@@ -37,12 +37,13 @@ Expired/revoked sessions offer **Create new code**. **End session** revokes the
 pair and code. Closing the Slides tab attempts to end its session; a network
 failure leaves server expiry to clean it up.
 
-The extension requests `storage`, the backend HTTPS host, `docs.google.com`, and
-Google's `*.googleusercontent.com` export-download hosts. Google host access lets
-the worker follow the signed-in export redirect; Google cookies are used only by
-the browser and are never sent to Presenter Pal. There is no Google OAuth flow.
-Tokens stay in trusted `chrome.storage.session`, unavailable to content scripts,
-and never appear in the page DOM. Only the dialog module is web-accessible.
+The extension requests `storage`, the backend HTTPS host, Google Docs and
+Googleusercontent image hosts, and public Google Fonts/YouTube thumbnail hosts.
+Only known slide-image paths and asset hosts can be fetched for the renderer.
+Google cookies remain in the browser and are never sent to Presenter Pal. There
+is no Google OAuth flow, debugger permission, or browser capture API. Tokens stay
+in trusted `chrome.storage.session`, unavailable to content scripts, and never
+appear in the page DOM. Only the dialog module is web-accessible.
 Restarting Chrome, reloading the extension, or restarting the backend requires
 pairing again.
 
@@ -73,15 +74,18 @@ reconnect.
 
 The editor watches slide content and waits three seconds after changes plus Google's
 Saved to Drive status. The signed-in HTML presentation view supplies the full saved
-slide order and revision; SVG export supplies self-contained images without moving
-the editor or audience. Images are WebP, normally 800 pixels wide, starting at
-quality 100 and reducing by five until they fit the 511 KiB image budget. A final
-resize fallback handles pathological inputs. The complete binary WebSocket message
-fits 512 KiB, including its metadata header. Quality 100 is still a lossy setting.
-Slide SVG downloads have no source-byte cutoff: a large embedded image or vector
-export can still become a small phone preview. SVG validation and download/decode
-timeouts still apply; the 511 KiB image limit is enforced after rendering and
-compression. The HTML slide catalog retains its separate 8 MiB download limit.
+slide order and revision. A single inactive, muted Slides viewer supplies the
+full rendered SVG for each exact slide ID. The extension clones that SVG, embeds
+image/font dependencies, then rasterizes it locally. It does not call Google's
+per-slide SVG export endpoint or attach a debugger. The editor stays in place.
+See [the renderer fidelity checklist and limitations](../docs/CUSTOM_SVG_RENDERER.md).
+
+Images are WebP, normally 800 pixels wide, starting at quality 100 and reducing by
+five until they fit the 511 KiB image budget. A final resize fallback handles
+pathological inputs. The full binary message fits 512 KiB including its header.
+Quality 100 is still lossy. Source SVG/image bytes have no 8 MiB cutoff; the limit
+is enforced after rendering/compression. The HTML catalog retains its separate
+8 MiB download limit and Google export retry/backoff behavior.
 
 The extension publishes a manifest of stable slide IDs, ordered membership, sizes,
 and image hashes. The phone requests only missing content hashes, so rearranging,
@@ -96,7 +100,7 @@ The backend relays bytes without an image cache or preview HTTP routes.
 
 While a pairing session exists, the Slideshow button and recognized presentation
 shortcuts/menu actions wait behind a synchronization overlay. The extension checks
-the saved catalog/revision and editor fingerprints, refreshes invalidated exports,
+the saved catalog/revision and editor fingerprints, refreshes invalidated previews,
 then verifies the saved revision stayed stable and sends a fresh
 cache challenge after draining any earlier batch. Partial batches cannot release
 Present, even if the phone acknowledges every available image. Only the phone's
@@ -105,15 +109,16 @@ releases Present. Cancel returns to editing; ending pairing restores ordinary
 Slides behavior. Old phone apps cannot acknowledge this contract and will be
 blocked until updated. See [the phone contract](../docs/PREVIEW_PROTOCOL.md).
 
-Static preview exports preserve linked text and shapes while removing their
-hyperlink destinations. Embedded images and local SVG references are retained;
-external image dependencies still fail explicitly. A preparation error stops
+Static previews preserve linked text and shapes while removing hyperlink
+destinations. Image dependencies are embedded before rasterization; unavailable
+resources and unsupported HTML/font/video layouts fail explicitly. A preparation error stops
 the spinner and shows its reason with **Retry** and **Cancel**. Retry performs
 a fresh cache challenge rather than bypassing synchronization.
 
-All slide-image and catalog downloads share one queue across paired tabs, with
-at least one second between request starts. Concurrent requests for the same
-export share their download. HTTP 429 pauses the entire queue for Google's
+HTML catalog exports share one queue across paired tabs, with at least one
+second between request starts. Concurrent requests for the same catalog share
+their download. Viewer image/font assets use a separate bounded cache and are
+not delayed by this export queue. HTTP 429 pauses the entire queue for Google's
 `Retry-After` value (seconds or HTTP date), plus up to one second of jitter.
 Without a valid server-requested wait, retries use 1, 2, 4, 8, 16, 32, then
 64 seconds, plus jitter. A server-requested wait replaces the local fallback,

@@ -8,13 +8,14 @@ const MAX_RATE_LIMIT_WAIT = 180_000;
 // manifest is authoritative for membership. Nothing is considered synchronized
 // until the phone acknowledges this exact challenge and complete manifest.
 export class DeckSync {
-  constructor({ connection, catalog, render, notify = () => {}, release = () => {}, now = Date.now }) {
-    Object.assign(this, { connection, catalog, render, notify, release, now });
+  constructor({ connection, catalog, render, notify = () => {}, release = () => {}, invalidate = () => {}, now = Date.now }) {
+    Object.assign(this, { connection, catalog, render, notify, release, invalidate, now });
     this.entries = new Map(); this.order = []; this.fingerprints = new Map(); this.generation = 0;
     this.saved = false; this.catalogDue = Infinity; this.manifest = null; this.pending = []; this.gate = null;
     this.notesDue = Infinity;
   }
   changed() {
+    this.invalidate();
     this.generation++; this.manifest = null; this.ready = false; this.inFlight = null; this.pending = [];
     this.manifestDue = true;
     if (this.gate) this.gate.verified = this.gate.revisionVerified = false;
@@ -64,7 +65,7 @@ export class DeckSync {
     finally { this.notesBusy = false; }
   }
   begin(requestId) {
-    this.changed(); this.gate = { requestId, verified: false };
+    this.suspended = false; this.changed(); this.gate = { requestId, verified: false };
     this.rateLimitAttempts = 0;
     this.rateLimitDeadline = this.retryAt > this.now() ? this.now() + MAX_RATE_LIMIT_WAIT : null;
     // Existing previews remain valid when the saved revision and editor
@@ -72,8 +73,8 @@ export class DeckSync {
     this.catalogDue = Math.max(this.now(), this.catalogDue === Infinity ? 0 : this.catalogDue);
     if (this.snapshotLimitError) this.fail(this.snapshotLimitError);
   }
-  cancel() { this.gate = null; }
-  fail(message) { this.error = message; this.notify(message, this.gate?.requestId, 'error'); }
+  cancel() { this.gate = null; this.suspended = true; this.generation++; this.invalidate(); }
+  fail(message) { this.invalidate(); this.error = message; this.notify(message, this.gate?.requestId, 'error'); }
   exportsSucceeded() {
     this.rateLimitAttempts = 0; this.rateLimitDeadline = null; this.retryAt = 0;
   }
@@ -175,6 +176,7 @@ export class DeckSync {
     } finally { this.transferBusy = false; }
   }
   async prepare() {
+    if (this.suspended) return;
     if (!this.connection.canPresent() || !this.connection.capabilities.includes('previews.ws.v1')) {
       if (this.gate && !this.error) this.notify(this.connection.state.approved
         ? 'Reconnect to a backend that supports preview synchronization.'

@@ -13,7 +13,10 @@
   "host_permissions": [
     "https://presenter-pal.duckdns.org/*",
     "https://docs.google.com/*",
-    "https://*.googleusercontent.com/*"
+    "https://*.googleusercontent.com/*",
+    "https://fonts.gstatic.com/*",
+    "https://fonts.googleapis.com/*",
+    "https://i.ytimg.com/*"
   ],
   "background": {
     "service_worker": "scripts/background.js",
@@ -41,8 +44,9 @@
         "scripts/slides-adapter.js",
         "scripts/slides-observer.js",
         "scripts/preview-codec.js",
-        "scripts/preview-svg.js",
+        "scripts/svg-renderer.js",
         "scripts/editor.js",
+        "scripts/svg-viewer-page.js",
         "scripts/player.js"
       ],
       "all_frames": true,

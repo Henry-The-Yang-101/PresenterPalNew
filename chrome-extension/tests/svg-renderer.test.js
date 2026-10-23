@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
+const context = vm.createContext({ DOMParser: class extends DOMParser {
+  constructor() { super({ onError: () => { throw new Error('Invalid XML'); } }); }
+}, XMLSerializer, URL, TextEncoder, TextDecoder, btoa, fetch });
+vm.runInContext(readFileSync(new URL('../scripts/svg-renderer.js', import.meta.url), 'utf8'), context);
+const { Packager, parse, cssUrls } = context.PresenterSvgRenderer;
+const base = 'https://docs.google.com/presentation/d/deck/present?slide=id.a';
+const svg = content => parse(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 960 540">${content}</svg>`);
+const serialize = node => new XMLSerializer().serializeToString(node);
+const item = (text, type = 'image/svg+xml') => ({ bytes: new TextEncoder().encode(text), type });
+test('embedded images, clipping, masks, gradients, transform, alpha and stacking remain self-contained', async () => {
+  let reads = 0;
+  const packager = new Packager({ base, read: async url => { reads++; assert.match(url, /^https:/); return item('image', 'image/png'); } });
+  const root = svg('<defs><clipPath id="crop"><rect width="12" height="14"/></clipPath><linearGradient id="gradient"><stop stop-color="red"/></linearGradient><mask id="mask"><path d="M0 0L10 10"/></mask></defs><g transform="matrix(1 0 0 1 4 5)" opacity=".35" clip-path="url(#crop)" mask="url(#mask)"><rect fill="url(#gradient)" width="20" height="30"/><image xlink:href="https://docs.google.com/slides-images/a" preserveAspectRatio="xMidYMid slice"/><image href="https://docs.google.com/slides-images/a"/></g>');
+  await packager.inline(root); const result = serialize(root);
+  assert.equal(reads, 1); assert.doesNotMatch(result, /href="https/); assert.match(result, /data:image\/png;base64/);
+  assert.match(result, /matrix\(1 0 0 1 4 5\)/); assert.match(result, /opacity=".35"/); assert.match(result, /xMidYMid slice/);
+  assert.ok(result.indexOf('<rect fill=') < result.indexOf('<image'));
+});
+test('absolute local references normalize and missing SVG definitions fail instead of disappearing', async () => {
+  const packager = new Packager({ base, read: () => { throw new Error('must not fetch'); } });
+  const root = svg(`<defs><path id="glyph" d="M0 0"/></defs><use href="${base.replace(/&/g,'&amp;')}#glyph" style="clip-path:url('#glyph')"/>`);
+  await packager.inline(root); assert.match(serialize(root), /href="#glyph"/);
+  await assert.rejects(packager.inline(svg('<rect fill="url(#missing)"/>')), /definition is missing/);
+});
+test('links and executable behaviors are removed while their visible content survives', async () => {
+  const root = svg('<script>bad()</script><a href="javascript:bad()"><path onclick="bad()" fill="red" d="M0 0"/></a><animate attributeName="opacity"/></svg>'.replace('</svg>',''));
+  await new Packager({ base, read: () => assert.fail() }).inline(root);
+  const result = serialize(root); assert.doesNotMatch(result, /javascript|onclick|<script|<animate/); assert.match(result, /fill="red"/);
+  await assert.rejects(new Packager({ base }).inline(svg('<foreignObject/>')), /embedded HTML object/);
+});
+test('nested SVG image dependencies inline recursively and cyclic resources fail visibly', async () => {
+  const packager = new Packager({ base, read: async url => url.endsWith('outer.svg') ? item('<svg xmlns="http://www.w3.org/2000/svg"><image href="inner.png"/></svg>') : item('pixels', 'image/png') });
+  const root = svg('<image href="https://docs.google.com/slides-images/outer.svg"/>'); await packager.inline(root);
+  const encoded = root.getElementsByTagName('image')[0].getAttribute('href').split(',')[1];
+  assert.match(atob(encoded), /data:image\/png;base64/); assert.doesNotMatch(atob(encoded), /href="inner/);
+  const cyclic = new Packager({ base, read: async () => item('<svg xmlns="http://www.w3.org/2000/svg"><image href="cycle.svg"/></svg>') });
+  await assert.rejects(cyclic.inline(svg('<image href="https://docs.google.com/slides-images/cycle.svg"/>')), /cycle/);
+});
+test('external SVG symbols are imported with isolated IDs and preserved references', async () => {
+  const packager = new Packager({ base, read: async () => item('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><path id="glyph" d="M0 0L10 10"/></defs><use href="#glyph"/></svg>') });
+  const root = svg('<path id="glyph"/><use href="https://docs.google.com/slides-images/symbol.svg#glyph"/>'); await packager.inline(root);
+  const result = serialize(root); assert.match(result, /id="pp-dependency-1-glyph"/); assert.match(result, /href="#pp-dependency-1-glyph"/);
+});
+test('font bytes and unicode/weight/style descriptors are embedded; unavailable custom fonts fail', async () => {
+  const packager = new Packager({ base, read: async () => item('fontbytes', 'font/woff2'), fontFaces: [{ family: 'Special Font', src: 'local("Special Font"), url("https://fonts.gstatic.com/a.woff2") format("woff2")', base, weight: '700', style: 'italic', range: 'U+0000-00FF' }] });
+  const root = svg('<text font-family="Special Font" font-weight="700">Hello</text>'); await packager.fonts(root);
+  const result = serialize(root); assert.match(result, /data:font\/woff2;base64/); assert.match(result, /font-weight:700/); assert.match(result, /font-style:italic/); assert.match(result, /unicode-range:U\+0000-00FF/); assert.doesNotMatch(result, /local\(/);
+  await assert.rejects(new Packager({ base }).fonts(svg('<text font-family="Missing Custom Font">A</text>')), /cannot be embedded/);
+});
+test('CSS URL parsing handles quoted parentheses and escaped local identifiers', async () => {
+  const result = await cssUrls('fill:url("#a(b)");stroke:url(\'#a\\62\')', async url => url);
+  assert.match(result, /#a\(b\)/); assert.match(result, /#ab/);
+});
+test('video posters retain SVG placement, rotation, crop, masks and alpha', () => {
+  const root = svg('<foreignObject x="40" y="20" width="300" height="180" transform="rotate(15)" clip-path="url(#crop)" opacity=".4"/>');
+  const image = context.PresenterSvgRenderer.posterImage(root.firstChild, 'https://i.ytimg.com/vi/video/poster.jpg', 'cover', '0% 100%');
+  assert.equal(image.localName, 'image'); assert.equal(image.getAttribute('transform'), 'rotate(15)');
+  assert.equal(image.getAttribute('clip-path'), 'url(#crop)'); assert.equal(image.getAttribute('opacity'), '.4');
+  assert.equal(image.getAttribute('width'), '300'); assert.equal(image.getAttribute('preserveAspectRatio'), 'xMinYMax slice');
+  assert.throws(() => context.PresenterSvgRenderer.posterImage(root.firstChild, 'poster', 'none'), /fit/);
+});
+test('static build flattening reveals the title while preserving authored alpha and transforms inside it', () => {
+  class Style {
+    constructor(value = {}) { this.values = { ...value }; }
+    getPropertyValue(key) { return this.values[key] || ''; }
+    setProperty(key, value) { this.values[key] = value; }
+    removeProperty(key) { delete this.values[key]; }
+  }
+  function node(id, attributes = {}, values = {}, children = []) {
+    const value = { id, children, style: new Style(values), getAttribute: key => attributes[key] || '',
+      getElementsByTagName: () => children.flatMap(child => [child, ...child.getElementsByTagName('*')]),
+      cloneNode: () => node(id, attributes, value.style.values, children.map(child => child.cloneNode(true))) };
+    return value;
+  }
+  const path = node('', { opacity: '.35', transform: 'rotate(12)' }, { opacity: '.35', transform: 'matrix(1 0 0 1 5 6)' });
+  const group = node('i0', {}, { opacity: '0', transform: 'matrix(1 0 0 1 -100 0)' }, [node('a11y-i0'), path]);
+  const copy = context.PresenterSvgRenderer.snapshot(node('slide', {}, {}, [group]), node => node.style);
+  assert.equal(copy.children[0].style.getPropertyValue('opacity'), '1');
+  assert.equal(copy.children[0].style.getPropertyValue('transform'), '');
+  assert.equal(copy.children[0].children[1].style.getPropertyValue('opacity'), '.35');
+  assert.equal(copy.children[0].children[1].style.getPropertyValue('transform'), 'matrix(1 0 0 1 5 6)');
+});
+test('external paint servers become local definitions rather than unresolved data-image fills', async () => {
+  const packager = new Packager({ base, read: async () => item('<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="paint"><stop stop-color="red"/></linearGradient></defs></svg>') });
+  const root = svg('<rect fill="url(https://docs.google.com/slides-images/paint.svg#paint)"/>');
+  await packager.inline(root); assert.match(serialize(root), /url\(&quot;#pp-dependency-1-paint&quot;\)/);
+  assert.match(serialize(root), /linearGradient id="pp-dependency-1-paint"/);
+  await assert.rejects(packager.inline(svg('<rect fill="url(https://docs.google.com/slides-images/paint.svg)"/>')), /no definition ID/);
+});
+test('embedded nested SVGs cannot carry scripts, HTML, doctypes or dangling dependencies', async () => {
+  assert.throws(() => parse('<!DOCTYPE svg [<!ENTITY x "bad">]><svg xmlns="http://www.w3.org/2000/svg"/>'), /entity/);
+  const nested = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><script>bad()</script><path d="M0 0"/></svg>');
+  const root = svg(`<image href="${nested}"/>`); await new Packager({ base }).inline(root);
+  const result = atob(root.firstChild.getAttribute('href').split(',')[1]); assert.doesNotMatch(result, /<script/); assert.match(result, /<path/);
+});

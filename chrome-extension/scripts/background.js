@@ -3,8 +3,10 @@ import { PresentationCoordinator } from "./presentation.js";
 import "./slides-adapter.js";
 import { DeckSync } from "./deck-sync.js";
 import { GoogleExports } from "./google-exports.js";
+import { SvgViewer, viewerIdentity } from "./svg-viewer.js";
 
 const googleExports = new GoogleExports();
+const svgViewer = new SvgViewer({ tabs: chrome.tabs });
 
 const presentations = new Map();
 const decks = new Map();
@@ -55,12 +57,6 @@ async function getConnection(tabId) {
   return connection;
 }
 
-async function exportSvg(senderUrl, slideId) {
-  return googleExports.text(globalThis.PresenterSlides.exportUrl(new URL(senderUrl), slideId), {
-    contentType: 'image/svg+xml', label: 'Google slide export',
-  });
-}
-
 function askEditor(tabId, message) {
   const port = editors.get(tabId);
   if (!port) return Promise.reject(new Error('Open the Slides editor to prepare previews.'));
@@ -84,11 +80,8 @@ function getDeck(tabId, deckId) {
       });
       return askEditor(tabId, { type:'editor.catalog', html });
     },
-    render: async slideId => {
-      const port = editors.get(tabId);
-      const svg = await exportSvg(port.sender.url, slideId);
-      return askEditor(tabId, { type:'preview.request', slideId, svg });
-    },
+    render: slideId => svgViewer.render(tabId, deckId, slideId, new URL(deck.catalogUrl).pathname.match(/\/presentation\/(u\/\d+\/)/)?.[1] || ''),
+    invalidate: () => svgViewer.invalidate(tabId),
     notify: (text, requestId, status = 'progress') => {
       if (connections.get(tabId)?.state.previewStatus !== text) connections.get(tabId)?.update({ previewStatus:text });
       try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text, failed:status === 'error', waiting:status === 'waiting' }); } catch {}
@@ -116,13 +109,15 @@ function getPresentation(tabId) {
 }
 
 chrome.runtime.onConnect.addListener(port => {
+  if (svgViewer.connect(port)) return;
   if (port.name !== "presenter-pal-player") return;
+  if (svgViewer.owns(port.sender?.tab?.id) || viewerIdentity(port.sender?.url)) { port.disconnect(); return; }
   const tabId = port.sender?.tab?.id;
   if (!Number.isInteger(tabId) || !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) { port.disconnect(); return; }
   const presentation = getPresentation(tabId);
   port.onDisconnect.addListener(() => {
     for (const [id, job] of jobs) if (job.port === port) { clearTimeout(job.timer); jobs.delete(id); job.reject(new Error('Slides editor disconnected.')); }
-    if (editors.get(tabId) === port) { editors.delete(tabId); decks.delete(tabId); }
+    if (editors.get(tabId) === port) { svgViewer.invalidate(tabId); editors.delete(tabId); decks.delete(tabId); }
     presentation.disconnect(port);
   });
   enqueue(() => getConnection(tabId)).catch(() => {});
@@ -164,7 +159,8 @@ chrome.runtime.onConnect.addListener(port => {
 });
 
 chrome.runtime.onConnect.addListener(port => {
-  if (port.name === "presenter-pal-player") return;
+  if (["presenter-pal-player", "presenter-pal-svg-renderer"].includes(port.name)) return;
+  if (svgViewer.owns(port.sender?.tab?.id) || viewerIdentity(port.sender?.url)) { port.disconnect(); return; }
   const tabId = port.sender?.tab?.id;
   if (port.name !== "presenter-pal" || !Number.isInteger(tabId) ||
     !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) {
@@ -187,7 +183,7 @@ chrome.runtime.onConnect.addListener(port => {
             if (typeof message.approved !== "boolean" || typeof message.requestId !== "string") return;
             await connection.decide(message.requestId, message.approved);
             break;
-          case "end": await connection.end(); break;
+          case "end": svgViewer.invalidate(tabId); await connection.end(); break;
           default: return;
         }
         connection.update();
@@ -203,6 +199,8 @@ chrome.runtime.onConnect.addListener(port => {
 });
 
 chrome.tabs.onRemoved.addListener(tabId => {
+  if (svgViewer.removed(tabId)) return;
+  svgViewer.invalidate(tabId);
   enqueue(async () => {
     const connection = await getConnection(tabId);
     try { await connection.end(); } catch { connection.finish(); await connection.writes; }
