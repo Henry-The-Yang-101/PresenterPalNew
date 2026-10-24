@@ -285,7 +285,11 @@
     const box = root.getAttribute('viewBox')?.trim().split(/[ ,]+/).map(Number);
     if (box?.length !== 4 || !box.every(Number.isFinite) || box[2] <= 0 || box[3] <= 0) throw new Error('Invalid slide dimensions.');
     const ratio = box[3] / box[2];
-    const width = Math.max(1, Math.min(800, Math.floor(1600 / ratio))), height = Math.max(1, Math.min(1600, Math.round(width * ratio)));
+    // Both peers accept up to 1600 pixels per axis. Fit without stretching;
+    // the encoder can still shrink an image after exhausting WebP quality.
+    const maxDimension = 1600;
+    const width = Math.max(1, Math.min(maxDimension, Math.floor(maxDimension / ratio)));
+    const height = Math.max(1, Math.min(maxDimension, Math.round(width * ratio)));
     root.setAttribute('width', String(width)); root.setAttribute('height', String(height));
     const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)], { type: 'image/svg+xml' }));
     try {

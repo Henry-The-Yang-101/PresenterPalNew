@@ -48,7 +48,7 @@ SVG. These are vectors, so the 146-pixel thumbnail viewport does not limit the
 output resolution. The authored background path supplies the true slide bounds;
 using the rounded thumbnail viewBox would slightly crop/distort the page.
 Computed styles are captured before cloning and normal WebP encoding produces
-an 800-pixel-wide preview.
+a preview fitted within 1600x1600 pixels without changing its aspect ratio.
 
 When a requested slide has not been materialized, `filmstrip-hook.js` runs in
 Slides' MAIN JavaScript world. It locates the filmstrip controller through the
@@ -128,8 +128,9 @@ unresolved nested dependencies and missing video posters can still fail. Encodin
 bytes as base64 does not grant access to bytes that the browser cannot read.
 
 The packaged SVG is decoded locally as an image and drawn onto a canvas, then
-encoded by the existing preview-codec.js. Normal output is 800 pixels wide; tall
-slides remain within 1600 pixels high. The 511 KiB image / 512 KiB full frame,
+encoded by the existing preview-codec.js. Output fits within 1600x1600 pixels:
+1600x900 for 16:9, 1600x1200 for 4:3, and 900x1600 for 9:16. These dimensions fit
+the existing backend/mobile validators. The 511 KiB image / 512 KiB full frame,
 32 MiB phone deck and 500-slide limits remain unchanged.
 
 ## Practical limits

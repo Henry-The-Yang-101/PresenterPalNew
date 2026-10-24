@@ -19,12 +19,19 @@ test('a self-contained source above 8 MiB still reaches the unchanged WebP quali
   const h = harness();
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450"><!--' + ('x'.repeat(16 * 1024) + '--><!--').repeat(512) + '--><rect width="800" height="450" fill="red"/></svg>';
   const root = h.renderer.parse(svg), result = await h.renderer.rasterize(root, h.makeCanvas);
-  assert.equal(result.width, 800); assert.equal(result.height, 450); assert.deepEqual(h.qualities, [1, .95, .9, .85]);
+  assert.equal(result.width, 1600); assert.equal(result.height, 900); assert.deepEqual(h.qualities, [1, .95, .9, .85]);
   const bytes = imageBytes(result.dataUrl); assert.ok(bytes.length <= MAX_IMAGE_BYTES);
   assert.ok(previewPacket({ deckId: 'deck', syncId: 'sync' }, 'a'.repeat(64), bytes).length <= MAX_MESSAGE_BYTES);
 });
-test('non-widescreen dimensions retain their aspect ratio within the existing phone bounds', async () => {
-  const h = harness(), root = h.renderer.parse('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 500"/>');
-  const result = await h.renderer.rasterize(root, h.makeCanvas); assert.equal(result.width, 320); assert.equal(result.height, 1600);
+test('slide aspect ratios use the higher resolution within the existing phone bounds', async () => {
+  const h = harness();
+  for (const [viewBox, width, height] of [
+    ['16 9', 1600, 900], ['4 3', 1600, 1200], ['16 10', 1600, 1000],
+    ['1 1', 1600, 1600], ['9 16', 900, 1600], ['5 1', 1600, 320], ['1 5', 320, 1600],
+  ]) {
+    const root = h.renderer.parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBox}"/>`);
+    const result = await h.renderer.rasterize(root, h.makeCanvas);
+    assert.equal(result.width, width, viewBox); assert.equal(result.height, height, viewBox);
+  }
   await assert.rejects(h.renderer.rasterize(h.renderer.parse('<svg xmlns="http://www.w3.org/2000/svg"/>'), h.makeCanvas), /dimensions/);
 });

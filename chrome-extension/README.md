@@ -88,7 +88,9 @@ readers. This avoids guessing a font version by its family name. Fonts/resources
 that cannot be captured or read produce a preparation error.
 See [the renderer fidelity checklist and limitations](../docs/CUSTOM_SVG_RENDERER.md).
 
-Images are WebP, normally 800 pixels wide, starting at quality 100 and reducing by
+Images are WebP, fitted within 1600×1600 without changing aspect ratio: 1600×900
+for 16:9, 1600×1200 for 4:3, and 900×1600 for 9:16. No backend/mobile update is
+required; these dimensions fit their existing limits. Encoding starts at quality 100 and reduces by
 five until they fit the 511 KiB image budget. A final resize fallback handles
 pathological inputs. The full binary message fits 512 KiB including its header.
 Quality 100 is still lossy. Source SVG/image bytes have no 8 MiB cutoff; the limit
