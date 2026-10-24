@@ -1,7 +1,7 @@
 # Full-slide SVG preview prototype
 
-Branch `custom-svg-renderer` starts at origin/main, independently of the
-`screenshot-preview-implementation` prototype. No backend/mobile changes, Google
+The custom SVG renderer is integrated on `main`; the earlier screenshot prototype
+is preserved on `screenshot-preview-implementation`. No backend/mobile changes, Google
 OAuth, debugger attachment, screenshot API, or SVG export endpoint are used.
 The signed-in HTML catalog export is still used for slide order, saved revision,
 and notes, and can still be throttled by Google.
@@ -39,11 +39,11 @@ Before implementation the following requirements were identified:
 - Delivery: unchanged 100,95,90,...,0 WebP ladder, final size fallback, binary frame
   size/hash/manifest/ACK protocol, and final saved-deck verification.
 - Lifecycle: one serial renderer, bounded waits/cache, cancellation on edit/end/
-  disconnect, no active-tab switching, off-screen iframe cleanup after the batch.
+  disconnect, and no preview iframe, tab or window.
 
 ## Implementation
 
-The editor's `svg-previews.js` controller first reads the exact slide's filmstrip
+The editor's `svg-previews.js` controller reads the exact slide's filmstrip
 SVG. These are vectors, so the 146-pixel thumbnail viewport does not limit the
 output resolution. The authored background path supplies the true slide bounds;
 using the rounded thumbnail viewBox would slightly crop/distort the page.
@@ -65,19 +65,12 @@ The MAIN-world bridge supports only render/cancel operations with request IDs;
 it exposes no extension APIs, general evaluator or authenticated resource proxy.
 Both ends reject messages from other frames/origins. Work is bounded by 8 seconds
 and 500 slides, and cancellation stops further batches. Unrecognized internals
-fail closed to the existing invisible viewer fallback. A failed hook is attempted
+produce a preparation error when a required thumbnail is missing. A failed hook is attempted
 only once per saved revision, so each missing slide does not repeat its timeout.
 Fingerprint scans pause during materialization and resume afterward. Cached SVG
 clones are bounded by 16 Mi characters of serialized markup and tied to the saved
-catalog revision. An uncached/unsupported slide can still use the fallback.
-
-The fallback is one off-screen inert iframe inside the editor with its own ID,
-not Google's `punch-present-iframe` audience class. It has a real 1280x720 viewport
-for layout, disables autoplay/fullscreen, and is excluded from pairing and
-presentation observers. It tries the native slide picker to reuse the loaded
-viewer; if that fails it navigates the iframe to the exact slide ID. It closes
-on cancellation/disconnect and after 1.5 seconds of inactivity. **The extension
-creates no preview tab or browser window.**
+catalog revision. An uncached slide can still be read from its live thumbnail; missing or unsupported
+slides produce a preparation error.
 
 `font-capture.js` runs in the MAIN world at `document_start`, before Slides loads
 fonts. A constructor proxy forwards the original FontFace call unchanged and
@@ -91,21 +84,21 @@ range, feature/variation settings and metric overrides.
 bridge, using chunks of at most 192 KiB. It validates metadata, chunk length and
 completion and cleans up listeners on cancellation/timeout. Native captures are
 bounded by 256 records / 32 MiB; the isolated source cache is also bounded by
-32 MiB. Oversized or evicted captures can still use the outlined viewer fallback.
+32 MiB. Oversized or evicted captures can make a required custom font unavailable.
 The bridge can only return recorded sources and cannot fetch arbitrary URLs.
 Binary font sources become data URLs; CSS URL sources are resolved through the
 existing asset loader. The exact resources Google supplied are embedded.
 
-The full viewer remains necessary when exact font/image bytes are unavailable.
-Fonts loaded before the hook, in an uncovered worker/frame, from local()-only
-sources, or no longer retained/readable can still require it. Browser-local
+Exact font/image bytes must be readable. Fonts loaded before the hook, in an
+uncovered worker/frame, from local()-only sources, or no longer retained/readable
+can fail preparation. Browser-local
 filesystem images are read in the editor's origin with a current-document image
 directory check. Captured fonts use a separate reader scope restricted to
 `/persistent/docs/fonts/`. Cross-scope and encoded-path traversal is rejected.
-Failures use the same invisible fallback.
+Failures are reported to the preparation UI; there is no viewer fallback.
 
-Both sources clone SVG, resolve presentation styles, flatten known viewer build
-wrappers, and embed dependencies. Actual SVG text embeds accessible matching
+Live and cached filmstrip sources clone SVG, resolve presentation styles, flatten
+known viewer build wrappers, and embed dependencies. Actual SVG text embeds accessible matching
 @font-face rules plus captured sources with font descriptors; outlined text needs
 no font file. Nothing is sent until all dependencies have been packaged.
 
@@ -143,7 +136,7 @@ slides remain within 1600 pixels high. The 511 KiB image / 512 KiB full frame,
 
 This is a prototype against Google's undocumented viewer DOM, not an independent
 Google Slides file-format/layout engine. It avoids per-slide export throttling
-but still downloads viewer documents and their image dependencies. It does not
+but still downloads image and font dependencies. It does not
 promise a universal 1:1 match for every presentation.
 
 - A Google viewer markup change can break extraction or animation flattening.
@@ -163,10 +156,9 @@ promise a universal 1:1 match for every presentation.
   every Google rendering behavior survives SVG-as-image isolation.
 - The hook uses undocumented Google internals, including minified field/method
   names checked against the live editor build. A Google update may disable this
-  fast path; the capability checks are not a stable API contract. This requires
+  renderer; the capability checks are not a stable API contract. This requires
   maintenance and further representative-deck validation.
-- Google/network latency, complex source SVGs, and embedded-viewer fallback loads
-  can still dominate runtime. No speed claim should be inferred from unit tests.
+- Google/network latency and complex source SVGs can still dominate runtime. No speed claim should be inferred from unit tests.
 
 ## Validation
 
@@ -177,59 +169,28 @@ ports, chunked messages, large sources, aspect ratios and existing phone frames.
 Actual browser image decoding and fidelity require live Chrome testing; record
 results below separately from these unit checks.
 
-Live Chrome validation on 2026-10-23 used the existing deployed backend and the
-`verify-presentation.mjs` simulated phone. The no-tab run materialized all 66
-filmstrip SVGs (initially 16 were present). It rendered 65 previews from the
-filmstrip and one from the embedded viewer because `docs-Pacifico` had no
-accessible font bytes. The first-to-last preview completion interval was 21.846
-seconds on this mostly blank/duplicate deck; this is not a benchmark for 66
-unique rich slides. All 66 synchronized. The six distinct received WebP images
-passed structure/dimension/SHA-256 checks. Enlarged filmstrip text layout was
-visually compared with the full-viewer reference, and the custom font/image
-fallback produced the same WebP hash as the previous viewer implementation.
+Live Chrome validation on 2026-10-23 after extension reload used the existing
+backend and `verify-presentation.mjs` simulated phone. All 66 slides rendered
+through the direct filmstrip path, with no embedded-viewer fallback. The hook
+captured Google's exact `docs-Pacifico` CSS source and the scoped filesystem
+readers resolved the cat image and font bytes. The received 800x450 cat WebP
+visually retained the image and Pacifico lettering. All 66 synchronized; the six
+unique WebPs passed format, dimension and SHA-256 checks, totaling 262,978 bytes.
+Most slides in this deck are blank/duplicates, so this is not a rich-deck benchmark.
 
-During preview preparation the phone saw only audience `idle` states. After sync,
-no standalone preview tabs, embedded preview iframe or audience iframe remained.
-The editor's selected slide URL stayed the same and the filmstrip scroll position
-was restored. Clicking Slideshow then passed the fresh saved-deck/cache check and
-started the actual presentation; Escape produced stop/idle. The simulated pairing
-was ended after testing. These tests exercise Chrome and a simulated phone, not real
-Android/iOS decoding or arbitrary Google Slides documents.
+Earlier prototype runs used an invisible full-viewer fallback for this cat/font
+slide. That fallback has now been removed. These live results verify the direct
+path before fallback removal; automated tests separately check that unavailable
+resources now produce an error and never create a preview iframe.
 
-A subsequent JavaScript-hook run started with 15 materialized thumbnails and
-rendered all 66 without scrolling. The hook recorded vertical position 109 before
-and after, horizontal position 0 before and after; scroll height and selected
-slide URL also stayed unchanged. It used 65 filmstrip previews plus the same
-custom-font fallback. All six unique WebPs were byte-identical to the previous
-no-tab reference, and all 66 were acknowledged. First-to-last preview completion
-was 20.161 seconds on this mostly blank/duplicate deck. Native Slideshow and
-Escape still produced the expected start/presenting and stop/idle events. No
-preview/audience iframe remained after preparation; the simulated pairing was
-ended afterward. The final local batching adjustment yields between cached SVG
-clones as well as between Google draw calls, avoiding one long cloning task.
+A separate native Chrome fixture exercised HTTPS and binary FontFace sources,
+verified captured binary bytes against the original font SHA-256, and rendered
+both through packaged SVG into an 800x300 WebP with Pacifico lettering. Native
+Slideshow/Escape lifecycle observation also passed in earlier live testing.
 
-The initial exact-font run captured `docs-Pacifico` as a 222-character CSS source
-from Google's actual FontFace construction. This advanced the direct filmstrip
-path beyond its former missing-font error; the remaining fallback was a local
-resource rejected by the then image-only filesystem scope. All 66 previews still
-synchronized using the existing fallback. A separate scoped font-cache reader
-and missing-MIME raster handling were then added with unit coverage. Final live
-verification of that combined path is pending an extension reload: native Chrome
-controls repeatedly timed out and browser control was interrupted. Do not treat
-the initial capture as proof that Pacifico's final WebP used the filmstrip. A fresh
-Chrome editor tab still used that cached earlier reader and the same fallback.
-
-A separate native Chrome fixture verified the final font-capture, source bridge,
-SVG packaging and WebP decode path using Pacifico. It exercised a real HTTPS URL
-FontFace and a real binary FontFace, verified the captured binary source's SHA-256
-against the original 251,232-byte font, embedded both fonts, and displayed the
-resulting 800x300 WebP with the expected Pacifico lettering. This proves the
-browser font-embedding path, but does not substitute for the pending full Google
-Slides filesystem-font reader check. The temporary test pairing/tabs were ended.
-
-Video poster placement and downloadable font embedding have unit coverage but
-were not verified against a real video/custom-text-font viewer slide. The raw
-SVG stays in the editor/its embedded frame; no new HTTP upload route, WebSocket
+Video poster placement has unit coverage but still needs a real Slides video
+fixture. These checks use Chrome and a simulated phone, not physical Android/iOS
+or arbitrary decks. Raw SVG stays in the editor. No new upload route, WebSocket
 message type, server deploy or mobile change is needed. Source resources and
 decoded images can temporarily use more memory than retained cache limits.
 

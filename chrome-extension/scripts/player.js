@@ -1,10 +1,8 @@
 (() => {
-  if (/(?:^|[?&])presenterPalSvg=/.test(location.search || "")) return;
   const adapter = globalThis.PresenterSlides;
   if (!adapter || !/\/presentation\/(?:u\/\d+\/)?d\//.test(location.pathname)) return;
   // The editor observes and controls this iframe directly. Do not let its own
   // content script race the editor for ownership of the same slideshow.
-  try { if (window.frameElement?.id === 'presenter-pal-svg-viewer') return; } catch {}
   try { if (window.frameElement?.matches('iframe.punch-present-iframe') && /\/edit(?:$|\/)/.test(window.parent.location.pathname)) return; } catch {}
   let port, poll, reconnect, last = "", stopped = false;
   let lastRefresh = 0;

@@ -78,15 +78,14 @@ slide order and revision. The extension reads filmstrip SVGs directly, captures
 computed styles, embeds image/font dependencies, and rasterizes them at phone
 resolution. A scoped MAIN-world JavaScript hook asks Google's existing renderer
 to materialize missing thumbnails without scrolling or selecting slides; its
-temporary range override is restored before yielding to user input. If the
-undocumented hook is unavailable, an off-screen viewer iframe inside the editor
-supplies full SVG/glyph outlines when a thumbnail or its resources are unavailable.
-No preview tab/window, per-slide SVG export, or debugger is used.
+temporary range override is restored before yielding to user input. Missing
+thumbnails or unreadable resources produce a preparation error. No preview
+iframe, tab/window, per-slide SVG export, or debugger is used.
 An early FontFace hook records the exact programmatic font URLs/bytes Google
 loads, supplementing CSS font rules. Captured font descriptors and source bytes
 are embedded into the SVG; browser-local fonts and images use separate scoped
 readers. This avoids guessing a font version by its family name. Fonts/resources
-that cannot be captured or read still use the invisible fallback.
+that cannot be captured or read produce a preparation error.
 See [the renderer fidelity checklist and limitations](../docs/CUSTOM_SVG_RENDERER.md).
 
 Images are WebP, normally 800 pixels wide, starting at quality 100 and reducing by

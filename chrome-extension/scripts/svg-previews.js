@@ -1,6 +1,5 @@
 (() => {
   const idPattern = /^[A-Za-z0-9_.-]{1,160}$/;
-  const marker = value => { try { return new URL(value).searchParams.has('presenterPalSvg'); } catch { return false; } };
   function filmstrip(document, slideId) {
     const thumbs = Array.from(document.querySelectorAll('.punch-filmstrip-thumbnail[data-slide-page-id]'));
     const matches = thumbs.filter(node => node.getAttribute('data-slide-page-id') === slideId);
@@ -12,22 +11,6 @@
     const box = background.getBBox();
     if (![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0) throw new Error('Invalid filmstrip slide geometry.');
     return { root, wrapper: matches[0], document, box };
-  }
-  function visibleRoot(document, slideId) {
-    if (!document) return null;
-    for (const wrapper of document.querySelectorAll('.punch-viewer-page-wrapper')) {
-      const root = wrapper.querySelector('.punch-viewer-svgpage-svgcontainer > svg'), style = document.defaultView.getComputedStyle(wrapper);
-      const loading = wrapper.querySelector('.sketchyViewerCommonLoadstatus');
-      if (style.display === 'none' || style.visibility === 'hidden' || wrapper.getAttribute('aria-hidden') === 'true' ||
-          (loading && document.defaultView.getComputedStyle(loading).display !== 'none')) continue;
-      if (root && Array.from(root.children).some(node => node.localName === 'g' && node.id === slideId)) return { root, wrapper, document };
-    }
-    return null;
-  }
-  function gesture(node) {
-    if (!node) return;
-    const view = node.ownerDocument.defaultView;
-    for (const type of ['mousedown', 'mouseup', 'click']) node.dispatchEvent(new view.MouseEvent(type, { bubbles: true, cancelable: true, view, button: 0 }));
   }
   function localImage(url, deckId, signal, kind = 'image') {
     const prefix = kind === 'font' ? 'filesystem:https://docs.google.com/persistent/docs/fonts/' : `filesystem:https://docs.google.com/persistent/docs/documents/${deckId}/image/`;
@@ -82,7 +65,7 @@
       const before = root.outerHTML, copy = source.snapshot ? root.cloneNode(true) : this.renderer.snapshot(root, node => document.defaultView.getComputedStyle(node));
       if (box) copy.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
       if (!source.snapshot) this.renderer.posters(root, copy, wrapper);
-      else if (copy.querySelector('foreignObject')) throw new Error('A cached HTML thumbnail needs the full viewer.');
+      else if (copy.querySelector('foreignObject')) throw new Error('A cached HTML thumbnail cannot be rendered without its original media geometry.');
       for (const style of copy.querySelectorAll('style')) style.remove();
       const read = url => this.read(url, job);
       const faces = copy.querySelector('text,tspan,textPath') ? await this.renderer.fontFaces(document, read) : [];
@@ -95,8 +78,7 @@
       }
       const packager = new this.renderer.Packager({ read, base: document.baseURI, fontFaces: faces,
         readLocal: (url, kind) => localImage(url, job.deckId, signal, kind) });
-      // Captured FontFace sources supplement CSS rules. If neither exposes the
-      // exact bytes, the full viewer supplies Google's glyph outlines.
+      // Captured FontFace sources supplement CSS rules with Google's exact bytes.
       await packager.fonts(copy); signal.throwIfAborted();
       await packager.inline(copy); signal.throwIfAborted();
       const result = await this.renderer.rasterize(copy); signal.throwIfAborted();
@@ -115,8 +97,7 @@
           if (this.snapshots.get(id)?.signature === signature) continue;
           const root = this.renderer.snapshot(source.root, el => this.document.defaultView.getComputedStyle(el));
           const chars = root.outerHTML.length;
-          // Bound retained clone memory; an uncached large slide still has the
-          // embedded viewer path and the normal final WebP size reduction.
+          // Bound retained clone memory; a materialized slide can still be read live.
           if (chars > 16 * 1024 * 1024) continue;
           if (this.snapshots.has(id)) { this.snapshotChars -= this.snapshots.get(id).chars; this.snapshots.delete(id); }
           while (this.snapshotChars + chars > 16 * 1024 * 1024 && this.snapshots.size) {
@@ -169,76 +150,22 @@
         view.postMessage({ type: 'presenter-pal:filmstrip-render', id }, this.location.origin);
       });
     }
-    frameDocument() {
-      try {
-        const document = this.frame?.contentDocument;
-        return document && new URL(document.URL).searchParams.get('presenterPalSvg') === this.frameNonce ? document : null;
-      } catch { return null; }
-    }
-    async waitRoot(slideId, signal, timeout) {
-      const start = Date.now(); let previous = '', stable = 0;
-      while (Date.now() - start < timeout) {
-        signal.throwIfAborted();
-        const source = visibleRoot(this.frameDocument(), slideId);
-        if (source) {
-          const html = source.root.outerHTML; stable = html === previous ? stable + 1 : 0; previous = html;
-          if (stable >= 2 && source.document.fonts.status === 'loaded') return source;
-        }
-        await this.pause(100, signal);
-      }
-      return null;
-    }
-    async viewer(job) {
-      const signal = job.controller.signal;
-      if (this.frame?.isConnected) {
-        const document = this.frameDocument();
-        if (document && !visibleRoot(document, job.slideId)) {
-          const picker = document.querySelector('.punch-viewer-navbar-page'); gesture(picker);
-          const options = Array.from(document.querySelectorAll('[role="menuitemradio"]'));
-          const target = options.find(node => Number(node.getAttribute('aria-posinset')) === job.slideNumber || new RegExp(`^Slide ${job.slideNumber}(?:\\s*:|$)`).test(node.textContent.trim()));
-          gesture(target);
-          const source = target && await this.waitRoot(job.slideId, signal, 1200);
-          if (source) return source;
-        } else if (document) {
-          const source = await this.waitRoot(job.slideId, signal, 1200); if (source) return source;
-        }
-      }
-      signal.throwIfAborted();
-      if (!this.frame?.isConnected) {
-        this.frame = this.document.createElement('iframe'); this.frame.id = 'presenter-pal-svg-viewer';
-        this.frame.setAttribute('aria-hidden', 'true'); this.frame.setAttribute('tabindex', '-1'); this.frame.inert = true;
-        this.frame.setAttribute('allow', "autoplay 'none'; fullscreen 'none'");
-        this.frame.style.cssText = 'position:fixed!important;left:-20000px!important;top:0!important;width:1280px!important;height:720px!important;border:0!important;opacity:0!important;pointer-events:none!important;';
-        this.document.documentElement.append(this.frame);
-      }
-      this.frameNonce = crypto.randomUUID();
-      this.frame.src = `https://docs.google.com/presentation/${job.account || ''}d/${job.deckId}/present?slide=id.${job.slideId}&presenterPalSvg=${this.frameNonce}`;
-      const source = await this.waitRoot(job.slideId, signal, 30_000);
-      if (!source) throw new Error('The embedded Slides viewer did not expose the requested SVG.');
-      return source;
-    }
     async render(job) {
-      let result, source = 'filmstrip', candidate;
-      try {
-        try { candidate = filmstrip(this.document, job.slideId); }
-        catch {
-          candidate = this.snapshots.get(job.slideId);
-          if (!candidate) { await this.materialize(job); candidate = this.snapshots.get(job.slideId); }
-          if (!candidate) throw new Error('The filmstrip did not materialize this slide.');
-        }
-        result = await this.package(candidate, job);
-      } catch (error) {
-        job.controller.signal.throwIfAborted(); source = 'embedded-viewer';
-        console.debug('Presenter Pal filmstrip fallback:', error.message);
-        result = await this.package(await this.viewer(job), job);
+      let candidate;
+      try { candidate = filmstrip(this.document, job.slideId); }
+      catch {
+        candidate = this.snapshots.get(job.slideId);
+        if (!candidate) { await this.materialize(job); candidate = this.snapshots.get(job.slideId); }
+        if (!candidate) throw new Error('The filmstrip did not materialize this slide.');
       }
-      console.info('Presenter Pal preview source:', source, job.slideId);
-      return { ...result, source };
+      const result = await this.package(candidate, job);
+      console.info('Presenter Pal preview source:', 'filmstrip', job.slideId);
+      return { ...result, source: 'filmstrip' };
     }
     handle(message) {
       if (message.type === 'preview.cancel' && (!message.requestId || message.requestId === this.job?.requestId)) this.cancel();
       if (message.type === 'preview.request' && idPattern.test(message.slideId) && /^[\w-]+$/.test(message.deckId) && /^(?:u\/\d+\/)?$/.test(message.account || '')) {
-        if (this.job) this.cancel(); clearTimeout(this.idleTimer);
+        if (this.job) this.cancel();
         if (this.revision !== message.revision) { this.snapshots.clear(); this.snapshotChars = 0; this.hasWarmed = false; this.revision = message.revision; }
         const job = { ...message, controller: new AbortController() }; this.job = job;
         this.render(job).then(result => {
@@ -246,7 +173,7 @@
         }, error => {
           if (this.job === job) this.send({ type: 'preview', requestId: job.requestId, slideId: job.slideId, error: `Static SVG preview unavailable: ${error.message}` });
         }).finally(() => {
-          if (this.job === job) { this.job = null; this.idleTimer = setTimeout(() => this.closeFrame(), 1500); }
+          if (this.job === job) this.job = null;
         });
       }
       if (message.type === 'preview.asset.result') {
@@ -263,13 +190,11 @@
         }
       }
     }
-    closeFrame() { this.frame?.remove(); this.frame = null; this.frameNonce = null; }
     cancel() {
       this.job?.controller.abort(); this.job = null;
       for (const item of this.assets.values()) item.reject(new Error('Slide rendering was cancelled.')); this.assets.clear();
-      this.closeFrame();
     }
-    stop() { this.cancel(); clearTimeout(this.idleTimer); this.closeFrame(); this.snapshots.clear(); this.snapshotChars = 0; this.fontSources?.clear(); }
+    stop() { this.cancel(); this.snapshots.clear(); this.snapshotChars = 0; this.fontSources?.clear(); }
   }
-  globalThis.PresenterSvgPreviews = { Previews, filmstrip, visibleRoot, marker, localImage, create: send => /\/edit(?:$|\/)/.test(location.pathname) ? new Previews({ send }) : null };
+  globalThis.PresenterSvgPreviews = { Previews, filmstrip, localImage, create: send => /\/edit(?:$|\/)/.test(location.pathname) ? new Previews({ send }) : null };
 })();

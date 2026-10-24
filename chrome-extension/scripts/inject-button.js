@@ -1,4 +1,3 @@
-if (!new URL(location.href).searchParams.has("presenterPalSvg")) {
 // Content scripts are classic scripts, so load the dialog as an ES module.
 import(chrome.runtime.getURL("scripts/dialog.js"))
   .then(({ openPresenterPalDialog }) => {
@@ -61,5 +60,3 @@ import(chrome.runtime.getURL("scripts/dialog.js"))
     });
   })
   .catch((error) => console.error("Presenter Pal could not start:", error));
-
-}

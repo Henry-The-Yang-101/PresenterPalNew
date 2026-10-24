@@ -28,27 +28,38 @@ test('direct filmstrip rendering packages resources at slide geometry without cr
     Packager: class { async inline() { calls.push('resources'); } async fonts() { calls.push('fonts'); } },
     rasterize: async value => { assert.equal(value, copy); return { dataUrl: 'webp', width: 800, height: 450 }; },
   } });
-  previews.viewer = () => assert.fail('A materialized simple slide must not open a viewer');
   const result = await previews.render(job('request'));
   assert.equal(result.source, 'filmstrip'); assert.equal(attributes.get('viewBox'), '0 0 365760 205740');
   assert.deepEqual(calls, ['fonts', 'resources']);
 });
-test('unavailable custom font/image bytes fall back to embedded outlined SVG rather than silently substituting', async () => {
-  const h = filmstripDocument(), previews = new api.Previews({ document: h.document, send() {} }); let prepared = 0;
-  const fallback = {};
-  previews.package = async source => { prepared++; if (source !== fallback) throw new Error('Font has no embeddable bytes'); return { width: 800, height: 450 }; };
-  previews.viewer = async () => fallback;
-  const result = await previews.render(job('request')); assert.equal(result.source, 'embedded-viewer'); assert.equal(prepared, 2);
+test('unavailable font/image bytes report the failure without creating a viewer', async () => {
+  const h = filmstripDocument(), messages = [];
+  h.document.createElement = () => assert.fail('Preview preparation must not create an iframe');
+  const previews = new api.Previews({ document: h.document, send: message => messages.push(message) });
+  previews.package = async () => { throw new Error('Font has no embeddable bytes'); };
+  previews.handle({ type: 'preview.request', requestId: 'request', slideId: 'a', deckId: 'deck' });
+  await settle();
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].type, 'preview');
+  assert.match(messages[0].error, /Static SVG preview unavailable: Font has no embeddable bytes/);
+  assert.equal(previews.job, null);
+  previews.stop();
 });
-test('cancellation closes the embedded frame and rejects resources; stale chunks cannot complete another job', async () => {
-  const messages = [], previews = new api.Previews({ send: message => messages.push(message) }); let removed = 0;
+test('a missing slide reports materialization failure without creating a viewer', async () => {
+  const previews = new api.Previews({ document: {
+    querySelectorAll: () => [], createElement: () => assert.fail('Must not create an iframe'),
+  }, send() {} });
+  previews.materialize = async () => {};
+  await assert.rejects(previews.render(job('missing')), /filmstrip did not materialize/);
+});
+test('cancellation rejects resources; stale chunks cannot complete another job', async () => {
+  const messages = [], previews = new api.Previews({ send: message => messages.push(message) });
   previews.render = value => previews.read('https://docs.google.com/slides-images/a', value);
-  previews.frame = { remove() { removed++; } };
   previews.handle({ type: 'preview.request', requestId: 'old', slideId: 'a', deckId: 'deck' });
   const asset = messages[0]; assert.equal(asset.type, 'preview.asset');
   previews.handle({ type: 'preview.cancel', requestId: 'old' }); await settle();
   previews.handle({ type: 'preview.asset.result', requestId: 'old', assetId: asset.assetId, data: btoa('stale'), done: true });
-  assert.equal(previews.assets.size, 0); assert.equal(removed, 1); assert.equal(messages.filter(m => m.type === 'preview').length, 0);
+  assert.equal(previews.assets.size, 0); assert.equal(messages.filter(m => m.type === 'preview').length, 0);
   previews.stop();
 });
 test('replacing an in-progress request cannot publish its late image or error', async () => {
@@ -58,13 +69,6 @@ test('replacing an in-progress request cannot publish its late image or error', 
   previews.handle({ type: 'preview.request', requestId: 'new', slideId: 'a', deckId: 'deck' });
   resolves[0]({ dataUrl: 'old' }); resolves[1]({ dataUrl: 'new' }); await settle();
   assert.deepEqual(messages.map(m => m.requestId), ['new']); previews.stop();
-});
-test('embedded root identity must match the requested slide and exclude hidden loading views', () => {
-  const root = { children: [{ localName: 'g', id: 'wanted' }] };
-  const wrapper = { getAttribute: () => null, querySelector: selector => selector.includes('svgcontainer') ? root : null };
-  const document = { querySelectorAll: () => [wrapper], defaultView: { getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) } };
-  assert.equal(api.visibleRoot(document, 'wanted').root, root); assert.equal(api.visibleRoot(document, 'other'), null);
-  document.defaultView.getComputedStyle = () => ({ display: 'none' }); assert.equal(api.visibleRoot(document, 'wanted'), null);
 });
 test('local filesystem reads are scoped to the current document image directory', async () => {
   for (const value of ['filesystem:https://docs.google.com/persistent/docs/documents/other/image/a', 'filesystem:https://evil.example/persistent/docs/documents/deck/image/a', 'filesystem:https://docs.google.com/persistent/docs/documents/deck/image/../../other/image/a']) {

@@ -7,7 +7,6 @@ import { SvgAssets, sendPreviewAsset } from "./svg-assets.js";
 
 const googleExports = new GoogleExports();
 const svgAssets = new SvgAssets();
-const isPreviewViewer = url => { try { return new URL(url).searchParams.has("presenterPalSvg"); } catch { return false; } };
 
 const presentations = new Map();
 const decks = new Map();
@@ -121,7 +120,6 @@ function getPresentation(tabId) {
 
 chrome.runtime.onConnect.addListener(port => {
   if (port.name !== "presenter-pal-player") return;
-  if (isPreviewViewer(port.sender?.url)) { port.disconnect(); return; }
   const tabId = port.sender?.tab?.id;
   if (!Number.isInteger(tabId) || !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) { port.disconnect(); return; }
   const presentation = getPresentation(tabId);
@@ -173,7 +171,6 @@ chrome.runtime.onConnect.addListener(port => {
 
 chrome.runtime.onConnect.addListener(port => {
   if (["presenter-pal-player", "presenter-pal-svg-renderer"].includes(port.name)) return;
-  if (isPreviewViewer(port.sender?.url)) { port.disconnect(); return; }
   const tabId = port.sender?.tab?.id;
   if (port.name !== "presenter-pal" || !Number.isInteger(tabId) ||
     !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) {
