@@ -1,5 +1,7 @@
 (() => {
   const idPattern = /^[A-Za-z0-9_.-]{1,160}$/;
+  const snapshotLimit = 16 * 1024 * 1024;
+  const textSelector = 'text,tspan,textPath';
   function filmstrip(document, slideId) {
     const thumbs = Array.from(document.querySelectorAll('.punch-filmstrip-thumbnail[data-slide-page-id]'));
     const matches = thumbs.filter(node => node.getAttribute('data-slide-page-id') === slideId);
@@ -12,7 +14,7 @@
     if (![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0) throw new Error('Invalid filmstrip slide geometry.');
     return { root, wrapper: matches[0], document, box };
   }
-  function localImage(url, deckId, signal, kind = 'image') {
+  function readLocalResource(url, deckId, signal, kind = 'image') {
     const prefix = kind === 'font' ? 'filesystem:https://docs.google.com/persistent/docs/fonts/' : `filesystem:https://docs.google.com/persistent/docs/documents/${deckId}/image/`;
     let normalized; try { normalized = new URL(url.slice('filesystem:'.length)); } catch {}
     let filename; try { filename = decodeURIComponent(normalized?.pathname.slice(new URL(prefix.slice('filesystem:'.length)).pathname.length)); } catch {}
@@ -29,11 +31,11 @@
         done();
         try {
           const blob = request.response;
-          if (!blob || (request.status && request.status !== 200)) throw new Error('Local slide image is unavailable.');
+          if (!blob || (request.status && request.status !== 200)) throw new Error(`Local slide ${kind} is unavailable.`);
           resolve({ type: blob.type.split(';')[0], bytes: new Uint8Array(await blob.arrayBuffer()) });
         } catch (error) { reject(error); }
       };
-      request.onerror = request.ontimeout = () => { done(); reject(new Error('Local slide image could not be read.')); };
+      request.onerror = request.ontimeout = () => { done(); reject(new Error(`Local slide ${kind} could not be read.`)); };
       request.onabort = () => { done(); reject(new DOMException('Cancelled', 'AbortError')); };
       signal?.addEventListener('abort', abort, { once: true });
       if (signal?.aborted) { done(); reject(new DOMException('Cancelled', 'AbortError')); return; }
@@ -68,8 +70,9 @@
       else if (copy.querySelector('foreignObject')) throw new Error('A cached HTML thumbnail cannot be rendered without its original media geometry.');
       for (const style of copy.querySelectorAll('style')) style.remove();
       const read = url => this.read(url, job);
-      const faces = copy.querySelector('text,tspan,textPath') ? await this.renderer.fontFaces(document, read) : [];
-      if (this.fontSources && document === this.document && copy.querySelector('text,tspan,textPath')) {
+      const hasText = !!copy.querySelector(textSelector);
+      const faces = hasText ? await this.renderer.fontFaces(document, read) : [];
+      if (hasText && this.fontSources) {
         try {
           const captured = await this.fontSources.faces(this.renderer.fontFamilies(copy), signal); faces.push(...captured);
           if (captured.length) console.info('Presenter Pal captured fonts:', JSON.stringify(captured.map(face => ({ family: face.family, kind: face.kind, length: face.length }))));
@@ -77,7 +80,7 @@
         catch (error) { signal.throwIfAborted(); console.debug('Presenter Pal font source capture:', error.message); }
       }
       const packager = new this.renderer.Packager({ read, base: document.baseURI, fontFaces: faces,
-        readLocal: (url, kind) => localImage(url, job.deckId, signal, kind) });
+        readLocal: (url, kind) => readLocalResource(url, job.deckId, signal, kind) });
       // Captured FontFace sources supplement CSS rules with Google's exact bytes.
       await packager.fonts(copy); signal.throwIfAborted();
       await packager.inline(copy); signal.throwIfAborted();
@@ -98,15 +101,26 @@
           const root = this.renderer.snapshot(source.root, el => this.document.defaultView.getComputedStyle(el));
           const chars = root.outerHTML.length;
           // Bound retained clone memory; a materialized slide can still be read live.
-          if (chars > 16 * 1024 * 1024) continue;
-          if (this.snapshots.has(id)) { this.snapshotChars -= this.snapshots.get(id).chars; this.snapshots.delete(id); }
-          while (this.snapshotChars + chars > 16 * 1024 * 1024 && this.snapshots.size) {
-            const first = this.snapshots.keys().next().value; this.snapshotChars -= this.snapshots.get(first).chars; this.snapshots.delete(first);
+          if (chars > snapshotLimit) continue;
+          this.removeSnapshot(id);
+          while (this.snapshotChars + chars > snapshotLimit && this.snapshots.size) {
+            this.removeSnapshot(this.snapshots.keys().next().value);
           }
           this.snapshots.set(id, { root, wrapper: root, document: this.document, box: source.box, snapshot: true, signature, chars });
           this.snapshotChars += chars;
         } catch { /* An incomplete/loading thumbnail is never accepted as blank. */ }
       }
+    }
+    removeSnapshot(id) {
+      const snapshot = this.snapshots.get(id);
+      if (!snapshot) return;
+      this.snapshotChars -= snapshot.chars;
+      this.snapshots.delete(id);
+    }
+    clearSnapshots() {
+      this.snapshots.clear();
+      this.snapshotChars = 0;
+      this.hasWarmed = false;
     }
     async materialize(job) {
       if (this.warming) await this.warming.catch(() => {});
@@ -164,9 +178,9 @@
     }
     handle(message) {
       if (message.type === 'preview.cancel' && (!message.requestId || message.requestId === this.job?.requestId)) this.cancel();
-      if (message.type === 'preview.request' && idPattern.test(message.slideId) && /^[\w-]+$/.test(message.deckId) && /^(?:u\/\d+\/)?$/.test(message.account || '')) {
+      if (message.type === 'preview.request' && idPattern.test(message.slideId) && /^[\w-]+$/.test(message.deckId)) {
         if (this.job) this.cancel();
-        if (this.revision !== message.revision) { this.snapshots.clear(); this.snapshotChars = 0; this.hasWarmed = false; this.revision = message.revision; }
+        if (this.revision !== message.revision) { this.clearSnapshots(); this.revision = message.revision; }
         const job = { ...message, controller: new AbortController() }; this.job = job;
         this.render(job).then(result => {
           if (this.job === job) this.send({ type: 'preview', requestId: job.requestId, slideId: job.slideId, ...result });
@@ -176,25 +190,26 @@
           if (this.job === job) this.job = null;
         });
       }
-      if (message.type === 'preview.asset.result') {
-        const item = this.assets.get(message.assetId);
-        if (!item || message.requestId !== this.job?.requestId || item.requestId !== message.requestId) return;
-        if (message.error) { this.assets.delete(message.assetId); item.reject(new Error(message.error)); return; }
-        if (typeof message.data !== 'string' || message.data.length > 262144) { this.assets.delete(message.assetId); item.reject(new Error('Invalid slide resource chunk.')); return; }
-        item.chunks.push(Uint8Array.from(atob(message.data), character => character.charCodeAt(0)));
-        if (message.done) {
-          this.assets.delete(message.assetId);
-          const bytes = new Uint8Array(item.chunks.reduce((n, part) => n + part.length, 0)); let offset = 0;
-          for (const part of item.chunks) { bytes.set(part, offset); offset += part.length; }
-          item.resolve({ type: message.typeHint, bytes });
-        }
+      if (message.type === 'preview.asset.result') this.receiveAsset(message);
+    }
+    receiveAsset(message) {
+      const item = this.assets.get(message.assetId);
+      if (!item || message.requestId !== this.job?.requestId || item.requestId !== message.requestId) return;
+      if (message.error) { this.assets.delete(message.assetId); item.reject(new Error(message.error)); return; }
+      if (typeof message.data !== 'string' || message.data.length > 262144) { this.assets.delete(message.assetId); item.reject(new Error('Invalid slide resource chunk.')); return; }
+      item.chunks.push(Uint8Array.from(atob(message.data), character => character.charCodeAt(0)));
+      if (message.done) {
+        this.assets.delete(message.assetId);
+        const bytes = new Uint8Array(item.chunks.reduce((n, part) => n + part.length, 0)); let offset = 0;
+        for (const part of item.chunks) { bytes.set(part, offset); offset += part.length; }
+        item.resolve({ type: message.typeHint, bytes });
       }
     }
     cancel() {
       this.job?.controller.abort(); this.job = null;
       for (const item of this.assets.values()) item.reject(new Error('Slide rendering was cancelled.')); this.assets.clear();
     }
-    stop() { this.cancel(); this.snapshots.clear(); this.snapshotChars = 0; this.fontSources?.clear(); }
+    stop() { this.cancel(); this.clearSnapshots(); this.fontSources?.clear(); }
   }
-  globalThis.PresenterSvgPreviews = { Previews, filmstrip, localImage, create: send => /\/edit(?:$|\/)/.test(location.pathname) ? new Previews({ send }) : null };
+  globalThis.PresenterSvgPreviews = { Previews, filmstrip, readLocalResource, create: send => /\/edit(?:$|\/)/.test(location.pathname) ? new Previews({ send }) : null };
 })();

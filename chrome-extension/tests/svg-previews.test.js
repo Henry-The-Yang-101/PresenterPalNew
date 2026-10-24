@@ -14,7 +14,7 @@ function filmstripDocument(id = 'a') {
   const thumb = { getAttribute: () => id, querySelector: () => root };
   return { root, document: { baseURI: 'https://docs.google.com/presentation/d/deck/edit', querySelectorAll: () => [thumb], defaultView: { getComputedStyle() {} } } };
 }
-const job = id => ({ requestId: id, slideId: 'a', deckId: 'deck', slideNumber: 1, controller: new AbortController() });
+const job = id => ({ requestId: id, slideId: 'a', deckId: 'deck', controller: new AbortController() });
 test('filmstrip uses full authored page bounds instead of the rounded thumbnail viewport', () => {
   const h = filmstripDocument(), source = api.filmstrip(h.document, 'a');
   assert.equal(source.root, h.root); assert.equal(source.box.width / source.box.height, 16 / 9);
@@ -70,9 +70,43 @@ test('replacing an in-progress request cannot publish its late image or error', 
   resolves[0]({ dataUrl: 'old' }); resolves[1]({ dataUrl: 'new' }); await settle();
   assert.deepEqual(messages.map(m => m.requestId), ['new']); previews.stop();
 });
+test('asset chunks assemble only for their active preview request', async () => {
+  const messages = [], previews = new api.Previews({ send: message => messages.push(message) });
+  const request = job('active'); previews.job = request;
+  const pending = previews.read('https://fonts.gstatic.com/font.woff2', request);
+  const asset = messages[0];
+  const deliver = patch => previews.handle({ type: 'preview.asset.result', requestId: 'active',
+    assetId: asset.assetId, typeHint: 'font/woff2', data: btoa('ab'), done: false, ...patch });
+  deliver({ requestId: 'stale', done: true });
+  deliver({ assetId: 'unrelated', done: true });
+  deliver({}); deliver({ data: btoa('cd'), done: true });
+  const result = await pending;
+  assert.equal(result.type, 'font/woff2');
+  assert.deepEqual(Array.from(result.bytes), [97, 98, 99, 100]);
+  assert.equal(previews.assets.size, 0); previews.stop();
+});
+test('cached slide SVGs are reused within a revision and discarded after an edit or stop', async () => {
+  const previews = new api.Previews({ send() {} }); let rendered = 0;
+  previews.render = async () => {
+    if (!previews.snapshots.has('a')) {
+      rendered++; previews.snapshots.set('a', { chars: 10 }); previews.snapshotChars = 10;
+    }
+    previews.hasWarmed = true;
+    return { dataUrl: 'webp' };
+  };
+  const request = async revision => {
+    previews.handle({ type: 'preview.request', requestId: revision, revision, slideId: 'a', deckId: 'deck' });
+    await settle();
+  };
+  await request('first'); await request('first'); assert.equal(rendered, 1);
+  await request('edited'); assert.equal(rendered, 2); assert.equal(previews.snapshotChars, 10);
+  previews.stop(); assert.equal(previews.snapshots.size, 0); assert.equal(previews.snapshotChars, 0);
+  assert.equal(previews.hasWarmed, false);
+  await request('edited'); assert.equal(rendered, 3); previews.stop();
+});
 test('local filesystem reads are scoped to the current document image directory', async () => {
   for (const value of ['filesystem:https://docs.google.com/persistent/docs/documents/other/image/a', 'filesystem:https://evil.example/persistent/docs/documents/deck/image/a', 'filesystem:https://docs.google.com/persistent/docs/documents/deck/image/../../other/image/a']) {
-    await assert.rejects(api.localImage(value, 'deck', new AbortController().signal), /Unsupported local/);
+    await assert.rejects(api.readLocalResource(value, 'deck', new AbortController().signal), /Unsupported local/);
   }
 });
 test('local font and image directories cannot cross scopes or traverse encoded path separators', async () => {
@@ -80,7 +114,7 @@ test('local font and image directories cannot cross scopes or traverse encoded p
   for (const [url, kind] of [[base + 'fonts/Pacifico.ttf', 'image'], [base + 'documents/deck/image/a', 'font'],
     [base + 'fonts/../private/a', 'font'], [base + 'fonts/%2F..%2Fprivate', 'font'], [base + 'fonts/a?other=1', 'font'],
     [base + 'documents/deck/image/%2F..%2Fprivate', 'image']]) {
-    await assert.rejects(api.localImage(url, 'deck', new AbortController().signal, kind), /Unsupported local/);
+    await assert.rejects(api.readLocalResource(url, 'deck', new AbortController().signal, kind), /Unsupported local/);
   }
 });
 test('materialization uses the main-world hook once per revision without writing scroll position', async () => {

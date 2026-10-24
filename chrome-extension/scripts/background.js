@@ -90,7 +90,7 @@ function getDeck(tabId, deckId) {
       });
       return askEditor(tabId, { type:'editor.catalog', html });
     },
-    render: slideId => askEditor(tabId, { type: 'preview.request', deckId, slideId, revision: deck.serverRevision, slideNumber: deck.order.indexOf(slideId) + 1, account: new URL(deck.catalogUrl).pathname.match(/\/presentation\/(u\/\d+\/)/)?.[1] || '' }),
+    render: slideId => askEditor(tabId, { type: 'preview.request', deckId, slideId, revision: deck.serverRevision }),
     invalidate: () => invalidatePreviews(tabId),
     notify: (text, requestId, status = 'progress') => {
       if (connections.get(tabId)?.state.previewStatus !== text) connections.get(tabId)?.update({ previewStatus:text });
@@ -170,7 +170,7 @@ chrome.runtime.onConnect.addListener(port => {
 });
 
 chrome.runtime.onConnect.addListener(port => {
-  if (["presenter-pal-player", "presenter-pal-svg-renderer"].includes(port.name)) return;
+  if (port.name === "presenter-pal-player") return;
   const tabId = port.sender?.tab?.id;
   if (port.name !== "presenter-pal" || !Number.isInteger(tabId) ||
     !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) {
