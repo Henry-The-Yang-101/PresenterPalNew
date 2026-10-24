@@ -136,7 +136,7 @@ chrome.runtime.onConnect.addListener(port => {
       const job = jobs.get(message.requestId);
       if (!job || job.port !== port) return;
       if ((message.type === 'preview') !== (job.kind === 'preview.request')) return;
-      if (message.type === 'preview' && !message.error && (typeof message.dataUrl !== 'string' || message.dataUrl.length > 700000 || !message.dataUrl.startsWith('data:image/webp;base64,') || !Number.isInteger(message.width) || !Number.isInteger(message.height) || message.width < 1 || message.width > 800 || message.height < 1 || message.height > 1600)) { finishJob(message.requestId, new Error('The SVG renderer returned an invalid phone preview.')); return; }
+      if (message.type === 'preview' && !message.error && (typeof message.dataUrl !== 'string' || message.dataUrl.length > 700000 || !message.dataUrl.startsWith('data:image/webp;base64,') || !Number.isInteger(message.width) || !Number.isInteger(message.height) || message.width < 1 || message.width > 1600 || message.height < 1 || message.height > 1600)) { finishJob(message.requestId, new Error('The SVG renderer returned an invalid phone preview.')); return; }
       finishJob(message.requestId, message.error ? new Error(message.error) : null, message);
       return;
     }

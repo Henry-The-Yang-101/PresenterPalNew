@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('../scripts/background.js', import.meta.url), 'utf8');
+function harness() {
+  const listeners = [], sent = [];
+  let receive, deck;
+  const port = {
+    name: 'presenter-pal-player',
+    sender: { tab: { id: 1 }, url: 'https://docs.google.com/presentation/d/deck/edit' },
+    onMessage: { addListener: callback => { receive = callback; } },
+    onDisconnect: { addListener() {} }, postMessage: message => sent.push(message),
+    disconnect: () => assert.fail('The Slides editor port must be accepted'),
+  };
+  const context = vm.createContext({
+    URL, crypto, AbortController, setTimeout, clearTimeout, setInterval() {},
+    chrome: {
+      runtime: { onConnect: { addListener: callback => listeners.push(callback) } },
+      tabs: { onRemoved: { addListener() {} } },
+      storage: { session: { setAccessLevel: async () => {}, get: async () => ({}) } },
+    },
+    GoogleExports: class {}, SvgAssets: class {}, PresentationCoordinator: class {},
+    PresenterSlides: { idPattern: /^[\w-]+$/ },
+    PresenterConnection: class { restore() {} },
+    DeckSync: class {
+      constructor(options) { Object.assign(this, options); deck = this; }
+      snapshot() {}
+    },
+  });
+  // Keep the worker's real listeners and validation; stub network/Chrome services.
+  vm.runInContext(source.replace(/^import .*;\n/gm, ''), context);
+  listeners.forEach(listener => listener(port));
+  receive({ type: 'editor.snapshot', slides: [{ slideId: 'slide', signature: 'a'.repeat(64) }] });
+  return {
+    async render() {
+      await new Promise(resolve => setImmediate(resolve));
+      const pending = deck.render('slide');
+      return { pending, request: sent.at(-1) };
+    },
+    reply: message => receive(message), sent,
+  };
+}
+
+test('the worker accepts high-resolution renderer replies for every supported aspect ratio', async () => {
+  const h = harness();
+  for (const [width, height] of [[1600, 900], [1600, 1200], [1600, 1000], [1600, 1600], [900, 1600], [800, 450]]) {
+    const { pending, request } = await h.render();
+    h.reply({ type: 'preview', requestId: request.requestId, slideId: 'slide',
+      dataUrl: 'data:image/webp;base64,AQID', width, height });
+    const result = await pending;
+    assert.equal(result.width, width); assert.equal(result.height, height);
+  }
+});
+
+test('the worker still rejects out-of-bounds or malformed previews and cancels their jobs', async () => {
+  const h = harness();
+  for (const patch of [{ width: 1601 }, { height: 1601 }, { width: 0 }, { height: -1 },
+    { width: 900.5 }, { dataUrl: 'data:image/png;base64,AQID' }, { dataUrl: 'x'.repeat(700001) }]) {
+    const { pending, request } = await h.render();
+    h.reply({ type: 'preview', requestId: request.requestId, slideId: 'slide',
+      dataUrl: 'data:image/webp;base64,AQID', width: 1600, height: 900, ...patch });
+    await assert.rejects(pending, /invalid phone preview/);
+    assert.equal(h.sent.at(-1).type, 'preview.cancel');
+  }
+});
