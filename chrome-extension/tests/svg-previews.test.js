@@ -117,6 +117,53 @@ test('local font and image directories cannot cross scopes or traverse encoded p
     await assert.rejects(api.readLocalResource(url, 'deck', new AbortController().signal, kind), /Unsupported local/);
   }
 });
+test('pairing preloads thumbnails before previews and does not repeat for later edits', async () => {
+  const h = filmstripDocument(), later = filmstripDocument('later'), messages = [];
+  const visible = h.document.querySelectorAll(); h.document.querySelectorAll = () => visible;
+  const previews = new api.Previews({ document: h.document, send: message => messages.push(message) });
+  let finish, calls = 0, packaged = 0;
+  previews.renderFilmstrip = () => {
+    calls++;
+    return new Promise(resolve => { finish = () => { visible.push(...later.document.querySelectorAll()); resolve(); }; });
+  };
+  previews.package = async source => { packaged++; assert.equal(source.root, later.root); return { width: 1600, height: 900 }; };
+  previews.materialize = () => assert.fail('The later thumbnail should already be ready');
+  previews.handle({ type: 'editor.config', enabled: true });
+  previews.handle({ type: 'editor.config', enabled: true });
+  assert.equal(calls, 1); assert.equal(api.materializing, true);
+  // A phone that pairs quickly joins the startup task, never a partial SVG.
+  const rendering = previews.render({ ...job('request'), slideId: 'later' });
+  await settle(); assert.equal(packaged, 0); assert.equal(previews.snapshots.size, 0);
+  finish(); await rendering;
+  assert.equal(packaged, 1); assert.equal(api.materializing, false);
+  assert.equal(messages.filter(m => m.type === 'preview.warmed').length, 1);
+  previews.clearSnapshots(); // A later saved revision does not repeat startup work.
+  previews.handle({ type: 'editor.config', enabled: true });
+  assert.equal(calls, 1); previews.stop();
+});
+test('ending pairing cancels startup rendering and a new session can preload again', async () => {
+  const messages = [], previews = new api.Previews({ send: message => messages.push(message) });
+  let calls = 0;
+  previews.renderFilmstrip = signal => {
+    calls++;
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true }));
+  };
+  previews.handle({ type: 'editor.config', enabled: true });
+  const startup = previews.startup.promise;
+  previews.handle({ type: 'editor.config', enabled: false }); await startup;
+  assert.equal(api.materializing, false); assert.equal(previews.startup, null);
+  assert.equal(messages.length, 0);
+  previews.handle({ type: 'editor.config', enabled: true });
+  assert.equal(calls, 2);
+  const restarted = previews.startup.promise; previews.stop(); await restarted;
+});
+test('a failed startup hook resumes scanning and leaves on-demand preparation available', async () => {
+  const previews = new api.Previews({ send() {} });
+  previews.renderFilmstrip = async () => { throw new Error('Unsupported Slides build'); };
+  previews.handle({ type: 'editor.config', enabled: true }); await previews.startup.promise;
+  assert.equal(api.materializing, false); assert.equal(previews.hasWarmed, undefined);
+  previews.stop();
+});
 test('materialization uses the main-world hook once per revision without writing scroll position', async () => {
   const pane = { get scrollTop() { return 200; }, set scrollTop(_) { assert.fail('Must never scroll'); }, clientHeight: 100 };
   const messages = [], previews = new api.Previews({ document: { querySelector: () => pane }, send: message => messages.push(message) });

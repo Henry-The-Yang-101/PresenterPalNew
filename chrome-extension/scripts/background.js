@@ -80,8 +80,17 @@ function askEditor(tabId, message) {
 }
 function getDeck(tabId, deckId) {
   if (decks.has(tabId)) return decks.get(tabId);
+  let scheduled = false;
   const deck = new DeckSync({
     connection: connections.get(tabId),
+    wake: () => {
+      if (scheduled) return;
+      scheduled = true;
+      setTimeout(() => {
+        scheduled = false;
+        if (decks.get(tabId) === deck) deck.tick();
+      }, 0);
+    },
     catalog: async catalogUrl => {
       const url = new URL(catalogUrl);
       if (url.origin !== 'https://docs.google.com' || !url.pathname.includes(`/d/${deckId}/htmlpresent`)) throw new Error('Invalid Slides catalog');
@@ -130,6 +139,10 @@ chrome.runtime.onConnect.addListener(port => {
   });
   enqueue(() => getConnection(tabId)).catch(() => {});
   port.onMessage.addListener(message => {
+    if (message?.type === 'preview.warmed') {
+      if (editors.get(tabId) === port && connections.get(tabId)?.session) port.postMessage({ type: 'editor.scan' });
+      return;
+    }
     if (message?.type === 'preview.materialized') { const job = jobs.get(message.requestId); if (job?.port === port && job.kind === 'preview.request') port.postMessage({ type: 'editor.scan' }); return; }
     if (message?.type === 'preview.asset') { sendPreviewAsset({ jobs, assets: svgAssets, port, message }).catch(() => {}); return; }
     if (message?.type === 'preview' || message?.type === 'editor.catalog.result') {

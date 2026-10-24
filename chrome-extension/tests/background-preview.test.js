@@ -5,28 +5,33 @@ import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('../scripts/background.js', import.meta.url), 'utf8');
 function harness() {
-  const listeners = [], sent = [];
-  let receive, deck;
+  const listeners = [], sent = [], queued = [];
+  let receive, disconnected, deck, connection, ticks = 0;
   const port = {
     name: 'presenter-pal-player',
     sender: { tab: { id: 1 }, url: 'https://docs.google.com/presentation/d/deck/edit' },
     onMessage: { addListener: callback => { receive = callback; } },
-    onDisconnect: { addListener() {} }, postMessage: message => sent.push(message),
+    onDisconnect: { addListener: callback => { disconnected = callback; } }, postMessage: message => sent.push(message),
     disconnect: () => assert.fail('The Slides editor port must be accepted'),
   };
   const context = vm.createContext({
-    URL, crypto, AbortController, setTimeout, clearTimeout, setInterval() {},
+    URL, crypto, AbortController, clearTimeout, setInterval() {},
+    setTimeout: (callback, delay) => {
+      if (delay !== 0) return setTimeout(callback, delay);
+      queued.push(callback); return 0;
+    },
     chrome: {
       runtime: { onConnect: { addListener: callback => listeners.push(callback) } },
       tabs: { onRemoved: { addListener() {} } },
       storage: { session: { setAccessLevel: async () => {}, get: async () => ({}) } },
     },
-    GoogleExports: class {}, SvgAssets: class {}, PresentationCoordinator: class {},
+    GoogleExports: class {}, SvgAssets: class {}, PresentationCoordinator: class { disconnect() {} },
     PresenterSlides: { idPattern: /^[\w-]+$/ },
-    PresenterConnection: class { restore() {} },
+    PresenterConnection: class { constructor() { connection = this; } restore() {} },
     DeckSync: class {
       constructor(options) { Object.assign(this, options); deck = this; }
       snapshot() {}
+      tick() { ticks++; }
     },
   });
   // Keep the worker's real listeners and validation; stub network/Chrome services.
@@ -39,7 +44,9 @@ function harness() {
       const pending = deck.render('slide');
       return { pending, request: sent.at(-1) };
     },
-    reply: message => receive(message), sent,
+    reply: message => receive(message), sent, queued,
+    wake: () => deck.wake(), disconnect: () => disconnected(), ticks: () => ticks,
+    connection: () => connection,
   };
 }
 
@@ -64,4 +71,27 @@ test('the worker still rejects out-of-bounds or malformed previews and cancels t
     await assert.rejects(pending, /invalid phone preview/);
     assert.equal(h.sent.at(-1).type, 'preview.cancel');
   }
+});
+
+test('the worker coalesces immediate wakeups and ignores a disconnected deck', async () => {
+  const h = harness(), { pending, request } = await h.render();
+  h.reply({ type: 'preview', requestId: request.requestId, slideId: 'slide',
+    dataUrl: 'data:image/webp;base64,AQID', width: 1600, height: 900 });
+  await pending;
+  h.wake(); h.wake(); h.wake();
+  assert.equal(h.queued.length, 1);
+  h.queued.shift()(); assert.equal(h.ticks(), 1);
+  h.wake(); h.disconnect(); h.queued.shift()();
+  assert.equal(h.ticks(), 1);
+});
+
+test('startup completion scans only the current editor while a pairing session exists', async () => {
+  const h = harness(), { pending, request } = await h.render();
+  h.reply({ type: 'preview', requestId: request.requestId, slideId: 'slide',
+    dataUrl: 'data:image/webp;base64,AQID', width: 1600, height: 900 }); await pending;
+  const scans = () => h.sent.filter(m => m.type === 'editor.scan').length;
+  h.reply({ type: 'preview.warmed' }); assert.equal(scans(), 0);
+  h.connection().session = {};
+  h.reply({ type: 'preview.warmed' }); assert.equal(scans(), 1);
+  h.disconnect(); h.reply({ type: 'preview.warmed' }); assert.equal(scans(), 1);
 });

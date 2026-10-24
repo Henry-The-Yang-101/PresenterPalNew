@@ -19,6 +19,7 @@
     throw new Error('This Slides build has no recognized filmstrip renderer.');
   }
   async function render(signal) {
+    const started = Date.now();
     const pane = document.querySelector('.punch-filmstrip-scroll');
     if (!pane || pane.clientHeight <= 0) throw new Error('The filmstrip is unavailable.');
     const owner = controller(pane), view = owner.getOffset(), count = view.J();
@@ -56,7 +57,8 @@
     }
     signal.throwIfAborted();
     for (const thumb of thumbs) thumb.oQa();
-    console.info('Presenter Pal filmstrip hook:', JSON.stringify({ count, topBefore: top, topAfter: pane.scrollTop, leftBefore: left, leftAfter: pane.scrollLeft }));
+    console.info('Presenter Pal filmstrip hook:', JSON.stringify({ count, durationMs: Date.now() - started,
+      topBefore: top, topAfter: pane.scrollTop, leftBefore: left, leftAfter: pane.scrollLeft }));
     return { count };
   }
   let running;

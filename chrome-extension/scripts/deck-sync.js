@@ -8,8 +8,8 @@ const MAX_RATE_LIMIT_WAIT = 180_000;
 // manifest is authoritative for membership. Nothing is considered synchronized
 // until the phone acknowledges this exact challenge and complete manifest.
 export class DeckSync {
-  constructor({ connection, catalog, render, notify = () => {}, release = () => {}, invalidate = () => {}, now = Date.now }) {
-    Object.assign(this, { connection, catalog, render, notify, release, invalidate, now });
+  constructor({ connection, catalog, render, notify = () => {}, release = () => {}, invalidate = () => {}, wake = () => {}, now = Date.now }) {
+    Object.assign(this, { connection, catalog, render, notify, release, invalidate, wake, now });
     this.entries = new Map(); this.order = []; this.fingerprints = new Map(); this.generation = 0;
     this.saved = false; this.catalogDue = Infinity; this.manifest = null; this.pending = []; this.gate = null;
     this.notesDue = Infinity;
@@ -51,10 +51,11 @@ export class DeckSync {
     if (this.connection.sendNotes?.(this.notes.payload)) this.notesSent = this.notes.signature;
   }
   setNotes(value) {
-    if (!Array.isArray(value.notes) || value.notes.length !== value.slides.length || !value.notes.every(n => typeof n === 'string')) return;
+    if (!Array.isArray(value.notes) || value.notes.length !== value.slides.length || !value.notes.every(n => typeof n === 'string')) return false;
     const payload = notesPayload(this.deckId, value.slides, value.notes);
     this.notes = { payload, signature: JSON.stringify(payload) };
     this.sendNotes();
+    return true;
   }
   async refreshNotes() {
     if (this.notesBusy || this.rateLimitAttempts >= MAX_RATE_LIMIT_ATTEMPTS || (this.error && this.rateLimitDeadline) ||
@@ -87,7 +88,7 @@ export class DeckSync {
     }
   }
   async refreshCatalog() {
-    const generation = this.generation;
+    const generation = this.generation, saves = this.saves;
     const value = await this.catalog(this.catalogUrl);
     if (generation !== this.generation || this.error) return false;
     if (!value.slides.length || value.slides.length > MAX_SLIDES || new Set(value.slides).size !== value.slides.length) throw new Error('This deck exceeds the 500-slide preview limit or its slide list is incomplete.');
@@ -107,7 +108,7 @@ export class DeckSync {
     }
     this.order = value.slides; this.serverRevision = value.revision; this.catalogDue = Infinity;
     this.manifestDue = true;
-    this.setNotes(value);
+    if (this.setNotes(value) && this.saves === saves) this.notesDue = Infinity;
     this.exportsSucceeded();
     return true;
   }
@@ -184,7 +185,9 @@ export class DeckSync {
       return;
     }
     this.sendNotes();
-    await this.refreshNotes();
+    // A pending catalog refresh includes notes. Do not download it once for
+    // notes and immediately again for slide order/revision.
+    if (this.catalogDue === Infinity) await this.refreshNotes();
     if (this.busy || this.error) return;
     if (this.rateLimitAttempts >= MAX_RATE_LIMIT_ATTEMPTS || this.now() < (this.retryAt ?? 0) ||
         (this.rateLimitDeadline && this.now() >= this.rateLimitDeadline)) {
@@ -192,6 +195,7 @@ export class DeckSync {
     }
     this.busy = true;
     const gate = this.gate, generation = this.generation;
+    let progressed = false;
     try {
       if (!this.saved || !this.catalogUrl) { this.notify('Waiting for Google Slides to finish saving…', this.gate?.requestId); return; }
       if (this.catalogDue !== Infinity) {
@@ -208,6 +212,7 @@ export class DeckSync {
         Object.assign(entry, { bytes, contentHash, width:result.width, height:result.height, dirty:false });
         this.exportsSucceeded();
         this.manifestDue = true;
+        progressed = true;
         return;
       }
       if (this.order.some(id => this.entries.get(id).dirty)) return;
@@ -219,6 +224,7 @@ export class DeckSync {
         // The transfer pump sends a fresh final challenge after draining the
         // current batch. Only that challenge can mark the gate verified.
         this.manifestDue = true;
+        progressed = true;
       }
       if (!this.connection.state.peerConnected) {
         this.notify('Connect the paired phone to finish synchronizing previews.', this.gate?.requestId); return;
@@ -232,7 +238,12 @@ export class DeckSync {
         this.exportWait();
       } else this.fail(error.message || 'Preview synchronization failed. Cancel and retry.');
     }
-    finally { this.busy = false; }
+    finally {
+      this.busy = false;
+      // Keep one serial renderer, but start its next job as soon as this one
+      // finishes instead of waiting for the periodic timeout/debounce poll.
+      if (progressed) this.wake();
+    }
   }
   receive(event) {
     const p = event.payload, m = this.manifest;
@@ -241,8 +252,11 @@ export class DeckSync {
     if (event.type === 'previews.request' && p.manifestHash === m.manifestHash && Array.isArray(p.hashes) &&
         p.hashes.length <= MAX_SLIDES && p.hashes.every(h => m.slides.some(s => s.contentHash === h))) {
       this.pending = [...new Set(p.hashes)]; this.inFlight = null; this.ready = false; this.lastProgress = this.now();
+      this.wake();
     }
-    if (event.type === 'previews.received' && p.contentHash === this.inFlight) { this.inFlight = null; this.lastProgress = this.now(); }
+    if (event.type === 'previews.received' && p.contentHash === this.inFlight) {
+      this.inFlight = null; this.lastProgress = this.now(); this.wake();
+    }
     if (event.type === 'previews.ready' && p.manifestHash === m.manifestHash && !this.inFlight && !this.pending.length &&
         m.slides.every(s => s.contentHash) && !this.order.some(id => this.entries.get(id).dirty) && this.catalogDue === Infinity) {
       this.ready = true;

@@ -122,6 +122,29 @@
       this.snapshotChars = 0;
       this.hasWarmed = false;
     }
+    prewarm() {
+      // Pairing starts before the phone can request previews. Use that time
+      // to load Google's off-screen thumbnails, without caching a revision
+      // that the saved catalog has not verified yet.
+      if (this.startupAttempted || this.job || this.warming) return;
+      this.startupAttempted = true;
+      const startup = { controller: new AbortController() };
+      this.startup = startup;
+      globalThis.PresenterSvgPreviews.materializing = true;
+      startup.promise = (async () => {
+        try {
+          await this.renderFilmstrip(startup.controller.signal);
+        } catch (error) {
+          if (!startup.controller.signal.aborted) console.debug('Presenter Pal startup thumbnails:', error.message);
+        } finally {
+          if (this.startup === startup) {
+            this.startup = null;
+            globalThis.PresenterSvgPreviews.materializing = false;
+            if (!startup.controller.signal.aborted) this.send({ type: 'preview.warmed' });
+          }
+        }
+      })();
+    }
     async materialize(job) {
       if (this.warming) await this.warming.catch(() => {});
       const signal = job.controller.signal; signal.throwIfAborted();
@@ -165,6 +188,11 @@
       });
     }
     async render(job) {
+      const started = Date.now();
+      // A quick pairing can finish before startup rendering does. Join the
+      // same bounded task rather than racing Google's partially drawn SVGs.
+      await this.startup?.promise;
+      job.controller.signal.throwIfAborted();
       let candidate;
       try { candidate = filmstrip(this.document, job.slideId); }
       catch {
@@ -172,11 +200,17 @@
         if (!candidate) { await this.materialize(job); candidate = this.snapshots.get(job.slideId); }
         if (!candidate) throw new Error('The filmstrip did not materialize this slide.');
       }
+      const packagedAt = Date.now();
       const result = await this.package(candidate, job);
       console.info('Presenter Pal preview source:', 'filmstrip', job.slideId);
+      console.info('Presenter Pal preview timings:', JSON.stringify({ slideId: job.slideId,
+        sourceMs: packagedAt - started, renderMs: Date.now() - packagedAt, totalMs: Date.now() - started }));
       return { ...result, source: 'filmstrip' };
     }
     handle(message) {
+      if (message.type === 'editor.config') {
+        if (message.enabled) this.prewarm(); else this.stop();
+      }
       if (message.type === 'preview.cancel' && (!message.requestId || message.requestId === this.job?.requestId)) this.cancel();
       if (message.type === 'preview.request' && idPattern.test(message.slideId) && /^[\w-]+$/.test(message.deckId)) {
         if (this.job) this.cancel();
@@ -209,7 +243,11 @@
       this.job?.controller.abort(); this.job = null;
       for (const item of this.assets.values()) item.reject(new Error('Slide rendering was cancelled.')); this.assets.clear();
     }
-    stop() { this.cancel(); this.clearSnapshots(); this.fontSources?.clear(); }
+    stop() {
+      this.startup?.controller.abort();
+      this.startupAttempted = false;
+      this.cancel(); this.clearSnapshots(); this.fontSources?.clear();
+    }
   }
   globalThis.PresenterSvgPreviews = { Previews, filmstrip, readLocalResource, create: send => /\/edit(?:$|\/)/.test(location.pathname) ? new Previews({ send }) : null };
 })();

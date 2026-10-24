@@ -133,6 +133,33 @@ encoded by the existing preview-codec.js. Output fits within 1600x1600 pixels:
 the existing backend/mobile validators. The 511 KiB image / 512 KiB full frame,
 32 MiB phone deck and 500-slide limits remain unchanged.
 
+The serial renderer and single transfer pump continue on completed work and phone
+receipts, using one coalesced zero-delay timer per paired tab. The 250 ms periodic
+poll is retained for save/debounce deadlines, cooldowns and connection timeouts;
+it no longer imposes a four-slides-per-second render ceiling. Requests still wait
+for the preceding image's receipt, batches retain their manifest until drained,
+and final readiness still requires saved-deck verification and the matching phone
+acknowledgement. A pending catalog fetch also supplies notes without a separate
+notes-only request. Saves occurring during that fetch retain their later refresh.
+
+The first enabled pairing configuration starts a bounded thumbnail preload,
+before the phone is approved and before the first preview request. This overlaps
+Google's thumbnail work with pairing, the initial edit debounce and catalog
+lookup, instead of waiting until the first missing thumbnail (often around 15).
+A quick pairing joins the same startup task before reading a preview; it never
+accepts a partially drawn slide to improve throughput. Startup does not retain
+unverified revision snapshots. Its completion requests a fresh editor scan.
+Only the current editor with an existing session may request that scan.
+
+Startup runs once per pairing session and is cancelled on session end/disconnect.
+Later edits retain on-demand materialization and revision-bound caches. If startup
+fails or thumbnails are later virtualized again, a missing slide still uses the
+existing bounded hook and cache path. Hook logs include their own duration, and
+each preview logs source acquisition and render durations, which remain meaningful
+when console collection timestamps are batched. Google's thumbnail work is not
+eliminated: a slow preload can still delay the first preview. Live startup timing
+after extension reload remains to be measured.
+
 ## Practical limits
 
 This is a prototype against Google's undocumented viewer DOM, not an independent
@@ -169,6 +196,14 @@ references, resource host/path/redirect restrictions, cancellation, spoofed/stal
 ports, chunked messages, large sources, aspect ratios and existing phone frames.
 Actual browser image decoding and fidelity require live Chrome testing; record
 results below separately from these unit checks.
+
+A controlled scheduler simulation compared the previous and updated DeckSync
+using 66 slides, six unique image payloads, 40 ms simulated renders, 50 ms network
+round trips and 80 ms catalog loads. The complete gated flow took 16,692 ms before
+and 3,301 ms after, with one active renderer and six images transferred in each
+run. It excludes the initial edit debounce, real SVG/WebP work, Google thumbnail
+materialization, physical phone decoding and production networking. This isolates
+the removed scheduling delay; it is not a live end-to-end speed estimate.
 
 Live Chrome validation on 2026-10-23 after extension reload used the existing
 backend and `verify-presentation.mjs` simulated phone. All 66 slides rendered

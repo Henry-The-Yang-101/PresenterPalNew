@@ -81,6 +81,12 @@ to materialize missing thumbnails without scrolling or selecting slides; its
 temporary range override is restored before yielding to user input. Missing
 thumbnails or unreadable resources produce a preparation error. No preview
 iframe, tab/window, per-slide SVG export, or debugger is used.
+The first pairing configuration starts thumbnail loading while the phone is
+being connected, overlapping the initial save debounce and catalog lookup.
+Preview creation joins this bounded startup task if it is still running, so it
+does not reach partially drawn off-screen slides midway through the batch.
+Startup loading runs once per pairing session; later edits retain on-demand
+rendering. Ending pairing or disconnecting cancels startup work.
 An early FontFace hook records the exact programmatic font URLs/bytes Google
 loads, supplementing CSS font rules. Captured font descriptors and source bytes
 are embedded into the SVG; browser-local fonts and images use separate scoped
@@ -102,9 +108,12 @@ and image hashes. The phone requests only missing content hashes, so rearranging
 duplicating, or deleting slides does not resend unchanged images. Export/render
 jobs are serial. One asynchronous transfer pump per paired tab publishes prepared
 batches and sends images while exports are awaiting Google, rendering, or cooling
-down. It uses the existing timer and WebSocket, with one image awaiting a phone
-receipt at a time; it creates no worker per preview. A batch drains before its
-manifest is replaced. The worker holds at most 32 MiB
+down. Render completion, phone image requests and receipts schedule one coalesced
+continuation immediately, rather than waiting for the 250 ms poll. The poll remains
+for debounce deadlines, retries and stalled-connection detection. One image awaits
+a phone receipt at a time; there is no worker per preview. A batch drains before its
+manifest is replaced. Catalog refreshes supply notes and slide order together,
+avoiding a redundant notes-only download. The worker holds at most 32 MiB
 of preview bytes per tab; decks beyond 500 slides or that budget fail explicitly.
 The backend relays bytes without an image cache or preview HTTP routes.
 
