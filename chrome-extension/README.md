@@ -81,6 +81,10 @@ to materialize missing thumbnails without scrolling or selecting slides; its
 temporary range override is restored before yielding to user input. Missing
 thumbnails or unreadable resources produce a preparation error. No preview
 iframe, tab/window, per-slide SVG export, or debugger is used.
+Preview clones include only the authored `filmstrip-slide-*` group, its ancestor
+transforms/clips and SVG definitions. Editor decorations such as the skipped-slide
+grey overlay and crossed-out-eye icon are excluded before caching and packaging.
+Skipped slides keep their existing place in the synchronized deck.
 Controller discovery checks scroll-listener ownership and viewport/thumbnail
 relationships rather than relying on Closure's generated property name. Verified
 adapters support the legacy `w8/lb/oQa` and current `L8/kb/IQa` operations. A deck

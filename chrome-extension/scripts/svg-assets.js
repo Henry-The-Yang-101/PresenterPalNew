@@ -6,7 +6,9 @@ export function assetUrl(value) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port ||
       !(host === 'docs.google.com' || host.endsWith('.googleusercontent.com') ||
         ['fonts.gstatic.com', 'fonts.googleapis.com', 'i.ytimg.com'].includes(host))) {
-    throw new Error('A slide dependency is on an unsupported resource host.');
+    // Identify the rejected endpoint without exposing signed paths, query
+    // parameters, fragments or credentials in UI/logs (also applies to redirects).
+    throw new Error(`A slide dependency is on an unsupported resource host (${url.protocol}//${url.host}).`);
   }
   // Never expose a general authenticated Google Docs fetch proxy.
   if (host === 'docs.google.com' && !/^\/(?:u\/\d+\/)?(?:slides-images(?:-rt)?|drawings\/d\/[^/]+\/image)\//.test(url.pathname)) {

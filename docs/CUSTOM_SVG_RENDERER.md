@@ -49,6 +49,12 @@ output resolution. The authored background path supplies the true slide bounds;
 using the rounded thumbnail viewBox would slightly crop/distort the page.
 Computed styles are captured before cloning and normal WebP encoding produces
 a preview fitted within 1600x1600 pixels without changing its aspect ratio.
+Clones are scoped to the exact authored slide group and its ancestor chain,
+preserving sibling SVG definitions. This excludes editor-only sibling overlays,
+including the grey skipped-slide scrim and Google's `hide_slide.png` marker.
+The live editor and deck membership remain unchanged. Authored images still go
+through normal resource validation; rejected endpoints are reported without
+signed paths, query strings, fragments or credentials.
 
 Before the first preview of each saved revision or replacement pane,
 `filmstrip-hook.js` validates completion in Slides' MAIN JavaScript world. An

@@ -57,3 +57,15 @@ test('owned preview resources use bounded chunks and stop publishing after inval
   messages.length = 0; assets.read = async () => { jobs.clear(); return { type: 'image/png', bytes: new Uint8Array(10) }; };
   await sendPreviewAsset({ jobs, assets, port, message }); assert.equal(messages.length, 0);
 });
+
+test('blocked-resource errors identify the endpoint without revealing credentials or signed URLs', async () => {
+  assert.throws(() => assetUrl('https://secret-user:secret-pass@blocked.example/private-path?token=private-token#private-fragment'), error => {
+    assert.match(error.message, /unsupported resource host \(https:\/\/blocked.example\)/);
+    assert.doesNotMatch(error.message, /secret-user|secret-pass|private-/); return true;
+  });
+  const assets = new SvgAssets({ fetcher: async () => new Response(null, { status: 302,
+    headers: { location: 'https://redirected.example/private-path?token=private-token' } }) });
+  await assert.rejects(assets.read(url), error => {
+    assert.match(error.message, /https:\/\/redirected.example/); assert.doesNotMatch(error.message, /private-/); return true;
+  });
+});

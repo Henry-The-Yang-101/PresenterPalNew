@@ -54,7 +54,7 @@
   }
   // Copy the browser-resolved presentation properties before detaching. Geometry
   // stays in SVG user units; viewport CSS (width/height/position) is not copied.
-  function snapshot(root, style = node => getComputedStyle(node)) {
+  function snapshot(root, style = node => getComputedStyle(node), contentId) {
     const copy = root.cloneNode(true), original = elements(root), clones = elements(copy);
     const usedIds = new Set(original.filter(node => node.localName === 'use').map(node => getHref(node)).filter(value => value?.startsWith('#')).map(value => value.slice(1)));
     const contextual = node => {
@@ -89,7 +89,24 @@
         clone.style.removeProperty('clip-path');
       }
     }
+    if (contentId) scopeSlide(copy, contentId);
     return copy;
+  }
+  function scopeSlide(root, contentId) {
+    const matches = elements(root).filter(node => node.localName === 'g' && node.getAttribute('id') === contentId);
+    if (matches.length !== 1) throw new Error('The authored slide group is missing or ambiguous.');
+    // Filmstrip SVGs also contain editor decorations outside this group, e.g.
+    // the skipped-slide scrim and hide_slide.png eye icon. Keep the authored
+    // scene, its ancestor transforms/clips, and sibling SVG definitions only.
+    const definitions = new Set(['defs', 'style', 'clippath', 'mask', 'lineargradient', 'radialgradient', 'pattern', 'filter', 'marker', 'symbol']);
+    for (let current = matches[0]; current !== root; current = current.parentNode) {
+      const parent = current.parentNode;
+      if (!parent) throw new Error('The authored slide group is detached.');
+      for (const sibling of Array.from(parent.childNodes)) {
+        if (sibling !== current && !definitions.has(sibling.localName?.toLowerCase())) parent.removeChild(sibling);
+      }
+    }
+    return root;
   }
   class Packager {
     constructor({ read, base, fontFaces = [], readLocal }) {
@@ -303,5 +320,5 @@
       return await globalThis.PresenterPreviewCodec.encode(canvas, makeCanvas);
     } finally { URL.revokeObjectURL(url); }
   }
-  globalThis.PresenterSvgRenderer = { snapshot, Packager, rasterize, fontFaces, fontFamilies, cssUrls, parse, dataUrl, posterImage, posters };
+  globalThis.PresenterSvgRenderer = { snapshot, scopeSlide, Packager, rasterize, fontFaces, fontFamilies, cssUrls, parse, dataUrl, posterImage, posters };
 })();

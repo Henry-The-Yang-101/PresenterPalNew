@@ -12,7 +12,7 @@
     if (!root || background?.localName !== 'path') throw new Error('The filmstrip has no complete slide geometry.');
     const box = background.getBBox();
     if (![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0) throw new Error('Invalid filmstrip slide geometry.');
-    return { root, wrapper: matches[0], document, box };
+    return { root, wrapper: matches[0], document, box, contentId: group.id };
   }
   function readLocalResource(url, deckId, signal, kind = 'image') {
     const prefix = kind === 'font' ? 'filesystem:https://docs.google.com/persistent/docs/fonts/' : `filesystem:https://docs.google.com/persistent/docs/documents/${deckId}/image/`;
@@ -64,7 +64,7 @@
     }
     async package(source, job) {
       const { root, document, wrapper, box } = source, signal = job.controller.signal;
-      const before = root.outerHTML, copy = source.snapshot ? root.cloneNode(true) : this.renderer.snapshot(root, node => document.defaultView.getComputedStyle(node));
+      const before = root.outerHTML, copy = source.snapshot ? root.cloneNode(true) : this.renderer.snapshot(root, node => document.defaultView.getComputedStyle(node), source.contentId);
       if (box) copy.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`);
       if (!source.snapshot) this.renderer.posters(root, copy, wrapper);
       else if (copy.querySelector('foreignObject')) throw new Error('A cached HTML thumbnail cannot be rendered without its original media geometry.');
@@ -98,7 +98,7 @@
         try {
           const source = filmstrip(this.document, id), signature = source.root.outerHTML;
           if (this.snapshots.get(id)?.signature === signature) continue;
-          const root = this.renderer.snapshot(source.root, el => this.document.defaultView.getComputedStyle(el));
+          const root = this.renderer.snapshot(source.root, el => this.document.defaultView.getComputedStyle(el), source.contentId);
           const chars = root.outerHTML.length;
           // Bound retained clone memory; a materialized slide can still be read live.
           if (chars > snapshotLimit) continue;

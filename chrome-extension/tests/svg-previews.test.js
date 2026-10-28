@@ -24,7 +24,7 @@ test('direct filmstrip rendering packages resources at slide geometry without cr
   const h = filmstripDocument(), attributes = new Map(), calls = [];
   const copy = { setAttribute: (key, value) => attributes.set(key, value), querySelectorAll: () => [], querySelector: () => false };
   const previews = new api.Previews({ document: h.document, send() {}, renderer: {
-    snapshot: () => copy, posters() {},
+    snapshot: (root, style, contentId) => { assert.equal(contentId, 'filmstrip-slide-0-a'); return copy; }, posters() {},
     Packager: class { async inline() { calls.push('resources'); } async fonts() { calls.push('fonts'); } },
     rasterize: async value => { assert.equal(value, copy); return { dataUrl: 'webp', width: 800, height: 450 }; },
   } });
@@ -32,6 +32,14 @@ test('direct filmstrip rendering packages resources at slide geometry without cr
   const result = await previews.render(job('request'));
   assert.equal(result.source, 'filmstrip'); assert.equal(attributes.get('viewBox'), '0 0 365760 205740');
   assert.deepEqual(calls, ['validated', 'fonts', 'resources']);
+});
+test('revision snapshots scope clones to the authored slide group before caching', async () => {
+  const h = filmstripDocument(), ids = [];
+  const previews = new api.Previews({ document: h.document, send() {}, renderer: {
+    snapshot: (root, style, contentId) => { ids.push(contentId); return { outerHTML: '<svg/>' }; },
+  } });
+  await previews.captureFilmstrip(new AbortController().signal);
+  assert.deepEqual(ids, ['filmstrip-slide-0-a']); assert.equal(previews.snapshots.get('a').snapshot, true);
 });
 test('unavailable font/image bytes report the failure without creating a viewer', async () => {
   const h = filmstripDocument(), messages = [];

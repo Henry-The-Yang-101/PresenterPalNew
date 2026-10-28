@@ -116,3 +116,32 @@ test('embedded nested SVGs cannot carry scripts, HTML, doctypes or dangling depe
   const root = svg(`<image href="${nested}"/>`); await new Packager({ base }).inline(root);
   const result = atob(root.firstChild.getAttribute('href').split(',')[1]); assert.doesNotMatch(result, /<script/); assert.match(result, /<path/);
 });
+
+test('filmstrip snapshots omit skipped-slide editor decorations while retaining the authored scene and definitions', async () => {
+  const root = svg('<defs><clipPath id="viewport"><rect width="960" height="540"/></clipPath></defs><g transform="scale(.5)" clip-path="url(#viewport)"><defs><linearGradient id="paint"><stop stop-color="red"/></linearGradient></defs><g id="filmstrip-slide-4-slide-a"><path fill="url(#paint)" d="M0 0H960V540H0Z"/><image href="https://lh3.googleusercontent.com/authored-image"/></g><g id="skipped-overlay"><path fill="gray" opacity=".5" d="M0 0H960V540H0Z"/><g><image href="//ssl.gstatic.com/docs/presentations/images/hide_slide.png"/></g></g></g>');
+  const before = serialize(root), copy = context.PresenterSvgRenderer.snapshot(root, () => null, 'filmstrip-slide-4-slide-a');
+  const requests = [];
+  await new Packager({ base, read: async value => { requests.push(value); return item('pixels', 'image/png'); } }).inline(copy);
+  assert.deepEqual(requests, ['https://lh3.googleusercontent.com/authored-image']);
+  const output = serialize(copy);
+  assert.doesNotMatch(output, /hide_slide|skipped-overlay|fill="gray"/);
+  assert.match(output, /filmstrip-slide-4-slide-a/); assert.match(output, /scale\(.5\)/);
+  assert.match(output, /clipPath id="viewport"/); assert.match(output, /linearGradient id="paint"/);
+  assert.match(output, /data:image\/png;base64/);
+  assert.equal(serialize(root), before); // The editor's skipped marker remains untouched.
+});
+test('a URL authored inside the slide is retained even if it resembles an editor decoration', async () => {
+  const root = svg('<g id="filmstrip-slide-0-slide-a"><path d="M0 0H10V10Z"/><image href="https://ssl.gstatic.com/docs/presentations/images/hide_slide.png"/></g>');
+  const copy = context.PresenterSvgRenderer.snapshot(root, () => null, 'filmstrip-slide-0-slide-a');
+  await assert.rejects(new Packager({ base, read: () => { throw new Error('Authored asset must still pass host validation'); } }).inline(copy), /Authored asset/);
+});
+test('scoping a snapshot refuses missing or duplicate authored groups', () => {
+  for (const content of ['<g id="other"/>', '<g id="slide"/><g id="slide"/>']) {
+    assert.throws(() => context.PresenterSvgRenderer.snapshot(svg(content), () => null, 'slide'), /missing or ambiguous/);
+  }
+});
+test('nested authored groups with the filmstrip prefix stay inside the exact slide scope', () => {
+  const root = svg('<g><g id="filmstrip-slide-4-slide-a"><path d="M0 0H10V10Z"/><g id="filmstrip-slide-4-slide-a-bg"/><g id="filmstrip-slide-4-shape"><text>Authored text</text></g></g><g id="overlay"><image href="//ssl.gstatic.com/docs/presentations/images/hide_slide.png"/></g></g>');
+  const copy = context.PresenterSvgRenderer.snapshot(root, () => null, 'filmstrip-slide-4-slide-a'), output = serialize(copy);
+  assert.match(output, /filmstrip-slide-4-slide-a-bg/); assert.match(output, /Authored text/); assert.doesNotMatch(output, /hide_slide|overlay/);
+});
