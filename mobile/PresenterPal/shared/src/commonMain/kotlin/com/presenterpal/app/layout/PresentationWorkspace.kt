@@ -71,44 +71,44 @@ fun PresentationWorkspace(
                     if (!state.choosingLayout) placeable.placeRelative(0, 0)
                 }
             }) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = state::showPicker) {
-                    Icon(Lucide.PanelsTopLeft, null, Modifier.size(18.dp), tint = GlassInk)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Layouts", color = GlassInk)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = state::showPicker) {
+                        Icon(Lucide.PanelsTopLeft, null, Modifier.size(18.dp), tint = GlassInk)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Layouts", color = GlassInk)
+                    }
+                    Text(layout.name, Modifier.weight(1f).padding(end = 8.dp), color = MutedInk,
+                        style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End)
                 }
-                Text(layout.name, Modifier.weight(1f).padding(end = 8.dp), color = MutedInk,
-                    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End)
-            }
-            Column(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                layout.slots.forEachIndexed { index, slot ->
-                    val widget = widgets.find { it.id == assignments[index] && slot.widgetSize in it.supportedSizes }
-                    GlassPanel(Modifier.weight(slot.quarters.toFloat()).fillMaxWidth()) {
-                        if (widget == null) {
-                            Column(Modifier.fillMaxSize().clickable(role = Role.Button,
-                                onClickLabel = "Choose widget for slot ${index + 1}", onClick = { editingSlot = index }),
-                                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Lucide.Plus, null, Modifier.size(24.dp), tint = MutedInk)
-                                Spacer(Modifier.height(4.dp))
-                                Text("Add widget", color = GlassInk, style = MaterialTheme.typography.titleSmall)
-                                Text("Slot ${index + 1}", color = MutedInk, style = MaterialTheme.typography.labelSmall)
-                            }
-                        } else {
-                            Column(Modifier.fillMaxSize()) {
-                                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                                    .clickable(role = Role.Button, onClickLabel = "Change ${widget.displayName}", onClick = { editingSlot = index })
-                                    .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(widget.displayName, Modifier.weight(1f), color = MutedInk, style = MaterialTheme.typography.labelMedium)
-                                    Icon(Lucide.ChevronDown, "Change widget in slot ${index + 1}", Modifier.size(16.dp), tint = MutedInk)
+                Column(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    layout.slots.forEachIndexed { index, slot ->
+                        val widget = widgets.find { it.id == assignments[index] && slot.widgetSize in it.supportedSizes }
+                        GlassPanel(Modifier.weight(slot.quarters.toFloat()).fillMaxWidth()) {
+                            if (widget == null) {
+                                Column(Modifier.fillMaxSize().clickable(role = Role.Button,
+                                    onClickLabel = "Choose widget for slot ${index + 1}", onClick = { editingSlot = index }),
+                                    verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Lucide.Plus, null, Modifier.size(24.dp), tint = MutedInk)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("Add widget", color = GlassInk, style = MaterialTheme.typography.titleSmall)
+                                    Text("Slot ${index + 1}", color = MutedInk, style = MaterialTheme.typography.labelSmall)
                                 }
-                                // Identity changes dispose the old widget's local state, including timer jobs.
-                                key(layout.id, index, widget.id) { widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth()) }
+                            } else {
+                                Column(Modifier.fillMaxSize()) {
+                                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                        .clickable(role = Role.Button, onClickLabel = "Change ${widget.displayName}", onClick = { editingSlot = index })
+                                        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(widget.displayName, Modifier.weight(1f), color = MutedInk, style = MaterialTheme.typography.labelMedium)
+                                        Icon(Lucide.ChevronDown, "Change widget in slot ${index + 1}", Modifier.size(16.dp), tint = MutedInk)
+                                    }
+                                    // Identity changes dispose the old widget's local state, including timer jobs.
+                                    key(layout.id, index, widget.id) { widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth()) }
+                                }
                             }
                         }
                     }
                 }
-            }
             }
             if (state.choosingLayout) LayoutPicker(state, Modifier.fillMaxSize())
         }

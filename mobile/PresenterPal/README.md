@@ -1,6 +1,6 @@
 Presenter Pal's Kotlin Multiplatform app targets Android and iOS. It opens with
 four-digit code entry, authenticates its phone WebSocket with the deployed backend,
-shows the matching phrase for Chrome approval, and opens the existing widget UI
+shows the matching phrase for Chrome approval, and opens the layout picker
 only after approval. Saved pairing is revalidated when the app restarts.
 
 Below **Connected to desktop**, the shared UI shows **presentation started** or
@@ -22,7 +22,7 @@ slideshow starts it explicitly shows the first slide for preview/cache testing.
 Full size preserves the rotated preview; half size includes real thumbnails.
 The Slide Gallery widget is a vertically scrollable, three-column grid of the
 entire manifest, with slide numbers, a current-slide outline and a live cache
-count. Both widgets are available by cycling the existing harness widget button,
+count. Both widgets are available from each layout slot’s widget chooser,
 in full, half and quarter sizes, immediately after pairing approval. Pending
 images show placeholders. Speaker notes remain sample content.
 
@@ -49,6 +49,29 @@ The shared implementation is in `shared/src/commonMain/kotlin/com/presenterpal/a
     the [iosMain](./shared/src/iosMain/kotlin) folder would be the right place for such calls.
     Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./shared/src/jvmMain/kotlin)
     folder is the appropriate location.
+
+### Choosing a presenting layout
+
+After pairing approval, swipe the horizontal filmstrip or use its arrows to cycle
+through eight layouts: full screen, equal halves, half/quarter/quarter,
+quarter/three-quarters, three-quarters/quarter, quarter/half/quarter,
+quarter/quarter/half, and four equal quarters. Tap **Use this layout** to open it.
+New layouts have empty slots; tap **Add widget** to choose a supported widget.
+Tap a populated slot’s name to replace or remove its widget.
+
+**Layouts** returns to the picker. Each layout keeps its own widget assignments
+while the paired workspace is open, including across temporary connection loss.
+Browsing the picker and canceling keeps the current widget instances alive.
+Changing layouts retains assignments but recreates widget contents, so local
+widget state (such as a running timer) is not retained across layout changes.
+Configurations participate in Compose saved-state restoration; they are not a
+persistent preset library across sessions or cold iOS launches.
+
+The top-right trash button asks for confirmation before clearing the current
+layout only. Connection and slideshow status stay at the top; **End session**
+is in the adjacent session menu. Slots have 8 dp outer spacing and gaps. A
+three-quarter-height slot uses the existing half-size widget rendering in the
+larger area, preserving the shared widget-size contract.
 
 ### Running the apps
 
