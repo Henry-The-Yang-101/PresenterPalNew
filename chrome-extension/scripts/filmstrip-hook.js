@@ -10,7 +10,6 @@
   const adapters = [
     { id: 'filmstrip-w8', update: 'w8', complete: 'lb', commit: 'oQa' },
     { id: 'filmstrip-L8', update: 'L8', complete: 'kb', commit: 'IQa' },
-    { id: 'filmstrip-L8-KQa', update: 'L8', complete: 'kb', commit: 'KQa' },
   ];
   // Verified buffered-SVG commit operation, with minified member names captured
   // rather than assumed. Match the entire body: never trial-call candidate
@@ -118,26 +117,21 @@
       }
       const thumbs = Object.values(owner.thumbnails);
       if (reports.length < 2) reports.push(thumbs[0]);
+      const failed = [];
       for (const adapter of adapters) {
         if (typeof owner[adapter.update] !== 'function') { checks.add(`${adapter.id}: controller.${adapter.update} missing`); continue; }
         const problem = thumbs.map(thumb => thumbnailProblem(thumb, pane, adapter)).find(Boolean);
-        if (problem) {
-          checks.add(`${adapter.id}: ${problem}`);
-          // This fallback changes only the commit method. Drawing and true
-          // completion must still match the verified adapter's J/kb or J/lb.
-          if (typeof methods(thumbs[0]).get(adapter.commit) !== 'function') {
-            for (const variant of renamedCommit(thumbs, pane, adapter)) {
-              // Known commit-name variants can discover the same renamed method.
-              // Count that implementation once, while retaining genuinely distinct matches.
-              if (!matches.some(match => match.owner === owner && match.adapter.update === variant.update &&
-                  match.adapter.complete === variant.complete && match.adapter.commit === variant.commit)) {
-                matches.push({ pane, owner, view, adapter: variant, count: view.J() });
-              }
-            }
-          }
-          continue;
-        }
+        if (problem) { checks.add(`${adapter.id}: ${problem}`); failed.push(adapter); continue; }
         matches.push({ pane, owner, view, adapter, count: view.J() });
+      }
+      // The renamed-commit search changes only the commit method; drawing and true completion
+      // must still match the verified adapter's J/kb or J/lb. It is a last resort: a verified
+      // adapter that matches this controller outright makes it unnecessary.
+      if (!matches.some(match => match.owner === owner)) {
+        for (const adapter of failed) {
+          if (typeof methods(thumbs[0]).get(adapter.commit) === 'function') continue;
+          for (const variant of renamedCommit(thumbs, pane, adapter)) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
+        }
       }
     }
     if (matches.length > 1) fail('AMBIGUOUS_CONTROLLER', 'More than one supported filmstrip renderer matched; rendering was stopped.');
