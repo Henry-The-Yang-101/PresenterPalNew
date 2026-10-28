@@ -4,7 +4,9 @@ export const MAX_DECK_BYTES = 32 * 1024 * 1024;
 export const MAX_SLIDES = 500;
 export const hash = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
 export function canonicalManifest(deckId, slides) {
-  return `presenter-previews-v1\n${deckId}\n` + slides.map(s => `${s.slideId}\t${s.contentHash ?? '-'}\t${s.width ?? 0}\t${s.height ?? 0}\t${s.byteLength ?? 0}\n`).join('');
+  // Omitted/false preserves the original contract. A true flag participates
+  // in the manifest hash so stale skip metadata cannot acknowledge readiness.
+  return `presenter-previews-v1\n${deckId}\n` + slides.map(s => `${s.slideId}\t${s.contentHash ?? '-'}\t${s.width ?? 0}\t${s.height ?? 0}\t${s.byteLength ?? 0}${s.isSkipped === true ? '\tskipped' : ''}\n`).join('');
 }
 export async function makeManifest(deckId, slides) {
   return { deckId, syncId: crypto.randomUUID(), manifestHash: await hash(new TextEncoder().encode(canonicalManifest(deckId, slides))), slides };

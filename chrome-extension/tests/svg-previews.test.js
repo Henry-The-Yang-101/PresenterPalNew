@@ -269,3 +269,18 @@ test('bridge ignores other frames, origins and stale tokens and cancels an abort
   deliver({ data: { type: 'presenter-pal:filmstrip-render:result', id: sent.at(-1).id, count: 66 } }); await next;
   assert.equal(listeners.size, 0);
 });
+
+test('font capture precedes CSS discovery and both receive only the slide font families', async () => {
+  const h = filmstripDocument(), calls = [], captured = { family: 'Needed', src: 'url("data:font/woff2;base64,YQ==")' };
+  const copy = { setAttribute() {}, querySelectorAll: () => [], querySelector: () => true };
+  const previews = new api.Previews({ document: h.document, send() {}, fontSources: {
+    faces: async families => { assert.deepEqual(families, ['needed']); calls.push('captured'); return [captured]; },
+  }, renderer: {
+    snapshot: () => copy, posters() {}, fontFamilies: () => ['needed'],
+    fontFaces: async (document, read, families) => { assert.equal(document, h.document); assert.deepEqual(families, ['needed']); calls.push('css'); return []; },
+    Packager: class { constructor({ fontFaces }) { assert.equal(fontFaces[0], captured); } async fonts() {} async inline() {} },
+    rasterize: async () => ({ dataUrl: 'webp' }),
+  } });
+  await previews.package(api.filmstrip(h.document, 'a'), job('fonts'));
+  assert.deepEqual(calls, ['captured', 'css']);
+});

@@ -14,6 +14,20 @@ fun packetFixture(sync: String = "sync", bytes: ByteArray = previewFixture()): B
     return "PPW1".toByteArray() + ByteBuffer.allocate(4).putInt(header.size).array() + header + bytes
 }
 class PresentationStoreTest {
+    @Test fun `skip status is relayed and bound to the manifest hash while legacy defaults remain valid`() {
+        val original = manifestFixture(slides = listOf(PreviewEntry("slide")))
+        assertEquals("presenter-previews-v1\ndeck\nslide\t-\t0\t0\t0\n", original.canonical())
+        val skipped = manifestFixture(slides = listOf(PreviewEntry("slide", isSkipped = true)))
+        assertEquals("presenter-previews-v1\ndeck\nslide\t-\t0\t0\t0\tskipped\n", skipped.canonical())
+        assertNotEquals(original.manifestHash, skipped.manifestHash)
+        assertFailsWith<ConnectionFailure> { original.copy(slides = skipped.slides).validate() }
+        skipped.validate()
+        val event = protocolJson.decodeFromString<ConnectionEvent>(protocolJson.encodeToString(
+            ConnectionEvent("previews.manifest", skipped.event("session"))))
+        assertTrue(event.payload.slides!!.single().isSkipped)
+        val legacy = protocolJson.decodeFromString<PreviewEntry>("""{"slideId":"slide"}""")
+        assertFalse(legacy.isSkipped)
+    }
     @Test fun `static WebP variants and packet integrity are validated`() {
         for (kind in listOf("lossy", "lossless", "alpha")) {
             val bytes = javaClass.getResourceAsStream("/preview-$kind.webp")!!.readBytes()

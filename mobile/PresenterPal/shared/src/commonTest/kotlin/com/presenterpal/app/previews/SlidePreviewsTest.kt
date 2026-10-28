@@ -8,6 +8,33 @@ class SlidePreviewsTest {
     private val deck = SlidePreviewDeck("deck", listOf("a", "b", "c").map { SlidePreview(it, 800, 450) })
 
     @Test
+    fun nextPreviewSkipsConsecutiveSlidesAndTrailingSkippedSlidesEndThePresentation() {
+        val slides = listOf("a", "b", "c", "d", "e").map { SlidePreview(it, 800, 450, isSkipped = it in listOf("b", "c", "e")) }
+        val previews = SlidePreviews(SlidePreviewDeck("deck", slides), true, ObservedSlide("deck", "a"))
+        assertEquals("d", previews.next?.slideId)
+        assertEquals("End of presentation", previews.copy(observed = ObservedSlide("deck", "d")).nextLabel)
+        assertNull(previews.copy(observed = ObservedSlide("deck", "d")).next)
+        // Direct selection still shows skipped content and resumes the normal order.
+        val selectedSkipped = previews.copy(observed = ObservedSlide("deck", "b"))
+        assertEquals("b", selectedSkipped.current?.slideId)
+        assertEquals("d", selectedSkipped.next?.slideId)
+        assertEquals(5, previews.deck.slides.size)
+        assertEquals(4, previews.deck.slides.indexOf(previews.next) + 1)
+        val allSkipped = previews.copy(deck = previews.deck.copy(slides = slides.map { it.copy(isSkipped = true) }))
+        assertNull(allSkipped.next)
+    }
+
+    @Test
+    fun nextPreviewRecomputesWhenSkipFlagsOrDeckOrderChange() {
+        val previews = SlidePreviews(deck, true, ObservedSlide("deck", "a"))
+        val skipped = previews.copy(deck = deck.copy(slides = deck.slides.map { it.copy(isSkipped = it.slideId == "b") }))
+        assertEquals("c", skipped.next?.slideId)
+        assertEquals("b", skipped.copy(deck = deck).next?.slideId)
+        val reordered = skipped.copy(deck = skipped.deck.copy(slides = skipped.deck.slides.reversed()), observed = ObservedSlide("deck", "c"))
+        assertEquals("a", reordered.next?.slideId)
+    }
+
+    @Test
     fun firstSlideIsLabelledBeforePresentingAndDoesNotInventAnActiveSlide() {
         val previews = SlidePreviews(deck)
         assertEquals("a", previews.next?.slideId)

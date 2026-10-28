@@ -14,11 +14,12 @@ fun validHash(hash: String) = hash.matches(Regex("[a-f0-9]{64}"))
 private fun invalidPreview(): Nothing = throw ConnectionFailure(400, "invalid_preview", "Invalid bounded static WebP preview")
 
 @Serializable
-data class PreviewEntry(val slideId: String, val contentHash: String? = null, val width: Int = 0, val height: Int = 0, val byteLength: Int = 0)
+data class PreviewEntry(val slideId: String, val contentHash: String? = null, val width: Int = 0, val height: Int = 0, val byteLength: Int = 0,
+    val isSkipped: Boolean = false)
 @Serializable
 data class PreviewManifest(val deckId: String, val syncId: String, val manifestHash: String, val slides: List<PreviewEntry>) {
     fun canonical() = "presenter-previews-v1\n$deckId\n" + slides.joinToString("") {
-        "${it.slideId}\t${it.contentHash ?: "-"}\t${it.width}\t${it.height}\t${it.byteLength}\n"
+        "${it.slideId}\t${it.contentHash ?: "-"}\t${it.width}\t${it.height}\t${it.byteLength}${if (it.isSkipped) "\tskipped" else ""}\n"
     }
     fun validate(): PreviewManifest {
         if (!validPresentationId(deckId) || !validPresentationId(syncId) || !validHash(manifestHash) ||

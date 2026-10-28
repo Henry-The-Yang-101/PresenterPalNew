@@ -119,7 +119,8 @@
       }
       if (url.protocol === 'filesystem:' && this.readLocal) return this.readLocal(url.href, kind);
       if (url.protocol !== 'https:') throw new Error('Unsupported slide dependency URL scheme.');
-      return this.read(url.href);
+      try { return await this.read(url.href); }
+      catch (error) { throw new Error(`Slide ${kind} dependency failed: ${error.message}`); }
     }
     async resource(value, base, kind = 'image', chain = []) {
       const local = fragment(value, base); if (local) return local;
@@ -236,28 +237,46 @@
       style.textContent = rules.join('\n'); root.insertBefore(style, root.firstChild);
     }
   }
-  async function fontFaces(document, read) {
+  async function fontFaces(document, read, families) {
+    const normalize = family => family.trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+    const wanted = families ? new Set(families.map(normalize)) : null;
     const faces = [], seen = new Set();
+    if (wanted && !wanted.size) return faces;
     async function rules(list, base) {
       for (const rule of Array.from(list)) {
-        if (rule.type === 5) faces.push({ family: rule.style.getPropertyValue('font-family').replace(/^['"]|['"]$/g, ''), src: rule.style.getPropertyValue('src'),
-          weight: rule.style.getPropertyValue('font-weight'), style: rule.style.getPropertyValue('font-style'), stretch: rule.style.getPropertyValue('font-stretch'), range: rule.style.getPropertyValue('unicode-range'), base });
+        if (rule.type === 5) {
+          const family = rule.style.getPropertyValue('font-family').trim().replace(/^['"]|['"]$/g, '');
+          if (!wanted || wanted.has(normalize(family))) faces.push({ family, src: rule.style.getPropertyValue('src'),
+            weight: rule.style.getPropertyValue('font-weight'), style: rule.style.getPropertyValue('font-style'), stretch: rule.style.getPropertyValue('font-stretch'), range: rule.style.getPropertyValue('unicode-range'), base });
+        }
         else if (rule.type === 3 && rule.href) await sheet(rule.styleSheet, new URL(rule.href, base).href);
         else if (rule.cssRules) await rules(rule.cssRules, base);
       }
     }
     async function sheet(sheet, base) {
       if (seen.has(base)) return; seen.add(base);
-      try { await rules(sheet.cssRules, base); }
+      let list;
+      try { list = sheet.cssRules; }
       catch (error) {
         if (error.name !== 'SecurityError') throw error;
-        const item = await read(base);
+        // A cross-origin editor/account/extension stylesheet is not a slide
+        // dependency. Never send arbitrary inaccessible CSS to the asset broker.
+        // Only the explicit Google Fonts CSS endpoint can be downloaded, and
+        // its family query must name a font used by this slide.
+        let url; try { url = new URL(base); } catch { return; }
+        if (url.origin !== 'https://fonts.googleapis.com' || url.username || url.password || url.port || !/^\/css2?$/.test(url.pathname)) return;
+        const requested = url.searchParams.getAll('family').flatMap(value => value.split('|').map(part => normalize(part.split(':')[0])));
+        if (wanted && !requested.some(family => wanted.has(family))) return;
+        let item;
+        try { item = await read(url.href); }
+        catch (cause) { throw new Error(`Slide font stylesheet dependency failed: ${cause.message}`); }
         if (item.type !== 'text/css') throw new Error('A font stylesheet could not be loaded.');
         const source = new TextDecoder().decode(item.bytes);
         if (/@import/i.test(source)) throw new Error('An inaccessible font stylesheet contains unsupported imports.');
         const parsed = new CSSStyleSheet(); parsed.replaceSync(source);
-        await rules(parsed.cssRules, base);
+        list = parsed.cssRules;
       }
+      await rules(list, base);
     }
     for (const sheetValue of Array.from(document.styleSheets)) await sheet(sheetValue, sheetValue.href || document.baseURI + `#sheet-${seen.size}`);
     return faces;

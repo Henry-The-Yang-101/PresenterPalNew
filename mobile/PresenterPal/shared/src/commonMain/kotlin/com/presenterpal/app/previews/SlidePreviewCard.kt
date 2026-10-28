@@ -56,5 +56,10 @@ fun SlidePreviewCard(
             Text(if (image != null) "Loading preview…" else emptyLabel,
                 color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
         }
+        if (slide?.isSkipped == true) {
+            Text("Skipped", color = Color.White, fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                    .background(Color(0xCC333333), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 2.dp))
+        }
     }
 }

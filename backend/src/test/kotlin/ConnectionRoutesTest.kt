@@ -369,7 +369,7 @@ class ConnectionRoutesTest {
         publish(state.copy(seq = 1, slideNumber = 4)) // Duplicate/old snapshot is ignored.
         pair.phone.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
         assertEquals("heartbeat.ack", pair.phone.nextEvent().type)
-        val manifest = manifestFixture()
+        val manifest = manifestFixture().let { manifestFixture(slides = it.slides.map { slide -> slide.copy(isSkipped = true) }) }
         pair.desktop.send(Frame.Text("""{"v":1,"type":"previews.manifest","payload":${protocolJson.encodeToString(manifest)}}"""))
         assertEquals(manifest.event(pair.session.sessionId), pair.phone.nextEvent().payload)
         val request = PreviewRequest(manifest.syncId, manifest.manifestHash, listOf(manifest.slides[0].contentHash!!))

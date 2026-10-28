@@ -20,6 +20,13 @@
       if (sawUnsaved && isSaved(label)) { sawUnsaved = false; saves++; scan(true); }
     }) : null;
     const fingerprint = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2,'0')).join('');
+    function skipStatus(thumbnail) {
+      // Google's preview viewport has an empty title for normal slides and a
+      // localized skip tooltip for skipped ones. Other titles (e.g. Animation)
+      // and authored SVG content are outside this exact editor-owned marker.
+      const marker = thumbnail.querySelector(':scope > g[clip-path] > title');
+      return marker ? marker.textContent.trim().length > 0 : undefined;
+    }
     async function scan(force = false) {
       if (globalThis.PresenterSvgPreviews?.materializing) return;
       if (stopped || !document.querySelector('#punch-start-presentation-left')) return;
@@ -33,7 +40,7 @@
       try {
         const elements = [...document.querySelectorAll('.punch-filmstrip-thumbnail[data-slide-page-id]')]
           .sort((a,b) => Number(a.querySelector('.punch-filmstrip-thumbnail-pagenumber')?.textContent) - Number(b.querySelector('.punch-filmstrip-thumbnail-pagenumber')?.textContent));
-        const slides = await Promise.all(elements.map(async el => ({ slideId: el.getAttribute('data-slide-page-id'),
+        const slides = await Promise.all(elements.map(async el => ({ slideId: el.getAttribute('data-slide-page-id'), isSkipped: skipStatus(el),
           signature: await fingerprint(el.querySelector('svg')?.outerHTML ?? el.textContent) })));
         const catalogUrl = document.querySelector('#punch-html-viewer-link')?.href;
         const indicator = document.querySelector('#docs-save-indicator-badge');
@@ -44,7 +51,7 @@
         const saved = isSaved(indicator?.getAttribute('aria-label'));
         const value = JSON.stringify({ slides, saved, saves, catalogUrl });
         if (value !== previous || force) {
-          previous = value; send({ type: 'editor.snapshot', slides, saved, saves, catalogUrl, revision: ++revision });
+          previous = value; send({ type: 'editor.snapshot', slides, saved, saves, catalogUrl, skipMetadata: true, revision: ++revision });
         }
       } finally { scanning = false; }
     }

@@ -10,6 +10,18 @@ preview HTTP endpoints. Never include credentials or routing fields in preview m
 
 A deck is identified by `deckId`, each slide by Google's stable `slideId`. Array
 order in the manifest is the complete saved deck order (including skipped slides).
+Each entry may carry `isSkipped: true` (omitted/false means included in normal
+slideshow navigation). The editor reads this from Google's thumbnail viewport
+tooltip, including thumbnails materialized by the existing filmstrip hook. Missing
+offscreen markers retain their last known status until materialization; the
+extension withholds manifests until every slide's status is known. Skip/unskip
+updates invalidate the manifest challenge; they never remove a slide from the deck.
+The phone's Next Slide preview finds the next non-skipped slide after the observed
+current ID, or shows End of presentation when none remains. Galleries retain
+original slide numbers, show a Skipped badge, and allow intentional direct jumps.
+The current preview and speaker notes still follow the observed ID even when a
+skipped slide was explicitly selected. Native next/previous controls continue to
+own animation steps and skip behavior.
 Do not infer the active slide from the array: use observed `presentation.state`.
 A duplicate slide has a new ID but may reuse the same image hash. Deletions remove
 IDs from the manifest; reorder changes the array only. The manifest replaces all
@@ -62,6 +74,14 @@ presenter-previews-v1\n
 <slideId>\t<contentHash or ->\t<width>\t<height>\t<byteLength>\n
 ...in manifest order...
 ```
+
+For an entry with `isSkipped: true`, append the literal TAB plus `skipped`
+immediately before that entry's LF (`...<byteLength>\tskipped\n`). Omitted/false
+adds no suffix, preserving the original hash for decks without skipped slides.
+Skip metadata is included in the manifest hash, independently of the WebP content
+hash; cached image bytes can be reused when only skip status changes. Updated
+extension, backend and phone builds are required for skipped-slide metadata;
+older consumers cannot validate the hash of a manifest containing skipped slides.
 
 IDs contain only ASCII letters, digits, `.`, `_`, `-` (1–160 characters). Numeric
 fields use ordinary base-10 integers with no padding. A pending/dirty slide is

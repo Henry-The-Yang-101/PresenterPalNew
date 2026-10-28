@@ -71,14 +71,15 @@
       for (const style of copy.querySelectorAll('style')) style.remove();
       const read = url => this.read(url, job);
       const hasText = !!copy.querySelector(textSelector);
-      const faces = hasText ? await this.renderer.fontFaces(document, read) : [];
+      const families = hasText ? this.renderer.fontFamilies(copy) : [], faces = [];
       if (hasText && this.fontSources) {
         try {
-          const captured = await this.fontSources.faces(this.renderer.fontFamilies(copy), signal); faces.push(...captured);
+          const captured = await this.fontSources.faces(families, signal); faces.push(...captured);
           if (captured.length) console.info('Presenter Pal captured fonts:', JSON.stringify(captured.map(face => ({ family: face.family, kind: face.kind, length: face.length }))));
         }
         catch (error) { signal.throwIfAborted(); console.debug('Presenter Pal font source capture:', error.message); }
       }
+      if (hasText) faces.unshift(...await this.renderer.fontFaces(document, read, families));
       const packager = new this.renderer.Packager({ read, base: document.baseURI, fontFaces: faces,
         readLocal: (url, kind) => readLocalResource(url, job.deckId, signal, kind) });
       // Captured FontFace sources supplement CSS rules with Google's exact bytes.

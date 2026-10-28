@@ -17,7 +17,9 @@ images, verifies SHA-256, static WebP structure, dimensions and native decoding,
 then acknowledges each image and the complete cache. The cache stays in memory,
 is bounded to 32 MiB/500 slides, and survives reconnects within a pairing.
 The socket accepts 512 KiB messages. The Next Slide widget displays the cached
-image following the observed current slide ID in saved deck order. Before the
+image following the observed current slide ID in saved deck order, ignoring
+slides marked skipped. If all remaining slides are skipped it shows End of
+presentation. Before the
 slideshow starts it explicitly shows the first slide for preview/cache testing.
 Full size preserves the rotated preview; half size includes real thumbnails.
 The Slide Gallery widget is a vertically scrollable, three-column grid of the
@@ -26,8 +28,12 @@ count. Both widgets are available from each layout slot’s widget chooser,
 in full, half and quarter sizes, immediately after pairing approval. Pending
 images show placeholders. Speaker notes remain sample content.
 
-The current backend does not publish a separate next-slide ID or skipped-slide
-metadata, so Next Slide follows saved manifest order (including skipped slides).
+Skip status is synchronized as `isSkipped` in the preview manifest and included
+in its hash. The gallery and thumbnail filmstrips retain skipped slides, show a
+Skipped badge, and preserve original slide numbers and intentional direct jumps.
+Current-slide previews and notes continue to follow the desktop's observed slide,
+including a skipped slide selected directly. Skip/unskip updates reuse cached
+image bytes. Use updated extension, backend and phone builds together.
 It never uses phone navigation commands as confirmation of the current slide.
 Only visible widget images are decoded; encoded bytes are shared by content hash.
 Gallery scrolling, observed next-slide updates, and cache reuse for fresh
