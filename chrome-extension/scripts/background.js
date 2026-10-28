@@ -161,7 +161,8 @@ chrome.runtime.onConnect.addListener(port => {
       return;
     }
     if (message?.type === 'editor.snapshot' && Array.isArray(message.slides) && message.slides.length <= 10_000 &&
-        message.slides.every(s => globalThis.PresenterSlides.idPattern.test(s.slideId) && /^[a-f0-9]{64}$/.test(s.signature))) {
+        message.slides.every(s => globalThis.PresenterSlides.idPattern.test(s.slideId) && /^[a-f0-9]{64}$/.test(s.signature) &&
+          (s.isSkipped === undefined || typeof s.isSkipped === 'boolean'))) {
       enqueue(async () => {
         const connection = await getConnection(tabId);
         if (editors.has(tabId) && editors.get(tabId) !== port) return;

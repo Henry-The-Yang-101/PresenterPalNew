@@ -20,6 +20,61 @@ function harness() {
 }
 const ready = sync => sync.receive({type:'previews.ready',payload:{syncId:sync.manifest.syncId,manifestHash:sync.manifest.manifestHash}});
 
+test('skip and unskip updates bind readiness without rendering or transferring cached images', async () => {
+  const h = harness(); h.advance(3000); await h.tick(3); ready(h.sync);
+  const first = h.sync.manifest, renders = h.renders.length;
+  const snapshot = isSkipped => h.sync.snapshot({ slides: [
+    { slideId: 'a', signature: 'a', isSkipped: false }, { slideId: 'b', signature: 'b', isSkipped },
+  ], saved: true, catalogUrl: 'https://docs.google.com/catalog' });
+  snapshot(true); h.advance(3000); await h.tick(2);
+  const skipped = h.sync.manifest;
+  assert.deepEqual(skipped.slides.map(s => s.slideId), ['a', 'b']);
+  assert.equal(skipped.slides[1].isSkipped, true);
+  assert.notEqual(skipped.manifestHash, first.manifestHash);
+  assert.equal(skipped.slides[1].contentHash, first.slides[1].contentHash);
+  h.sync.receive({ type: 'previews.ready', payload: { syncId: skipped.syncId, manifestHash: first.manifestHash } });
+  assert.equal(h.sync.ready, false);
+  ready(h.sync); assert.equal(h.sync.ready, true);
+  // An unmaterialized marker cannot clear the last known skip flag.
+  snapshot(undefined); h.advance(3000); await h.tick(2);
+  assert.equal(h.sync.manifest.slides[1].isSkipped, true);
+  snapshot(false); h.advance(3000); await h.tick(2);
+  assert.equal(h.sync.manifest.slides[1].isSkipped, undefined);
+  assert.equal(h.sync.manifest.manifestHash, first.manifestHash);
+  assert.equal(h.renders.length, renders);
+  assert.equal(h.binary.length, 0);
+});
+
+test('skip canonicalization is additive and distinguishes metadata from image content', async () => {
+  const normal = [{ slideId: 'slide', contentHash: null, width: 0, height: 0, byteLength: 0 }];
+  assert.equal(canonicalManifest('deck', normal), 'presenter-previews-v1\ndeck\nslide\t-\t0\t0\t0\n');
+  assert.equal(canonicalManifest('deck', normal.map(s => ({ ...s, isSkipped: false }))), canonicalManifest('deck', normal));
+  assert.equal(canonicalManifest('deck', normal.map(s => ({ ...s, isSkipped: true }))),
+    'presenter-previews-v1\ndeck\nslide\t-\t0\t0\t0\tskipped\n');
+});
+
+test('a skip-aware editor cannot publish a deck before every offscreen marker is known', async () => {
+  const h = harness();
+  h.sync.snapshot({ skipMetadata: true, slides: [
+    { slideId: 'a', signature: 'a', isSkipped: false }, { slideId: 'b', signature: 'b' },
+  ], saved: true, catalogUrl: 'https://docs.google.com/catalog' });
+  h.advance(3000); await h.tick(2);
+  assert.equal(h.sync.manifest, null);
+  h.sync.snapshot({ skipMetadata: true, slides: [
+    { slideId: 'a', signature: 'a', isSkipped: false }, { slideId: 'b', signature: 'b', isSkipped: true },
+  ], saved: true, catalogUrl: 'https://docs.google.com/catalog' });
+  h.advance(3000); await h.tick(2);
+  assert.equal(h.sync.manifest.slides[1].isSkipped, true);
+
+  const missing = harness();
+  missing.sync.snapshot({ skipMetadata: true, slides: [
+    { slideId: 'a', signature: 'a', isSkipped: false }, { slideId: 'b', signature: 'b' },
+  ], saved: true, catalogUrl: 'https://docs.google.com/catalog' });
+  missing.advance(3000); await missing.tick(4);
+  assert.match(missing.sync.error, /skip status for every slide/);
+  assert.equal(missing.sync.manifest, null);
+});
+
 test('encoding starts at 100 and steps by five using exact binary byte budget',async()=>{
   const qualities=[];
   const canvas={width:800,height:450,toBlob(cb,type,q){qualities.push(q);cb(new Blob([new Uint8Array(q>.9?MAX_IMAGE_BYTES+1:MAX_IMAGE_BYTES)],{type}));}};

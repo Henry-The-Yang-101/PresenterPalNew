@@ -14,7 +14,7 @@ test('editor progress stays quiet until Present, iframe shortcut gates, and visu
     dispatchEvent(e){dispatched.push(e.type);}
   }
   const button=new Element(), root={append:el=>overlays.push(el)};
-  const thumbs=[3,1,2].map(n=>({getAttribute:()=>`slide-${n}`,querySelector:sel=>sel==='svg'?{outerHTML:`<svg>${n}</svg>`}:{textContent:String(n)}}));
+  const thumbs=[3,1,2].map(n=>({getAttribute:()=>`slide-${n}`,querySelector:sel=>sel==='svg'?{outerHTML:`<svg>${n}</svg>`}:sel.includes('title')?null:{textContent:String(n)}}));
   const frame={contentWindow:{addEventListener:(t,f)=>iframeListeners.set(t,f),removeEventListener(){}}};
   const document={documentElement:root,createElement:()=>new Element(),
     querySelector:sel=>sel==='#punch-start-presentation-left'?button:sel==='#punch-html-viewer-link'?{href:'https://docs.google.com/catalog'}:{getAttribute:()=> 'Saved to Drive'},
@@ -61,5 +61,32 @@ test('editor progress stays quiet until Present, iframe shortcut gates, and visu
   const before=messages.filter(m=>m.type==='editor.present').length;
   await new Promise(r=>setImmediate(r));
   assert.equal(messages.filter(m=>m.type==='editor.present').length,before);
+  editor.stop();
+});
+
+test('skip metadata comes from the editor viewport title, including when SVG content is unchanged', async () => {
+  const messages = [];
+  let title = 'Skipped in slideshow mode';
+  const thumb = {
+    getAttribute: () => 'slide',
+    querySelector: selector => selector === ':scope > g[clip-path] > title' ? (title === null ? null : { textContent: title })
+      : selector === 'svg' ? { outerHTML: '<svg><title>Authored title</title></svg>' } : { textContent: '1' },
+  };
+  const context = vm.createContext({ crypto, TextEncoder, setTimeout, setInterval: () => 1, clearInterval() {},
+    location: { pathname: '/presentation/d/deck/edit' }, window: { addEventListener() {}, removeEventListener() {} },
+    document: { querySelector: selector => selector === '#punch-html-viewer-link' ? { href: 'https://docs.google.com/catalog' }
+      : { getAttribute: () => 'Saved to Drive' }, querySelectorAll: selector => selector.includes('thumbnail') ? [thumb] : [] } });
+  vm.runInContext(readFileSync(new URL('../scripts/editor.js', import.meta.url), 'utf8'), context);
+  const editor = context.PresenterEditor.create(m => messages.push(m));
+  await editor.scan();
+  assert.equal(messages.at(-1).slides[0].isSkipped, true);
+  const signature = messages.at(-1).slides[0].signature;
+  title = ''; await editor.scan();
+  assert.equal(messages.at(-1).slides[0].isSkipped, false);
+  assert.equal(messages.at(-1).slides[0].signature, signature);
+  title = 'Ignorée en mode diaporama'; await editor.scan();
+  assert.equal(messages.at(-1).slides[0].isSkipped, true);
+  title = null; await editor.scan();
+  assert.equal(messages.at(-1).slides[0].isSkipped, undefined);
   editor.stop();
 });

@@ -10,7 +10,7 @@ const MAX_RATE_LIMIT_WAIT = 180_000;
 export class DeckSync {
   constructor({ connection, catalog, render, notify = () => {}, release = () => {}, invalidate = () => {}, wake = () => {}, now = Date.now }) {
     Object.assign(this, { connection, catalog, render, notify, release, invalidate, wake, now });
-    this.entries = new Map(); this.order = []; this.fingerprints = new Map(); this.generation = 0;
+    this.entries = new Map(); this.order = []; this.fingerprints = new Map(); this.skipped = new Map(); this.generation = 0;
     this.saved = false; this.catalogDue = Infinity; this.manifest = null; this.pending = []; this.gate = null;
     this.notesDue = Infinity;
   }
@@ -22,6 +22,7 @@ export class DeckSync {
     this.error = '';
   }
   snapshot(value) {
+    this.skipAware = value.skipMetadata === true;
     const previousLimit = this.snapshotLimitError;
     this.snapshotLimitError = value.slides.length > MAX_SLIDES ? 'This deck exceeds the 500-slide preview limit.' : '';
     if (this.snapshotLimitError) { this.fail(this.snapshotLimitError); return; }
@@ -34,9 +35,17 @@ export class DeckSync {
     // but reverify a pending Present after Google finishes saving.
     if (saveChanged && !this.saved && this.gate) this.gate.verified = this.gate.revisionVerified = false;
     const signatures = new Map(value.slides.map(s => [s.slideId, s.signature]));
+    // Keep offscreen metadata when Slides virtualizes thumbnails. Missing
+    // markers are unknown, never an instruction to unskip an existing slide.
+    let skipChanged = false;
+    for (const slide of value.slides) {
+      if (typeof slide.isSkipped !== 'boolean') continue;
+      if ((this.skipped.get(slide.slideId) ?? false) !== slide.isSkipped) skipChanged = true;
+      this.skipped.set(slide.slideId, slide.isSkipped);
+    }
     const changed = [...signatures].filter(([id, sig]) => this.fingerprints.get(id) !== sig).map(([id]) => id);
     const membership = JSON.stringify([...signatures.keys()]) !== JSON.stringify([...this.fingerprints.keys()]);
-    if (changed.length || membership) {
+    if (changed.length || membership || skipChanged) {
       this.changed();
       for (const id of changed) {
         const entry = this.entries.get(id);
@@ -104,6 +113,7 @@ export class DeckSync {
     }
     const newRevision = value.revision !== this.serverRevision;
     for (const id of this.entries.keys()) if (!value.slides.includes(id)) this.entries.delete(id);
+    for (const id of this.skipped.keys()) if (!value.slides.includes(id)) this.skipped.delete(id);
     for (const id of value.slides) {
       if (!this.entries.has(id)) this.entries.set(id, { dirty: true, due: this.now() });
       // Google's revision also advances for notes. Observed thumbnails already
@@ -122,8 +132,9 @@ export class DeckSync {
     const generation = this.generation, gate = this.gate;
     const slides = this.order.map(slideId => {
       const entry = this.entries.get(slideId);
-      return entry.dirty || !entry.bytes ? { slideId, contentHash:null, width:0, height:0, byteLength:0 }
-        : { slideId, contentHash:entry.contentHash, width:entry.width, height:entry.height, byteLength:entry.bytes.length };
+      const skip = this.skipped.get(slideId) === true ? { isSkipped: true } : {};
+      return entry.dirty || !entry.bytes ? { slideId, contentHash:null, width:0, height:0, byteLength:0, ...skip }
+        : { slideId, contentHash:entry.contentHash, width:entry.width, height:entry.height, byteLength:entry.bytes.length, ...skip };
     });
     const manifest = await makeManifest(this.deckId, slides);
     if (generation !== this.generation || this.error) return false;
@@ -166,7 +177,8 @@ export class DeckSync {
         }
         return;
       }
-      if (!this.saved || this.catalogDue !== Infinity || !this.order.length) return;
+      if (!this.saved || this.catalogDue !== Infinity || !this.order.length ||
+          (this.skipAware && this.order.some(id => !this.skipped.has(id)))) return;
       const force = this.gate?.revisionVerified && !this.gate.verified;
       if (force || this.manifestDue) {
         // A render finishing during the hash await sets this back to true.
@@ -221,6 +233,9 @@ export class DeckSync {
         return;
       }
       if (this.order.some(id => this.entries.get(id).dirty)) return;
+      if (this.skipAware && this.order.some(id => !this.skipped.has(id))) {
+        throw new Error('Google Slides did not provide skip status for every slide. Reload the editor and retry.');
+      }
       if (this.gate && !this.gate.revisionVerified) {
         const generation = this.generation, revision = this.serverRevision;
         this.notify('Verifying the saved deck before starting…', this.gate.requestId);
