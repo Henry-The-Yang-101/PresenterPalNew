@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -316,7 +317,7 @@ private fun PacingTimerContent(
                 .clickable { showSettings = true },
             contentAlignment = Alignment.Center
         ) {
-            SettingsGearIcon(
+            StopwatchIcon(
                 modifier = Modifier.size(
                     if (size == WidgetSize.QUARTER) 17.dp else 21.dp
                 )
@@ -726,44 +727,58 @@ private fun RefreshIcon(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SettingsGearIcon(modifier: Modifier = Modifier) {
+private fun StopwatchIcon(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
-        val center = Offset(size.width / 2f, size.height / 2f)
-        val outerRadius = size.minDimension * 0.46f
-        val innerRadius = size.minDimension * 0.34f
-        val path = Path()
-
-        for (i in 0 until 24) {
-            val angle = -PI / 2.0 + i * PI / 12.0
-            val radius = if (i % 3 == 0 || i % 3 == 1) {
-                outerRadius
-            } else {
-                innerRadius
-            }
-
-            val x = center.x + cos(angle).toFloat() * radius
-            val y = center.y + sin(angle).toFloat() * radius
-
-            if (i == 0) {
-                path.moveTo(x, y)
-            } else {
-                path.lineTo(x, y)
-            }
-        }
-
-        path.close()
-
-        drawPath(
-            path = path,
-            color = Color.White,
-            style = Stroke(width = 1.7.dp.toPx())
-        )
+        val center = Offset(size.width * 0.5f, size.height * 0.57f)
+        val radius = size.minDimension * 0.33f
+        val strokeWidth = 1.8.dp.toPx()
 
         drawCircle(
             color = Color.White,
-            radius = size.minDimension * 0.13f,
+            radius = radius,
             center = center,
-            style = Stroke(width = 1.7.dp.toPx())
+            style = Stroke(width = strokeWidth)
+        )
+
+        drawLine(
+            color = Color.White,
+            start = Offset(center.x, center.y - radius - size.height * 0.13f),
+            end = Offset(center.x, center.y - radius + strokeWidth),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+
+        drawLine(
+            color = Color.White,
+            start = Offset(
+                center.x - size.width * 0.12f,
+                center.y - radius - size.height * 0.13f
+            ),
+            end = Offset(
+                center.x + size.width * 0.12f,
+                center.y - radius - size.height * 0.13f
+            ),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+
+        drawLine(
+            color = Color.White,
+            start = center,
+            end = Offset(center.x, center.y - radius * 0.57f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+
+        drawLine(
+            color = Color.White,
+            start = center,
+            end = Offset(
+                center.x + radius * 0.43f,
+                center.y + radius * 0.19f
+            ),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
         )
     }
 }
