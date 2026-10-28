@@ -36,6 +36,18 @@ data class SlidePreviews(
 ) {
     val currentSlideId: String? get() = observed?.takeIf { it.deckId == deck.deckId }?.slideId
 
+    val current: SlidePreview? get() {
+        if (!presenting) return deck.slides.firstOrNull()
+        val id = currentSlideId ?: return null
+        return deck.slides.firstOrNull { it.slideId == id }
+    }
+
+    val currentLabel: String get() {
+        if (!presenting) return "First slide"
+        if (currentSlideId == null || deck.slides.none { it.slideId == currentSlideId }) return "Waiting for current slide"
+        return "Current slide"
+    }
+
     val next: SlidePreview? get() {
         // Before a slideshow, show an explicitly labelled first-slide preview for cache testing.
         if (!presenting) return deck.slides.firstOrNull()

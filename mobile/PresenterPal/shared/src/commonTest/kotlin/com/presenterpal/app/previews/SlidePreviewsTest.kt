@@ -38,4 +38,27 @@ class SlidePreviewsTest {
         assertNull(missingNext.next)
         assertEquals("Waiting for next slide", missingNext.nextLabel)
     }
+
+    @Test
+    fun currentSlideFollowsObservedIdAndHandlesUnobservedOrMissing() {
+        val unpresented = SlidePreviews(deck)
+        assertEquals("a", unpresented.current?.slideId)
+        assertEquals("First slide", unpresented.currentLabel)
+
+        val presenting = SlidePreviews(deck, true, ObservedSlide("deck", "b"))
+        assertEquals("b", presenting.current?.slideId)
+        assertEquals("Current slide", presenting.currentLabel)
+
+        val waiting = SlidePreviews(deck, true, null)
+        assertNull(waiting.current)
+        assertEquals("Waiting for current slide", waiting.currentLabel)
+
+        val missing = SlidePreviews(deck, true, ObservedSlide("deck", "deleted"))
+        assertNull(missing.current)
+        assertEquals("Waiting for current slide", missing.currentLabel)
+
+        val wrongDeck = SlidePreviews(deck, true, ObservedSlide("other-deck", "b"))
+        assertNull(wrongDeck.current)
+        assertEquals("Waiting for current slide", wrongDeck.currentLabel)
+    }
 }

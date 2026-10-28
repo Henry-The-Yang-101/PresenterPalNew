@@ -1,5 +1,6 @@
 package com.presenterpal.app.widgets.core
 
+import com.presenterpal.app.widgets.currentslide.CurrentSlideWidget
 import com.presenterpal.app.widgets.laser.LaserPointerWidget
 import com.presenterpal.app.widgets.nextslide.NextSlideWidget
 import com.presenterpal.app.widgets.slidegallery.SlideGalleryWidget
@@ -11,6 +12,7 @@ val allWidgets: List<PresenterWidget> = listOf(
     LaserPointerWidget,
     SpeakerNotesWidget,
     NextSlideWidget,
+    CurrentSlideWidget,
     PacingTimerWidget,
     SlideGalleryWidget,
 )
