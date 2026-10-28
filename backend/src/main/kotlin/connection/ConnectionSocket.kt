@@ -5,6 +5,7 @@ import io.ktor.websocket.*
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 suspend fun DefaultWebSocketServerSession.rejectConnection(error: String, reason: String) {
@@ -32,7 +33,13 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
     try {
         coroutineScope {
             val sender = launch {
-                for (event in connection.events) {
+                while (true) {
+                    // Queued events win; a pointer position goes out only when none are waiting.
+                    // Once `events` is closed and drained the connection is over, so remaining positions are dropped.
+                    val event = select<ConnectionEvent?> {
+                        connection.events.onReceiveCatching { it.getOrNull() }
+                        connection.pointer.onReceiveCatching { it.getOrNull() }
+                    } ?: break
                     try { sendEvent(event) }
                     finally { event.binary?.let(connection::previewSent) }
                 }

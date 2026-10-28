@@ -187,25 +187,27 @@ class SessionStoreTest {
     }
 
     @Test
-    fun `pointer updates reach the approved desktop and a full queue drops them without closing it`() {
-        val capacity = 16
-        val store = InMemorySessionStore(testConnectionConfig().session.copy(outboundQueueCapacity = capacity))
+    fun `pointer updates reach the approved desktop on their own queue and keep only the latest`() {
+        val store = InMemorySessionStore(testConnectionConfig().session.copy(outboundQueueCapacity = 16))
         val session = store.create()
         val desktop = store.connect(session.desktopToken)
         val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
         val phone = store.connect(pending.phoneToken)
-        val update = PointerUpdate(0.5, 0.5, "#EA4D47")
-        assertEquals("pairing_pending", assertFailsWith<ConnectionFailure> { store.relayPointer(phone, update) }.error)
+        assertEquals("pairing_pending", assertFailsWith<ConnectionFailure> { store.relayPointer(phone, PointerUpdate(0.5, 0.5, "#EA4D47")) }.error)
         store.decide(session.desktopToken, session.sessionId, pending.requestId, true)
         while (desktop.events.tryReceive().isSuccess) { /* Drain lifecycle events. */ }
-        store.relayPointer(phone, update)
-        val event = desktop.events.tryReceive().getOrThrow()
+        store.relayPointer(phone, PointerUpdate(0.5, 0.5, "#EA4D47"))
+        val event = desktop.pointer.tryReceive().getOrThrow()
         assertEquals("pointer.update", event.type)
         assertEquals(session.sessionId, event.payload.sessionId)
         assertEquals(Triple(0.5, 0.5, "#EA4D47"), Triple(event.payload.x, event.payload.y, event.payload.color))
-        repeat(capacity * 3) { store.relayPointer(phone, update) } // Flood: extra updates are dropped.
-        repeat(capacity) { assertEquals("pointer.update", desktop.events.tryReceive().getOrThrow().type) }
-        assertFalse(desktop.events.tryReceive().isClosed)
+        repeat(1_000) { store.relayPointer(phone, PointerUpdate(it / 1_000.0, 0.5, "#EA4D47")) } // Flood.
+        assertEquals(0.999, desktop.pointer.tryReceive().getOrThrow().payload.x)
+        assertTrue(desktop.pointer.tryReceive().isFailure) // Only the newest was kept.
+        // The flood never touched the queue that slide commands use, so the desktop is not "busy" or closed.
+        assertTrue(desktop.events.tryReceive().isFailure)
+        store.relaySlide(phone, SlideCommand.NEXT)
+        assertEquals("slide.next", desktop.events.tryReceive().getOrThrow().type)
         store.close()
     }
 

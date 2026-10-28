@@ -47,9 +47,13 @@ class ClientConnection internal constructor(
         return queued
     }
 
-    /** For perishable high-rate events: a full queue drops this one instead of closing the connection. */
-    internal fun emitDroppable(type: String, payload: EventPayload): Boolean =
-        events.trySend(ConnectionEvent(type, payload)).isSuccess
+    // Pointer positions arrive many times a second and only the newest matters, so they get their
+    // own queue that keeps just the latest. A burst can never fill `events`, where a full queue
+    // closes the connection and slide commands and lifecycle messages wait.
+    internal val pointer = Channel<ConnectionEvent>(Channel.CONFLATED)
+    internal fun emitPointer(type: String, payload: EventPayload) {
+        pointer.trySend(ConnectionEvent(type, payload))
+    }
 
     internal fun finish(type: String, payload: EventPayload) {
         emit(type, payload)
@@ -227,8 +231,8 @@ class InMemorySessionStore(
 
     override fun relayPointer(connection: ClientConnection, update: PointerUpdate): Unit = synchronized(lock) {
         val session = approvedPhoneSession(connection)
-        // Pointer updates are perishable and repeated: with no desktop or a full queue, drop quietly.
-        session.connections[session.desktopHash]?.emitDroppable("pointer.update", update.event(session.id))
+        // Perishable and repeated: with no desktop the update is dropped, and a slow desktop only ever sees the latest.
+        session.connections[session.desktopHash]?.emitPointer("pointer.update", update.event(session.id))
     }
 
     private fun approvedPhoneSession(connection: ClientConnection): Session {

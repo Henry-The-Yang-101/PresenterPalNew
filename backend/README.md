@@ -273,10 +273,13 @@ There is no "off" message. The desktop hides the dot after 500 ms without an upd
 so turning the laser off, leaving the widget, losing the connection and closing the
 app all behave the same way. Updates are never stored or replayed.
 
-Unlike slide commands, pointer updates are best-effort: if the desktop is offline or
-its outbound queue is full, `SessionStore.relayPointer` drops the update silently
-instead of returning `desktop_offline`/`desktop_busy` or closing the desktop's queue.
-Authorization is the same as for slide commands.
+Unlike slide commands, pointer updates are best-effort: if the desktop is offline,
+`SessionStore.relayPointer` drops the update silently instead of returning
+`desktop_offline`. They also travel on their own queue per connection that keeps only
+the newest update, so a stream of them (the phone sends up to about 30 a second) can
+never fill the queue that slide commands use, and a full queue closes a connection.
+Queued messages are always sent before a pointer update. Authorization is the same as
+for slide commands.
 
 `SessionStore.relaySlide` rechecks the active socket, credential, approval, and
 session lifetime for every command. Only the approved phone can send slide

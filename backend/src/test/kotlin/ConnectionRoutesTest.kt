@@ -166,6 +166,24 @@ class ConnectionRoutesTest {
     }
 
     @Test
+    fun `a burst of pointer updates delivers the newest and never blocks slide commands`() = testApplication {
+        backend()
+        val pair = apiClient().approvedPair()
+        repeat(300) { pair.phone.send(Frame.Text("""{"v":1,"type":"pointer.update","payload":{"x":${it / 300.0},"y":0.5,"color":"#EA4D47"}}""")) }
+        pair.phone.send(Frame.Text("""{"v":1,"type":"slide.next"}"""))
+        var slide = false; var newest = -1.0
+        while (!slide || newest < 299 / 300.0) {
+            val event = pair.desktop.nextEvent()
+            if (event.type == "slide.next") slide = true
+            if (event.type == "pointer.update") newest = event.payload.x!!
+        }
+        pair.desktop.send(Frame.Text("""{"v":1,"type":"heartbeat"}"""))
+        assertEquals("heartbeat.ack", pair.desktop.awaitEvent("heartbeat.ack").type) // Still connected.
+        pair.desktop.close()
+        pair.phone.close()
+    }
+
+    @Test
     fun `invalid commands on approved phone sockets are rejected without reaching desktop`() = testApplication {
         backend()
         val api = apiClient()
