@@ -30,7 +30,10 @@ import com.presenterpal.app.previews.SlidePreviews
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.ui.GlassPanel
 import com.presenterpal.app.ui.glassBackdrop
+import com.presenterpal.app.ui.toHex
+import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.LocalSlideControls
+import com.presenterpal.app.widgets.core.PointerControls
 import com.presenterpal.app.widgets.core.SlideControls
 
 @Composable
@@ -64,10 +67,14 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
         previous = { controller.navigate(PhoneSlideCommand.PREVIOUS) },
     )
     BindVolumeButtons(volumeButtons, slideControls)
+    val pointerControls = PointerControls(
+        enabled = slideControls.enabled && state.presentationStarted,
+        send = { x, y, color -> controller.pointer(PointerUpdate(x.toDouble(), y.toDouble(), color.toHex())) },
+    )
 
     if (state.presentationOpen) {
         Column(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {
-            CompositionLocalProvider(LocalSlideControls provides slideControls,
+            CompositionLocalProvider(LocalSlideControls provides slideControls, LocalPointerControls provides pointerControls,
                 LocalSlidePreviews provides SlidePreviews(previewDeck, state.presentationStarted, state.observedSlide),
                 LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.presentationStarted, state.observedSlide)) {
                 PresentationWorkspace(onEndSession = controller::leave, canEndSession = !state.busy, status = {

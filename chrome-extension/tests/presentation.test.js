@@ -47,3 +47,13 @@ test('only the active player receives commands when another player frame appears
   h.c.navigate('slide.next'); assert.equal(h.sent.at(-1).slideNumber,2);
   assert.equal(h.commands.length,1);
 });
+test('pointer updates go only to the active player and are never replayed', () => {
+  const h = harness();
+  assert.equal(h.c.pointer({ x: 0.5, y: 0.5, color: '#EA4D47' }), false);
+  h.c.observe(h.player, state);
+  assert.equal(h.c.pointer({ x: 0.5, y: 0.5, color: '#EA4D47' }), true);
+  assert.deepEqual(h.commands, [{ type: 'pointer', x: 0.5, y: 0.5, color: '#EA4D47' }]);
+  h.c.sync();
+  assert.equal(h.commands.length, 2);
+  assert.equal(h.sent.length, 1); // Pointer traffic never touches presentation state.
+});

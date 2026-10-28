@@ -39,6 +39,11 @@ export class PresentationCoordinator {
     try { this.active.postMessage({ type: "navigate", command }); return true; }
     catch { this.disconnect(this.active); return false; }
   }
+  pointer(update) {
+    if (!this.active) return false;
+    try { this.active.postMessage({ type: "pointer", ...update }); return true; }
+    catch { this.disconnect(this.active); return false; }
+  }
 }
 export function validState(state) {
   const id = value => typeof value === "string" && /^[A-Za-z0-9_.-]{1,160}$/.test(value);

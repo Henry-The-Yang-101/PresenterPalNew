@@ -58,6 +58,13 @@ enum class PhoneSlideCommand(val wireType: String) {
 @Serializable
 private data class SlideMessage(val type: String, val v: Int = 1)
 
+/** Laser position as a fraction of the slide (0,0 top-left), and its colour as `#RRGGBB`. */
+@Serializable
+data class PointerUpdate(val x: Double, val y: Double, val color: String)
+
+@Serializable
+private data class PointerMessage(val payload: PointerUpdate, val type: String = "pointer.update", val v: Int = 1)
+
 interface CredentialStore {
     fun read(): String?
     fun write(value: String): Boolean
@@ -70,6 +77,7 @@ interface PhoneSocket {
     suspend fun receive(): PhoneEvent?
     suspend fun heartbeat()
     suspend fun navigate(command: PhoneSlideCommand)
+    suspend fun pointer(update: PointerUpdate)
     suspend fun close()
 }
 
@@ -154,6 +162,9 @@ class KtorPhoneBackend(private val baseUrl: String = BACKEND_URL) : PhoneBackend
             override suspend fun heartbeat() { session.send(Frame.Text("""{"v":1,"type":"heartbeat"}""")) }
             override suspend fun navigate(command: PhoneSlideCommand) {
                 session.send(Frame.Text(pairingJson.encodeToString(SlideMessage(command.wireType))))
+            }
+            override suspend fun pointer(update: PointerUpdate) {
+                session.send(Frame.Text(pairingJson.encodeToString(PointerMessage(update))))
             }
             override suspend fun close() { previews.disconnected(); session.close(); session.cancel() }
         }

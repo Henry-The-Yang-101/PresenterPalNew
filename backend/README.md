@@ -207,7 +207,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 
 | Server type | Payload / behavior |
 | --- | --- |
-| `connection.ready` | `sessionId`, `role`, `state`; desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1`, `notes.v1` |
+| `connection.ready` | `sessionId`, `role`, `state`; desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1`, `notes.v1`, `pointer.v1` |
 | `pairing.requested` | Desktop only: `sessionId`, `requestId`, `deviceLabel`, `matchingPhrase` |
 | `pairing.approved` | Both participants: `sessionId`, `requestId`, `state: "approved"` |
 | `pairing.rejected` | Desktop and affected pending phone: `sessionId`, `requestId`; pending socket closes |
@@ -215,6 +215,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 | `peer.status` | Approved participant availability: `sessionId`, `peerConnected`; desktop initially receives `false` |
 | `heartbeat.ack` | `sessionId` |
 | `slide.next`, `slide.previous` | Approved phone → paired desktop only: `sessionId` |
+| `pointer.update` | Approved phone → paired desktop only: `sessionId`, `x`, `y`, `color`. Perishable; see [Pointer updates](#pointer-updates) |
 | `presentation.start`, `presentation.stop` | Approved phone only: server-derived lifecycle event with `sessionId`, `instanceId`, `seq`, `deckId`; followed by `presentation.state` |
 | `notes.update` | Desktop → approved phone: `sessionId`, `deckId`, `notes` (`slideId`, `text` per slide, saved order). Latest is replayed when the phone connects |
 | `command.error` | Sending phone only: `sessionId`, `error`, `reason`; socket stays open |
@@ -247,7 +248,7 @@ After desktop approval, send either of these on the phone's existing socket:
 
 These commands have no payload. `ClientProtocol.kt` is the explicit application
 allowlist: it accepts `authenticate`, `heartbeat`, `slide.next`, `slide.previous`,
-and desktop `presentation.state`
+phone `pointer.update`, and desktop `presentation.state`
 and validates each message's shape/version before dispatch. Ktor handles WebSocket
 transport; it does not define Presenter Pal's message types or permissions.
 The earlier `slides.next` and `slides.prev` names remain accepted as aliases;
@@ -255,6 +256,27 @@ relayed desktop events always use `slide.next` and `slide.previous`.
 Malformed JSON, binary data, unknown fields/types, unsupported versions, repeated
 authentication, and extra payloads on slide commands are rejected with
 `connection.error`, then the socket closes with code 1008.
+
+### Pointer updates
+
+While the phone's laser is on, it repeats this on its existing socket (every 200 ms):
+
+```json
+{"v":1,"type":"pointer.update","payload":{"x":0.5,"y":0.5,"color":"#EA4D47"}}
+```
+
+`x` and `y` are fractions of the slide in `[0, 1]` (`0,0` is the top-left corner) and
+`color` is `#RRGGBB`; anything else, or extra fields, is rejected like any other
+malformed message. The desktop receives the same payload with `sessionId` added.
+
+There is no "off" message. The desktop hides the dot after 500 ms without an update,
+so turning the laser off, leaving the widget, losing the connection and closing the
+app all behave the same way. Updates are never stored or replayed.
+
+Unlike slide commands, pointer updates are best-effort: if the desktop is offline or
+its outbound queue is full, `SessionStore.relayPointer` drops the update silently
+instead of returning `desktop_offline`/`desktop_busy` or closing the desktop's queue.
+Authorization is the same as for slide commands.
 
 `SessionStore.relaySlide` rechecks the active socket, credential, approval, and
 session lifetime for every command. Only the approved phone can send slide
