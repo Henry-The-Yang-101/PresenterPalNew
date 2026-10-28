@@ -57,9 +57,11 @@ through eight layouts: full screen, equal halves, half/quarter/quarter,
 quarter/three-quarters, three-quarters/quarter, quarter/half/quarter,
 quarter/quarter/half, and four equal quarters. Tap **Use this layout** to open it.
 New layouts have empty slots; tap **Add widget** to choose a supported widget.
-Tap a populated slot’s name to replace or remove its widget.
+Open the three-dot menu and choose **Edit layout** to reveal each widget’s red
+remove button at the top left and replace button at the top right. Tap **Done**
+to return to presenting. These controls stay hidden outside edit mode.
 
-**Layouts** returns to the picker. Each layout keeps its own widget assignments
+**Change layout** in the three-dot menu returns to the picker. Each layout keeps its own widget assignments
 while the paired workspace is open, including across temporary connection loss.
 Browsing the picker and canceling keeps the current widget instances alive.
 Changing layouts retains assignments but recreates widget contents, so local
@@ -67,9 +69,9 @@ widget state (such as a running timer) is not retained across layout changes.
 Configurations participate in Compose saved-state restoration; they are not a
 persistent preset library across sessions or cold iOS launches.
 
-The top-right trash button asks for confirmation before clearing the current
-layout only. Connection and slideshow status stay at the top; **End session**
-is in the adjacent session menu. Slots have 8 dp outer spacing and gaps. A
+**Clear layout** in the three-dot menu asks for confirmation before clearing
+the current layout only. Connection and slideshow status stay at the top;
+**End session** is in the same menu. Slots have 8 dp outer spacing and gaps. A
 three-quarter-height slot uses the existing half-size widget rendering in the
 larger area, preserving the shared widget-size contract.
 
