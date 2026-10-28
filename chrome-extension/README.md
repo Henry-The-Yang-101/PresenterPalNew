@@ -110,6 +110,11 @@ loads, supplementing CSS font rules. Captured font descriptors and source bytes
 are embedded into the SVG; browser-local fonts and images use separate scoped
 readers. This avoids guessing a font version by its family name. Fonts/resources
 that cannot be captured or read produce a preparation error.
+Font discovery collects faces only for families used by the preview. Inaccessible
+editor/account/extension stylesheets are skipped; only explicit Google Fonts CSS
+endpoints naming a used family can be downloaded. A required custom font without
+readable bytes still fails preparation. Image/font/stylesheet failures identify
+the dependency type and rejected endpoint without exposing signed URL details.
 See [the renderer fidelity checklist and limitations](../docs/CUSTOM_SVG_RENDERER.md).
 
 Images are WebP, fitted within 1600×1600 without changing aspect ratio: 1600×900

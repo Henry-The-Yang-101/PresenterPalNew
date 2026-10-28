@@ -122,6 +122,15 @@ The bridge can only return recorded sources and cannot fetch arbitrary URLs.
 Binary font sources become data URLs; CSS URL sources are resolved through the
 existing asset loader. The exact resources Google supplied are embedded.
 
+Capture runs before CSS discovery. Readable CSS is filtered to families used by
+the scoped slide SVG. An inaccessible editor/account/extension stylesheet is
+skipped instead of being downloaded as a slide dependency. The sole remote CSS
+fallback is `https://fonts.googleapis.com/css` or `/css2` with a family query
+matching a used family. The SecurityError handler covers CSSOM access only, so
+an imported sheet cannot cause its parent to be fetched. Missing required custom
+fonts still fail embedding; genuine image/font download errors retain their
+dependency type and redacted endpoint. The asset host allowlist is unchanged.
+
 Exact font/image bytes must be readable. Fonts loaded before the hook, in an
 uncovered worker/frame, from local()-only sources, or no longer retained/readable
 can fail preparation. Browser-local

@@ -145,3 +145,62 @@ test('nested authored groups with the filmstrip prefix stay inside the exact sli
   const copy = context.PresenterSvgRenderer.snapshot(root, () => null, 'filmstrip-slide-4-slide-a'), output = serialize(copy);
   assert.match(output, /filmstrip-slide-4-slide-a-bg/); assert.match(output, /Authored text/); assert.doesNotMatch(output, /hide_slide|overlay/);
 });
+
+function opaqueSheet(href) {
+  return { href, get cssRules() { throw Object.assign(new Error('Cross-origin stylesheet'), { name: 'SecurityError' }); } };
+}
+function fontRule(family, src = 'url("https://fonts.gstatic.com/needed.woff2")') {
+  const properties = { 'font-family': family, src, 'font-weight': '400' };
+  return { type: 5, style: { getPropertyValue: name => properties[name] || '' } };
+}
+test('unreadable editor/account/extension stylesheets never become asset requests', async () => {
+  const document = { baseURI: base, styleSheets: [
+    opaqueSheet('https://www.gstatic.com/og/_/ss/editor.css'),
+    opaqueSheet('https://ssl.gstatic.com/docs/editor.css'),
+    opaqueSheet('chrome-extension://other-extension/editor.css'),
+    { cssRules: [fontRule('Needed'), fontRule('Unrelated UI Font')] },
+  ] };
+  const faces = await context.PresenterSvgRenderer.fontFaces(document, () => assert.fail('Unrelated CSS must not be fetched'), ['needed']);
+  assert.deepEqual(Array.from(faces, f => f.family), ['Needed']);
+});
+test('an inaccessible imported UI stylesheet cannot cause its readable parent to be fetched', async () => {
+  const parent = { href: 'https://docs.google.com/editor.css', cssRules: [
+    { type: 3, href: 'https://www.gstatic.com/og/account.css', styleSheet: opaqueSheet('https://www.gstatic.com/og/account.css') },
+    { type: 4, cssRules: [fontRule('Needed')] },
+  ] };
+  const faces = await context.PresenterSvgRenderer.fontFaces({ baseURI: base, styleSheets: [parent] }, () => assert.fail('No stylesheet downloads'), ['Needed']);
+  assert.equal(faces.length, 1);
+});
+test('skipping inaccessible CSS still requires readable bytes for a necessary custom font', async () => {
+  const faces = await context.PresenterSvgRenderer.fontFaces({ baseURI: base, styleSheets: [opaqueSheet('https://www.gstatic.com/og/account.css')] }, () => assert.fail(), ['Needed']);
+  await assert.rejects(new Packager({ base, fontFaces: faces }).fonts(svg('<text font-family="Needed">A</text>')), /needed.*cannot be embedded/i);
+  const captured = { family: 'Needed', src: 'url("data:font/woff2;base64,ZXhhY3Q=")', base };
+  const root = svg('<text font-family="Needed">A</text>');
+  await new Packager({ base, fontFaces: [...faces, captured] }).fonts(root);
+  assert.match(serialize(root), /data:font\/woff2;base64/);
+});
+test('remote font CSS is limited to Google Fonts endpoints naming a needed family', async () => {
+  const requests = [], cssText = '@font-face{font-family:Needed;src:url(needed.woff2)}';
+  const doc = { baseURI: base, styleSheets: [
+    opaqueSheet('https://fonts.googleapis.com/css2?family=Unrelated'),
+    opaqueSheet('https://fonts.googleapis.com/not-css?family=Needed'),
+    opaqueSheet('https://fonts.googleapis.com.evil.example/css2?family=Needed'),
+    opaqueSheet('https://fonts.googleapis.com/css2?family=Needed:wght@400'),
+  ] };
+  context.CSSStyleSheet = class { replaceSync(source) { assert.equal(source, cssText); this.cssRules = [fontRule('Needed', 'url(needed.woff2)')]; } };
+  try {
+    const faces = await context.PresenterSvgRenderer.fontFaces(doc, async value => { requests.push(value); return item(cssText, 'text/css'); }, ['Needed']);
+    assert.deepEqual(requests, ['https://fonts.googleapis.com/css2?family=Needed:wght@400']); assert.equal(faces.length, 1);
+    assert.equal(faces[0].base, requests[0]);
+  } finally { delete context.CSSStyleSheet; }
+});
+test('required font CSS download failures retain their dependency classification', async () => {
+  await assert.rejects(context.PresenterSvgRenderer.fontFaces({ baseURI: base, styleSheets: [opaqueSheet('https://fonts.googleapis.com/css?family=Needed')] },
+    async () => { throw new Error('Download failed'); }, ['Needed']), /font stylesheet dependency failed: Download failed/);
+});
+test('a genuinely required asset on a blocked host still fails with its resource kind', async () => {
+  const read = async () => { throw new Error('A slide dependency is on an unsupported resource host (https://www.gstatic.com).'); };
+  const packager = new Packager({ base, read, fontFaces: [ { family: 'Needed', src: 'url("https://www.gstatic.com/fonts/needed.woff2")', base } ] });
+  await assert.rejects(packager.fonts(svg('<text font-family="Needed">A</text>')), /Slide font dependency failed:.*www.gstatic.com/);
+  await assert.rejects(packager.inline(svg('<image href="https://www.gstatic.com/authored-image.png"/>')), /Slide image dependency failed:.*www.gstatic.com/);
+});
