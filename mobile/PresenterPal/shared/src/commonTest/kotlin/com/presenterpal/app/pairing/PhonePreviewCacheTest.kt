@@ -35,6 +35,29 @@ class PhonePreviewCacheTest {
     }
 
     @Test
+    fun `ready confirms the fresh challenge and exact ordered manifest using verified cached images`() = runTest {
+        val sent = mutableListOf<String>()
+        val cache = PhonePreviewCache { previewWebpSize(it) }
+        val slides = listOf("first", "second").map { PhonePreviewEntry(it, contentHash, 8, 5, bytes.size) }
+        val original = manifest(slides = slides)
+        cache.receiveManifest(original, sent::add)
+        cache.receiveImage(packet(), sent::add)
+        sent.clear()
+        val reordered = manifest("fresh-present-challenge", slides.reversed())
+        assertNotEquals(original.manifestHash, reordered.manifestHash)
+        assertFailsWith<PairingFailure> {
+            cache.receiveManifest(reordered.copy(manifestHash = original.manifestHash), sent::add)
+        }
+        assertTrue(sent.isEmpty())
+        cache.receiveManifest(reordered, sent::add)
+        assertEquals(listOf("previews.ready"), types(sent)) // No images requested a second time.
+        val payload = Json.parseToJsonElement(sent.single()).jsonObject.getValue("payload").jsonObject
+        assertEquals(reordered.syncId, payload.getValue("syncId").jsonPrimitive.content)
+        assertEquals(reordered.manifestHash, payload.getValue("manifestHash").jsonPrimitive.content)
+        assertEquals(listOf("second", "first"), cache.state.value.slides.map { it.slideId })
+    }
+
+    @Test
     fun `stale packets and corrupt hashes never get receipts and incomplete manifests never claim ready`() = runTest {
         val sent = mutableListOf<String>()
         val cache = PhonePreviewCache { previewWebpSize(it) }

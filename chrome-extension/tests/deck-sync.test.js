@@ -54,6 +54,23 @@ test('matching hashes send no images but Present still requires a fresh complete
   assert.equal(h.binary.length,0);assert.notEqual(old.syncId,h.sync.manifest.syncId);
   h.snapshot({a:'new edit'});assert.equal(h.sync.confirm(...h.released[0]),false);
 });
+test('only the current challenge and manifest hash can release the original Present action',async()=>{
+  const h=harness();h.sync.begin('present');h.advance(3000);await h.tick(4);
+  const m=h.sync.manifest;
+  assert.ok(h.sync.gate.verified);assert.equal(h.released.length,0);
+  h.sync.receive({type:'previews.ready',payload:{syncId:m.syncId,manifestHash:'0'.repeat(64)}});
+  h.sync.receive({type:'previews.ready',payload:{syncId:'stale-challenge',manifestHash:m.manifestHash}});
+  assert.equal(h.sync.ready,false);assert.equal(h.released.length,0);
+  ready(h.sync);assert.equal(h.released.length,1);
+  const [requestId,generation]=h.released[0];
+  assert.equal(h.sync.confirm('other-action',generation),false);
+  assert.equal(h.sync.confirm(requestId,generation+1),false);
+  h.sync.connection.state.peerConnected=false;
+  assert.equal(h.sync.confirm(requestId,generation),false);
+  h.sync.connection.state.peerConnected=true;
+  assert.equal(h.sync.confirm(requestId,generation),true);
+  assert.equal(h.sync.confirm(requestId,generation),false); // Release exactly the pending action once.
+});
 test('missing images use binary stop-and-wait and stale receipts do not advance',async()=>{
   const h=harness();h.advance(3000);await h.tick(3);const m=h.sync.manifest;
   h.sync.receive({type:'previews.request',payload:{syncId:m.syncId,manifestHash:m.manifestHash,hashes:m.slides.map(s=>s.contentHash)}});

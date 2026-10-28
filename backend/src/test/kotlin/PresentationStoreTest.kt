@@ -52,8 +52,13 @@ class PresentationStoreTest {
         store.syncPreviews(desktop, ClientCommand.Manifest(replacement))
         store.syncPreviews(phone, ClientCommand.PreviewsReady(PreviewReady("sync", manifest.manifestHash)))
         assertTrue(desktop.events.tryReceive().isFailure)
+        store.syncPreviews(phone, ClientCommand.PreviewsReady(PreviewReady("new-sync", "0".repeat(64))))
+        assertTrue(desktop.events.tryReceive().isFailure) // A current nonce alone does not confirm this deck.
         store.syncPreviews(phone, ClientCommand.PreviewsReady(PreviewReady("new-sync", replacement.manifestHash)))
-        assertEquals("previews.ready", desktop.events.tryReceive().getOrThrow().type)
+        val ready = desktop.events.tryReceive().getOrThrow()
+        assertEquals("previews.ready", ready.type)
+        assertEquals(replacement.syncId, ready.payload.syncId)
+        assertEquals(replacement.manifestHash, ready.payload.manifestHash)
         store.disconnect(desktop)
         assertFailsWith<ConnectionFailure> { store.syncPreviews(desktop, ClientCommand.Manifest(manifest)) }
         store.close()
