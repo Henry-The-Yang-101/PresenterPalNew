@@ -1,0 +1,208 @@
+package com.presenterpal.app.layout
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.*
+import com.presenterpal.app.ui.AccentGreen
+import com.presenterpal.app.ui.GlassInk
+import com.presenterpal.app.ui.GlassPanel
+import com.presenterpal.app.widgets.core.PresenterWidget
+import com.presenterpal.app.widgets.core.allWidgets
+import kotlinx.coroutines.launch
+
+private val MutedInk = Color(0xFFA8ADB3)
+private val DialogSurface = Color(0xFF202124)
+
+/** The paired phone's layout picker and presentation surface share the live connection header. */
+@Composable
+fun PresentationWorkspace(
+    onEndSession: () -> Unit,
+    canEndSession: Boolean,
+    status: @Composable () -> Unit,
+    widgets: List<PresenterWidget> = allWidgets,
+) {
+    val state = rememberSaveable(saver = PresentationLayoutState.Saver) { PresentationLayoutState() }
+    var clearConfirmation by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var editingSlot by remember { mutableStateOf<Int?>(null) }
+    val layout = state.selectedLayout
+    val assignments = layout?.let(state::widgetsFor).orEmpty()
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { status() }
+            if (!state.choosingLayout && layout != null) {
+                IconButton(onClick = { clearConfirmation = true }, enabled = assignments.any { it != null }) {
+                    Icon(Lucide.Trash2, "Clear widgets", tint = if (assignments.any { it != null }) GlassInk else MutedInk.copy(alpha = .4f))
+                }
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Lucide.EllipsisVertical, "Session options", tint = GlassInk) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(text = { Text("End session") }, enabled = canEndSession,
+                        onClick = { menuOpen = false; onEndSession() })
+                }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            // Keep the current widgets alive while browsing, so canceling does not reset a timer.
+            // Unplaced content is also excluded from hit testing and accessibility.
+            if (layout != null) Column(Modifier.fillMaxSize().layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    if (!state.choosingLayout) placeable.placeRelative(0, 0)
+                }
+            }) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = state::showPicker) {
+                    Icon(Lucide.PanelsTopLeft, null, Modifier.size(18.dp), tint = GlassInk)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Layouts", color = GlassInk)
+                }
+                Text(layout.name, Modifier.weight(1f).padding(end = 8.dp), color = MutedInk,
+                    style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End)
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                layout.slots.forEachIndexed { index, slot ->
+                    val widget = widgets.find { it.id == assignments[index] && slot.widgetSize in it.supportedSizes }
+                    GlassPanel(Modifier.weight(slot.quarters.toFloat()).fillMaxWidth()) {
+                        if (widget == null) {
+                            Column(Modifier.fillMaxSize().clickable(role = Role.Button,
+                                onClickLabel = "Choose widget for slot ${index + 1}", onClick = { editingSlot = index }),
+                                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Lucide.Plus, null, Modifier.size(24.dp), tint = MutedInk)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Add widget", color = GlassInk, style = MaterialTheme.typography.titleSmall)
+                                Text("Slot ${index + 1}", color = MutedInk, style = MaterialTheme.typography.labelSmall)
+                            }
+                        } else {
+                            Column(Modifier.fillMaxSize()) {
+                                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                    .clickable(role = Role.Button, onClickLabel = "Change ${widget.displayName}", onClick = { editingSlot = index })
+                                    .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(widget.displayName, Modifier.weight(1f), color = MutedInk, style = MaterialTheme.typography.labelMedium)
+                                    Icon(Lucide.ChevronDown, "Change widget in slot ${index + 1}", Modifier.size(16.dp), tint = MutedInk)
+                                }
+                                // Identity changes dispose the old widget's local state, including timer jobs.
+                                key(layout.id, index, widget.id) { widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth()) }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+            if (state.choosingLayout) LayoutPicker(state, Modifier.fillMaxSize())
+        }
+    }
+
+    if (clearConfirmation) AlertDialog(
+        onDismissRequest = { clearConfirmation = false }, containerColor = DialogSurface,
+        titleContentColor = GlassInk, textContentColor = MutedInk,
+        title = { Text("Clear this layout?") },
+        text = { Text("Remove every widget from ${layout?.name.orEmpty()}? Other layouts will keep their widgets.") },
+        confirmButton = { TextButton(onClick = { state.clearCurrent(); clearConfirmation = false }) { Text("Clear widgets", color = Color(0xFFFF8A80)) } },
+        dismissButton = { TextButton(onClick = { clearConfirmation = false }) { Text("Cancel", color = GlassInk) } },
+    )
+
+    editingSlot?.let { index ->
+        if (layout != null) WidgetPicker(index, widgets.filter { layout.slots[index].widgetSize in it.supportedSizes },
+            assignments[index], onSelect = { state.assign(index, it); editingSlot = null },
+            onDismiss = { editingSlot = null })
+    }
+}
+
+@Composable
+private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
+    // A large middle offset permits continuous swiping in either direction, including last -> first.
+    val count = presentationLayouts.size
+    val start = Int.MAX_VALUE / 2 - (Int.MAX_VALUE / 2 % count)
+    val pager = rememberPagerState(initialPage = start + presentationLayouts.indexOf(state.selectedLayout).coerceAtLeast(0),
+        pageCount = { Int.MAX_VALUE })
+    val scope = rememberCoroutineScope()
+    val selected = presentationLayouts[pager.currentPage % count]
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Choose presenting view", Modifier.weight(1f), color = GlassInk, style = MaterialTheme.typography.headlineSmall)
+            if (state.selectedLayout != null) IconButton(onClick = state::closePicker) { Icon(Lucide.X, "Back to current layout", tint = GlassInk) }
+        }
+        Text("Pick a layout. Then add your widgets.", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            color = MutedInk, style = MaterialTheme.typography.bodyMedium)
+        HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 54.dp, vertical = 16.dp), pageSpacing = 16.dp) { page ->
+            val layout = presentationLayouts[page % count]
+            val highlighted = page == pager.currentPage
+            Column(Modifier.fillMaxSize().widthIn(max = 420.dp)
+                .clip(RoundedCornerShape(24.dp)).background(Color(0xFF141618))
+                .border(if (highlighted) 2.dp else 1.dp, if (highlighted) AccentGreen else Color(0xFF36393D), RoundedCornerShape(24.dp))
+                .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                layout.slots.forEachIndexed { index, slot ->
+                    Box(Modifier.weight(slot.quarters.toFloat()).fillMaxWidth()
+                        .background(Color(0xFF25292C), RoundedCornerShape(12.dp))
+                        .border(1.dp, Color(0xFF41464A), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                        Text("${index + 1}", color = MutedInk, style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }, enabled = !pager.isScrollInProgress) {
+                Icon(Lucide.ChevronLeft, "Previous layout", tint = GlassInk)
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(selected.name, color = GlassInk, style = MaterialTheme.typography.titleMedium)
+                Text("${pager.currentPage % count + 1} of $count · ${selected.slots.size} ${if (selected.slots.size == 1) "slot" else "slots"}",
+                    color = MutedInk, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, enabled = !pager.isScrollInProgress) {
+                Icon(Lucide.ChevronRight, "Next layout", tint = GlassInk)
+            }
+        }
+        Button(onClick = { state.select(selected) }, enabled = !pager.isScrollInProgress,
+            modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color.Black)) {
+            Text("Use this layout", style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+@Composable
+private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: String?,
+    onSelect: (PresenterWidget?) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, containerColor = DialogSurface,
+        titleContentColor = GlassInk, textContentColor = GlassInk,
+        title = { Text("Widget for slot ${slot + 1}") },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                widgets.forEach { widget ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .06f))
+                        .clickable(role = Role.Button, onClick = { onSelect(widget) }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(widget.displayName, Modifier.weight(1f))
+                        if (widget.id == currentId) Icon(Lucide.Check, "Selected", Modifier.size(18.dp), tint = AccentGreen)
+                    }
+                }
+                if (currentId != null) TextButton(onClick = { onSelect(null) }) { Text("Remove widget", color = Color(0xFFFF8A80)) }
+                if (widgets.isEmpty()) Text("No widgets support this slot size.", color = MutedInk)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = GlassInk) } },
+    )
+}

@@ -22,7 +22,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.presenterpal.app.getPlatform
-import com.presenterpal.app.harness.WidgetHarness
+import com.presenterpal.app.layout.PresentationWorkspace
 import com.presenterpal.app.notes.LocalSpeakerNotes
 import com.presenterpal.app.notes.SpeakerNotes
 import com.presenterpal.app.previews.LocalSlidePreviews
@@ -67,30 +67,26 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
 
     if (state.presentationOpen) {
         Column(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) "Connected to desktop"
-                        else "Connection interrupted", color = GlassInk, style = MaterialTheme.typography.titleSmall)
-                    if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) {
-                        Text(if (state.presentationStarted) "presentation started" else "presentation not started",
-                            color = GlassInk, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (state.message.isNotEmpty()) Text(state.message, color = GlassInk, style = MaterialTheme.typography.bodySmall)
-                }
-                TextButton(onClick = controller::leave, enabled = !state.busy) { Text("End session") }
-            }
-            if (state.phase == PairingPhase.RECONNECTING) {
-                Row(Modifier.padding(horizontal = 16.dp)) {
-                    TextButton(onClick = controller::reconnect, enabled = !state.busy) { Text("Retry connection") }
-                    TextButton(onClick = controller::forgetLocally, enabled = !state.busy) { Text("Forget pairing") }
-                }
-            }
-            if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk,
-                modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             CompositionLocalProvider(LocalSlideControls provides slideControls,
                 LocalSlidePreviews provides SlidePreviews(previewDeck, state.presentationStarted, state.observedSlide),
                 LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.presentationStarted, state.observedSlide)) {
-                Box(Modifier.weight(1f)) { WidgetHarness() }
+                PresentationWorkspace(onEndSession = controller::leave, canEndSession = !state.busy, status = {
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        Text(if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) "Connected to desktop"
+                            else "Connection interrupted", color = GlassInk, style = MaterialTheme.typography.titleSmall)
+                        if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) {
+                            Text(if (state.presentationStarted) "Slideshow started" else "Slideshow not started",
+                                color = GlassInk.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (state.message.isNotEmpty()) Text(state.message, color = GlassInk, style = MaterialTheme.typography.bodySmall)
+                        if (state.phase == PairingPhase.RECONNECTING) {
+                            TextButton(onClick = controller::reconnect, enabled = !state.busy) { Text("Retry connection") }
+                            TextButton(onClick = controller::forgetLocally, enabled = !state.busy) { Text("Forget pairing") }
+                        }
+                        if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                })
             }
         }
     } else {
