@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.*
@@ -30,6 +32,8 @@ import kotlinx.coroutines.launch
 
 private val MutedInk = Color(0xFFA8ADB3)
 private val DialogSurface = Color(0xFF202124)
+private val RemoveRed = Color(0xFFD93F46)
+private val DestructiveInk = Color(0xFFFF8A80)
 
 /** The paired phone's layout picker and presentation surface share the live connection header. */
 @Composable
@@ -42,6 +46,7 @@ fun PresentationWorkspace(
     val state = rememberSaveable(saver = PresentationLayoutState.Saver) { PresentationLayoutState() }
     var clearConfirmation by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var editingLayout by rememberSaveable { mutableStateOf(false) }
     var editingSlot by remember { mutableStateOf<Int?>(null) }
     val layout = state.selectedLayout
     val assignments = layout?.let(state::widgetsFor).orEmpty()
@@ -49,15 +54,29 @@ fun PresentationWorkspace(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { status() }
-            if (!state.choosingLayout && layout != null) {
-                IconButton(onClick = { clearConfirmation = true }, enabled = assignments.any { it != null }) {
-                    Icon(Lucide.Trash2, "Clear widgets", tint = if (assignments.any { it != null }) GlassInk else MutedInk.copy(alpha = .4f))
+            if (editingLayout && !state.choosingLayout) {
+                TextButton(onClick = { editingLayout = false }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Done", color = AccentGreen, style = MaterialTheme.typography.titleSmall)
                 }
-            }
-            Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Lucide.EllipsisVertical, "Session options", tint = GlassInk) }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(text = { Text("End session") }, enabled = canEndSession,
+            } else Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Lucide.EllipsisVertical, "Layout and session options", tint = GlassInk) }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
+                    containerColor = DialogSurface, shape = RoundedCornerShape(16.dp)) {
+                    if (!state.choosingLayout && layout != null) {
+                        DropdownMenuItem(text = { Text("Edit layout", color = GlassInk) },
+                            leadingIcon = { Icon(Lucide.Pencil, null, tint = MutedInk) },
+                            onClick = { menuOpen = false; editingLayout = true })
+                        DropdownMenuItem(text = { Text("Change layout", color = GlassInk) },
+                            leadingIcon = { Icon(Lucide.PanelsTopLeft, null, tint = MutedInk) },
+                            onClick = { menuOpen = false; state.showPicker() })
+                        val canClear = assignments.any { it != null }
+                        DropdownMenuItem(text = { Text("Clear layout", color = if (canClear) DestructiveInk else MutedInk.copy(alpha = .4f)) },
+                            leadingIcon = { Icon(Lucide.Trash2, null, tint = if (canClear) DestructiveInk else MutedInk.copy(alpha = .4f)) },
+                            enabled = canClear, onClick = { menuOpen = false; clearConfirmation = true })
+                        HorizontalDivider(color = Color.White.copy(alpha = .1f))
+                    }
+                    DropdownMenuItem(text = { Text("End session", color = if (canEndSession) GlassInk else MutedInk) },
+                        leadingIcon = { Icon(Lucide.LogOut, null, tint = MutedInk) }, enabled = canEndSession,
                         onClick = { menuOpen = false; onEndSession() })
                 }
             }
@@ -71,15 +90,9 @@ fun PresentationWorkspace(
                     if (!state.choosingLayout) placeable.placeRelative(0, 0)
                 }
             }) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = state::showPicker) {
-                        Icon(Lucide.PanelsTopLeft, null, Modifier.size(18.dp), tint = GlassInk)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Layouts", color = GlassInk)
-                    }
-                    Text(layout.name, Modifier.weight(1f).padding(end = 8.dp), color = MutedInk,
-                        style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End)
-                }
+                Text(if (editingLayout) "Editing · ${layout.name}" else layout.name,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    color = MutedInk, style = MaterialTheme.typography.labelLarge)
                 Column(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     layout.slots.forEachIndexed { index, slot ->
@@ -96,11 +109,26 @@ fun PresentationWorkspace(
                                 }
                             } else {
                                 Column(Modifier.fillMaxSize()) {
-                                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                                        .clickable(role = Role.Button, onClickLabel = "Change ${widget.displayName}", onClick = { editingSlot = index })
-                                        .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(widget.displayName, Modifier.weight(1f), color = MutedInk, style = MaterialTheme.typography.labelMedium)
-                                        Icon(Lucide.ChevronDown, "Change widget in slot ${index + 1}", Modifier.size(16.dp), tint = MutedInk)
+                                    if (editingLayout) {
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(onClick = { state.assign(index, null) }) {
+                                                Box(Modifier.size(28.dp).background(RemoveRed, CircleShape), contentAlignment = Alignment.Center) {
+                                                    Icon(Lucide.Minus, "Remove ${widget.displayName} from slot ${index + 1}", Modifier.size(18.dp), tint = Color.White)
+                                                }
+                                            }
+                                            Text(widget.displayName, Modifier.weight(1f), color = GlassInk,
+                                                style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                            IconButton(onClick = { editingSlot = index }) {
+                                                Box(Modifier.size(32.dp).background(Color.White.copy(alpha = .1f), CircleShape), contentAlignment = Alignment.Center) {
+                                                    Icon(Lucide.ArrowLeftRight, "Change widget in slot ${index + 1}", Modifier.size(18.dp), tint = GlassInk)
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Text(widget.displayName, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                            color = MutedInk, style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     // Identity changes dispose the old widget's local state, including timer jobs.
                                     key(layout.id, index, widget.id) { widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth()) }
@@ -119,7 +147,7 @@ fun PresentationWorkspace(
         titleContentColor = GlassInk, textContentColor = MutedInk,
         title = { Text("Clear this layout?") },
         text = { Text("Remove every widget from ${layout?.name.orEmpty()}? Other layouts will keep their widgets.") },
-        confirmButton = { TextButton(onClick = { state.clearCurrent(); clearConfirmation = false }) { Text("Clear widgets", color = Color(0xFFFF8A80)) } },
+        confirmButton = { TextButton(onClick = { state.clearCurrent(); clearConfirmation = false }) { Text("Clear layout", color = DestructiveInk) } },
         dismissButton = { TextButton(onClick = { clearConfirmation = false }) { Text("Cancel", color = GlassInk) } },
     )
 
@@ -186,7 +214,7 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
 
 @Composable
 private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: String?,
-    onSelect: (PresenterWidget?) -> Unit, onDismiss: () -> Unit) {
+    onSelect: (PresenterWidget) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, containerColor = DialogSurface,
         titleContentColor = GlassInk, textContentColor = GlassInk,
         title = { Text("Widget for slot ${slot + 1}") },
@@ -199,7 +227,6 @@ private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: S
                         if (widget.id == currentId) Icon(Lucide.Check, "Selected", Modifier.size(18.dp), tint = AccentGreen)
                     }
                 }
-                if (currentId != null) TextButton(onClick = { onSelect(null) }) { Text("Remove widget", color = Color(0xFFFF8A80)) }
                 if (widgets.isEmpty()) Text("No widgets support this slot size.", color = MutedInk)
             }
         },
