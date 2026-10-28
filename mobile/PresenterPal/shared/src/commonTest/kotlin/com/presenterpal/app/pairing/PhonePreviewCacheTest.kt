@@ -19,6 +19,33 @@ class PhonePreviewCacheTest {
     private fun types(sent: List<String>) = sent.map { Json.parseToJsonElement(it).jsonObject.getValue("type").jsonPrimitive.content }
 
     @Test
+    fun `skip metadata changes reuse cached images and reject acknowledgements for old metadata`() = runTest {
+        val sent = mutableListOf<String>()
+        val cache = PhonePreviewCache { previewWebpSize(it) }
+        val original = manifest()
+        cache.receiveManifest(original, sent::add)
+        cache.receiveImage(packet(), sent::add)
+        val image = cache.state.value.slides.single().image
+        val skipped = manifest("skipped", original.slides.map { it.copy(isSkipped = true) })
+        assertNotEquals(original.manifestHash, skipped.manifestHash)
+        assertFailsWith<PairingFailure> { cache.receiveManifest(skipped.copy(manifestHash = original.manifestHash), sent::add) }
+        sent.clear()
+        cache.receiveManifest(skipped, sent::add)
+        assertTrue(cache.state.value.slides.single().isSkipped)
+        assertSame(image, cache.state.value.slides.single().image)
+        assertEquals(listOf("previews.ready"), types(sent))
+        sent.clear()
+        cache.receiveManifest(manifest("unskipped"), sent::add)
+        assertFalse(cache.state.value.slides.single().isSkipped)
+        assertSame(image, cache.state.value.slides.single().image)
+        assertEquals(listOf("previews.ready"), types(sent))
+        val legacy = Json.decodeFromString<PhonePreviewEntry>("""{"slideId":"slide"}""")
+        assertFalse(legacy.isSkipped)
+        val pending = manifest(slides = listOf(legacy.copy(isSkipped = true)))
+        assertEquals("presenter-previews-v1\ndeck\nslide\t-\t0\t0\t0\tskipped\n", pending.canonical())
+    }
+
+    @Test
     fun `only validated images acknowledge a complete cache and reconnect reuses verified bytes`() = runTest {
         val sent = mutableListOf<String>()
         val cache = PhonePreviewCache { previewWebpSize(it) }

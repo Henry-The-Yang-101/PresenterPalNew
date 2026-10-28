@@ -13,13 +13,13 @@ internal expect fun decodePreviewSize(bytes: ByteArray): Pair<Int, Int>
 
 @Serializable
 internal data class PhonePreviewEntry(val slideId: String, val contentHash: String? = null,
-    val width: Int = 0, val height: Int = 0, val byteLength: Int = 0)
+    val width: Int = 0, val height: Int = 0, val byteLength: Int = 0, val isSkipped: Boolean = false)
 
 @Serializable
 internal data class PhonePreviewManifest(val deckId: String, val syncId: String,
     val manifestHash: String, val slides: List<PhonePreviewEntry>) {
     fun canonical() = "presenter-previews-v1\n$deckId\n" + slides.joinToString("") {
-        "${it.slideId}\t${it.contentHash ?: "-"}\t${it.width}\t${it.height}\t${it.byteLength}\n"
+        "${it.slideId}\t${it.contentHash ?: "-"}\t${it.width}\t${it.height}\t${it.byteLength}${if (it.isSkipped) "\tskipped" else ""}\n"
     }
 }
 
@@ -44,7 +44,7 @@ internal class PhonePreviewCache(private val decodeSize: (ByteArray) -> Pair<Int
         mutableState.value = if (current == null) SlidePreviewDeck() else SlidePreviewDeck(current.deckId,
             current.slides.map { entry ->
                 SlidePreview(entry.slideId, entry.width, entry.height,
-                    if (cached(entry)) cache[entry.contentHash]?.image else null)
+                    if (cached(entry)) cache[entry.contentHash]?.image else null, isSkipped = entry.isSkipped)
             })
     }
 

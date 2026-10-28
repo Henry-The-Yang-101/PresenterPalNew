@@ -15,6 +15,7 @@ data class SlidePreview(
     val width: Int,
     val height: Int,
     val image: SlidePreviewImage? = null,
+    val isSkipped: Boolean = false,
 ) {
     val aspectRatio: Float get() = if (width > 0 && height > 0) width.toFloat() / height else 16f / 9f
 }
@@ -54,7 +55,7 @@ data class SlidePreviews(
         val current = observed?.takeIf { it.deckId == deck.deckId } ?: return null
         current.nextSlideId?.let { nextId -> return deck.slides.firstOrNull { it.slideId == nextId } }
         val index = deck.slides.indexOfFirst { it.slideId == current.slideId }
-        return if (index >= 0) deck.slides.getOrNull(index + 1) else null
+        return if (index >= 0) deck.slides.drop(index + 1).firstOrNull { !it.isSkipped } else null
     }
 
     val nextLabel: String get() {
