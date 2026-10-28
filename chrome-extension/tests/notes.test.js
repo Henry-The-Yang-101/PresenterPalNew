@@ -96,22 +96,44 @@ test('notes are sent after a saved catalog refresh, deduplicated, and resent aft
 
 test('a notes-only save refreshes notes without invalidating previews', async () => {
   let now = 0, notes = ['Hello'], revision = '1';
-  const sent = [], renders = [];
+  const sent = [], renders = [], manifests = [], binary = [];
   const connection = { state: { peerConnected: true }, capabilities: ['previews.ws.v1'], canPresent: () => true,
-    sendPreviewMessage: () => true, sendPreviewBytes: () => true, sendNotes: payload => (sent.push(payload), true) };
+    sendPreviewMessage: (type, payload) => (manifests.push(payload), true),
+    sendPreviewBytes: bytes => (binary.push(bytes), true), sendNotes: payload => (sent.push(payload), true) };
   const sync = new DeckSync({ connection, now: () => now, catalog: async () => ({ slides: ['a'], revision, notes }),
     render: async id => (renders.push(id), { dataUrl: `data:image/webp;base64,${btoa('image')}`, width: 8, height: 5 }) });
   sync.deckId = 'deck';
-  const snapshot = saves => sync.snapshot({ slides: [{ slideId: 'a', signature: 'a' }], saved: true, saves, catalogUrl: 'https://docs.google.com/catalog' });
+  const snapshot = (saves, saved = true) => sync.snapshot({ slides: [{ slideId: 'a', signature: 'a' }], saved, saves, catalogUrl: 'https://docs.google.com/catalog' });
   snapshot(0); now += 3000; await sync.tick(); await sync.tick(); await sync.tick();
   const manifest = sync.manifest, rendered = renders.length;
   assert.ok(manifest);
+  sync.receive({ type: 'previews.ready', payload: { syncId: manifest.syncId, manifestHash: manifest.manifestHash } });
+  const generation = sync.generation, published = manifests.length;
 
+  // A save lasting longer than the 500 ms editor poll used to invalidate the deck.
+  snapshot(0, false); now += 1500; await sync.tick();
+  assert.equal(sync.manifest, manifest);
+  assert.equal(sync.generation, generation);
+  assert.equal(sync.ready, true);
   notes = ['Edited']; revision = '2';
   snapshot(1); now += 1000; await sync.tick(); await sync.tick();
   assert.equal(sent.at(-1).notes[0].text, 'Edited');
   assert.equal(sync.manifest, manifest);
   assert.equal(renders.length, rendered);
+  assert.equal(manifests.length, published);
+  assert.equal(binary.length, 0);
+
+  // Present verifies the new Google revision but reuses the same image hashes.
+  const released = [];
+  sync.release = (...args) => released.push(args);
+  sync.begin('present-after-notes');
+  await sync.tick(); await sync.tick();
+  assert.equal(renders.length, rendered);
+  assert.equal(sync.manifest.manifestHash, manifest.manifestHash);
+  assert.notEqual(sync.manifest.syncId, manifest.syncId);
+  assert.equal(released.length, 0);
+  sync.receive({ type: 'previews.ready', payload: { syncId: sync.manifest.syncId, manifestHash: sync.manifest.manifestHash } });
+  assert.equal(sync.confirm(...released[0]), true);
 
   sync.error = 'Preview preparation failed.';
   notes = ['Edited again'];

@@ -10,7 +10,7 @@ function harness(options = {}) {
   const done = new Promise(resolve => { reply = resolve; });
   const location = { pathname: '/presentation/d/deck/edit', origin: 'https://docs.google.com', hash: '#slide=id.slide0' };
   function fixture({ count = 12, adapter = 'current', existingCount = 1, complete = false, ownMethod = false,
-    throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123' } = {}) {
+    throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123', renamed = false } = {}) {
     const update = adapter === 'legacy' ? 'w8' : 'L8', ready = adapter === 'legacy' ? 'lb' : 'kb', commit = adapter === 'legacy' ? 'oQa' : 'IQa';
     const nodes = new Set(), pane = { isConnected: true, clientHeight: 100, scrollHeight: 2000,
       get scrollTop() { return 109; }, set scrollTop(_) { assert.fail('No scrolling permitted'); },
@@ -22,10 +22,10 @@ function harness(options = {}) {
     function thumb(index) {
       const slideId = 'slide' + index;
       const background = { localName: 'path', getBBox: () => ({ x: 0, y: 0, width: 1600, height: 900 }) };
-      const node = { getAttribute: () => slideId,
+      const ownerDocument = {}, node = { ownerDocument, getAttribute: () => slideId,
         querySelectorAll: () => geometry ? [{ id: `filmstrip-slide-${index}-${slideId}`, firstElementChild: background }] : [] };
       nodes.add(node);
-      return { J: complete, [ready]: complete, Ba: () => node,
+      const result = { J: complete, [ready]: complete, Ba: () => node,
         drawImage() {
           this.J = true;
           if (!neverComplete) {
@@ -35,6 +35,18 @@ function harness(options = {}) {
         },
         [commit]() { assert.equal(this[ready], true); this.committed = true; },
       };
+      if (renamed) {
+        delete result[commit];
+        result.fragment = { nodeType: 11, ownerDocument };
+        result.container = { nodeType: 1, localName: 'g', ownerDocument, firstChild: {},
+          insertBefore(buffer, first) {
+            assert.equal(result[ready], true); assert.equal(buffer, result.fragment); assert.equal(first, this.firstChild); result.committed = true;
+          },
+        };
+        node.contains = value => value === result.container;
+        result.renamedCommit = function() { this.fragment && (this.container.insertBefore(this.fragment, this.container.firstChild), this.fragment = null); };
+      }
+      return result;
     }
     Object.assign(owner, { size, thumbnails: {}, Ba: () => pane, getHeight: () => 100,
       [update]() {
@@ -172,4 +184,70 @@ test('unexpected selection changes during expansion stop rendering after restori
   const h = harness(), update = h.owner.L8;
   h.owner.L8 = function() { update.call(this); h.location.hash = '#slide=id.other'; };
   h.send(); assert.equal((await h.done).code, 'VIEWPORT_CHANGED'); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+});
+
+for (const adapter of ['current', 'legacy']) {
+  test(`${adapter} controller accepts a renamed commit only after matching the entire buffered-SVG operation`, async () => {
+    const h = harness({ adapter, renamed: true, completionDelay: 10 }); h.send();
+    const result = await h.done;
+    assert.equal(result.error, undefined); assert.match(result.adapter, /buffered-svg$/);
+    assert.equal(result.count, 12);
+    assert.ok(Object.values(h.owner.thumbnails).every(thumb => thumb.committed && thumb.fragment === null));
+    assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+  });
+}
+test('renamed commits still wait for true completion and respect timeouts', async () => {
+  const h = harness({ renamed: true, count: 1, neverComplete: true, fastTimeout: true }); h.send();
+  assert.equal((await h.done).code, 'RENDER_TIMEOUT'); assert.equal(h.owner.thumbnails.slide0.committed, undefined);
+});
+test('a renamed commit cannot substitute for an unknown completion flag', async () => {
+  const h = harness({ renamed: true }); delete h.owner.thumbnails.slide0.kb; h.owner.thumbnails.slide0.otherReady = true;
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+  const report = JSON.parse(h.diagnostics[0][1]);
+  assert.ok(report.thumbnails[0].flags.includes('otherReady'));
+  assert.equal(report.thumbnails[0].possibleCommits[0].name, 'renamedCommit');
+});
+test('matching a keyword is insufficient: extra side effects in a candidate commit are rejected without invocation', async () => {
+  const h = harness({ renamed: true }), thumb = h.owner.thumbnails.slide0;
+  thumb.renamedCommit = function() { this.fragment && (this.container.insertBefore(this.fragment, this.container.firstChild), this.fragment = null); assert.fail('Never invoke this'); };
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+});
+test('ambiguous commit candidates fail before viewport expansion', async () => {
+  const h = harness({ renamed: true }), thumb = h.owner.thumbnails.slide0;
+  thumb.otherCommit = thumb.renamedCommit;
+  h.send(); assert.equal((await h.done).code, 'AMBIGUOUS_CONTROLLER'); assert.equal(h.calls.length, 0);
+});
+test('commit discovery respects accessor shadowing without invoking candidate getters', async () => {
+  const h = harness({ renamed: true }), thumb = h.owner.thumbnails.slide0, inherited = { otherCommit: thumb.renamedCommit };
+  Object.setPrototypeOf(thumb, inherited);
+  Object.defineProperty(thumb, 'otherCommit', { get() { assert.fail('Do not invoke getters'); } });
+  h.send(); assert.equal((await h.done).count, 12);
+});
+test('buffer fragments and destination containers must belong to the matching thumbnail and document', async () => {
+  for (const mutate of [t => { t.fragment.ownerDocument = {}; }, t => { t.container.ownerDocument = {}; },
+    t => { t.fragment.nodeType = 1; }, t => { t.container.localName = 'script'; },
+    t => { t.Ba().contains = () => false; }, t => { Object.defineProperty(t, 'fragment', { writable: false }); }]) {
+    const h = harness({ renamed: true }); mutate(h.owner.thumbnails.slide0);
+    h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+  }
+});
+test('a changed commit body on a newly materialized thumbnail is rejected before drawing', async () => {
+  const h = harness({ renamed: true }), update = h.owner.L8;
+  h.owner.L8 = function() { update.call(this); if (this.thumbnails.slide1) this.thumbnails.slide1.renamedCommit = () => assert.fail('Do not invoke replaced implementation'); };
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_THUMBNAIL');
+  assert.ok(Object.values(h.owner.thumbnails).every(thumb => !thumb.committed));
+});
+test('recognizes the exact live Google commit body under a different method name', async () => {
+  const h = harness({ renamed: true, count: 1 }), thumb = h.owner.thumbnails.slide0;
+  // Captured from the live Slides thumbnail prototype; preserve Google's field
+  // names and function text while assigning it a different property name.
+  thumb.Ca = thumb.fragment; thumb.V = thumb.container;
+  delete thumb.fragment; delete thumb.container;
+  thumb.Ba().contains = value => value === thumb.V;
+  thumb.V.insertBefore = (buffer, first) => {
+    assert.equal(thumb.kb, true); assert.equal(buffer, thumb.Ca); assert.equal(first, thumb.V.firstChild); thumb.committed = true;
+  };
+  thumb.renamedCommit = vm.runInNewContext('(function(){this.Ca&&(this.V.insertBefore(this.Ca,this.V.firstChild),this.Ca=null)})');
+  h.send(); assert.equal((await h.done).adapter, 'filmstrip-L8-buffered-svg');
+  assert.equal(thumb.Ca, null); assert.equal(thumb.committed, true);
 });

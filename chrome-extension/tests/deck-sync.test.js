@@ -82,6 +82,56 @@ test('missing images use binary stop-and-wait and stale receipts do not advance'
   h.sync.receive({type:'previews.received',payload:{syncId:m.syncId,contentHash:m.slides[1].contentHash}});
   ready(h.sync);assert.equal(h.sync.ready,true);
 });
+test('save status changes preserve an active preview transfer and its remaining requests', async () => {
+  const h = harness(); h.advance(3000); await h.tick(3);
+  const m = h.sync.manifest, hashes = m.slides.map(s => s.contentHash);
+  h.sync.receive({ type: 'previews.request', payload: { syncId: m.syncId, manifestHash: m.manifestHash, hashes } });
+  await h.tick();
+  const snapshot = saved => h.sync.snapshot({ slides: ['a', 'b'].map(slideId => ({ slideId, signature: slideId })),
+    saved, catalogUrl: 'https://docs.google.com/catalog' });
+  snapshot(false); h.advance(1500); await h.tick(); snapshot(true);
+  assert.equal(h.sync.manifest, m);
+  assert.equal(h.sync.inFlight, hashes[0]);
+  assert.deepEqual(h.sync.pending, [hashes[1]]);
+  h.sync.receive({ type: 'previews.received', payload: { syncId: m.syncId, contentHash: hashes[0] } });
+  await h.tick();
+  assert.equal(h.binary.length, 2);
+  assert.equal(h.sync.inFlight, hashes[1]);
+  assert.deepEqual(h.renders, ['a', 'b']);
+});
+test('a save during the Present challenge requires verification again without rerendering', async () => {
+  const h = harness(); h.sync.begin('present'); h.advance(3000); await h.tick(4);
+  const m = h.sync.manifest;
+  h.sync.snapshot({ slides: ['a', 'b'].map(slideId => ({ slideId, signature: slideId })),
+    saved: false, catalogUrl: 'https://docs.google.com/catalog' });
+  ready(h.sync);
+  assert.equal(h.released.length, 0);
+  assert.equal(h.sync.gate.verified, false);
+  h.order(['a', 'b']); h.snapshot(); await h.tick(3);
+  assert.deepEqual(h.renders, ['a', 'b']);
+  assert.notEqual(h.sync.manifest.syncId, m.syncId);
+  assert.equal(h.released.length, 0);
+  ready(h.sync); assert.equal(h.released.length, 1);
+});
+test('revision changes reuse observed images but still refresh unobserved slides', async () => {
+  const h = harness(); h.advance(3000); await h.tick(3);
+  // Model an off-screen slide no longer reported by the virtualized editor.
+  h.sync.fingerprints.delete('b');
+  h.order(['a', 'b']); h.sync.reconnect(); h.advance(3000); await h.tick(3);
+  assert.deepEqual(h.renders, ['a', 'b', 'b']);
+});
+test('editing notes and one slide together rerenders only the visually changed slide', async () => {
+  const h = harness(); h.advance(3000); await h.tick(3);
+  const before = h.sync.manifest;
+  const sent = []; h.sync.connection.sendNotes = payload => (sent.push(payload), true);
+  h.sync.catalog = async () => ({ slides: ['a', 'b'], revision: '2', notes: ['New notes', ''] });
+  h.sync.render = async id => { h.renders.push(id); return { dataUrl: `data:image/webp;base64,${btoa('edited-image')}`, width: 8, height: 5 }; };
+  h.snapshot({ a: 'changed-a' }); h.advance(3000); await h.tick(3);
+  assert.deepEqual(h.renders, ['a', 'b', 'a']);
+  assert.equal(sent.at(-1).notes[0].text, 'New notes');
+  assert.notEqual(h.sync.manifest.slides[0].contentHash, before.slides[0].contentHash);
+  assert.equal(h.sync.manifest.slides[1].contentHash, before.slides[1].contentHash);
+});
 test('phone reconnect and incomplete decks cannot release Present',async()=>{
   const h=harness();h.sync.begin('present');h.advance(3000);await h.tick(1);
   assert.ok(h.sync.manifest.slides.some(s=>!s.contentHash));assert.equal(h.released.length,0);

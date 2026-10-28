@@ -69,6 +69,19 @@ On-demand materialization also checks membership against the saved catalog.
 No DOM scroll offsets, dimensions, selection, focus or global browser APIs are
 patched. The scroll method has been removed.
 
+For builds that rename only `oQa`/`IQa`, discovery also recognizes the entire
+verified commit operation: conditionally insert this thumbnail's buffered
+DocumentFragment before its SVG container's first child, then clear the fragment
+field. Function source must match that operation exactly, with member names
+captured from the body; a substring or a method-name guess is insufficient. Both
+fields must be own data properties, the fragment field writable, the container a
+`g` inside the thumbnail, and all nodes owned by the same document. Every
+materialized thumbnail is revalidated. The known drawing/completion flags remain
+mandatory; changed or ambiguous implementations fail before drawing/committing.
+Failure logs include bounded method/boolean-field names and short possible commit
+bodies for diagnosing an unsupported build; slide contents and asset URLs are
+excluded. This fallback handles member renaming, not arbitrary renderer changes.
+
 The MAIN-world bridge supports only render/cancel operations with request IDs;
 it exposes no extension APIs, general evaluator or authenticated resource proxy.
 Both ends reject messages from other frames/origins. Work is bounded by 8 seconds

@@ -28,12 +28,15 @@ export class DeckSync {
     if (previousLimit && this.error === previousLimit) this.error = '';
     const saveChanged = this.saved !== value.saved;
     // A completed save may be a notes-only edit: re-read notes without invalidating previews.
-    if (this.saves !== value.saves) this.notesDue = Math.min(this.notesDue, this.now() + 1000);
+    if (this.saves !== value.saves || (saveChanged && value.saved)) this.notesDue = Math.min(this.notesDue, this.now() + 1000);
     this.saved = value.saved; this.saves = value.saves; this.catalogUrl = value.catalogUrl;
+    // Saving is not a visual edit. Keep prepared images and ongoing transfers,
+    // but reverify a pending Present after Google finishes saving.
+    if (saveChanged && !this.saved && this.gate) this.gate.verified = this.gate.revisionVerified = false;
     const signatures = new Map(value.slides.map(s => [s.slideId, s.signature]));
     const changed = [...signatures].filter(([id, sig]) => this.fingerprints.get(id) !== sig).map(([id]) => id);
     const membership = JSON.stringify([...signatures.keys()]) !== JSON.stringify([...this.fingerprints.keys()]);
-    if (changed.length || membership || saveChanged) {
+    if (changed.length || membership) {
       this.changed();
       for (const id of changed) {
         const entry = this.entries.get(id);
@@ -100,11 +103,13 @@ export class DeckSync {
       this.catalogDue = Math.min(this.catalogDue, this.now() + 3000); return false;
     }
     const newRevision = value.revision !== this.serverRevision;
-    const knownEdit = [...this.entries.values()].some(e => e.dirty) || JSON.stringify(this.order) !== JSON.stringify(value.slides);
     for (const id of this.entries.keys()) if (!value.slides.includes(id)) this.entries.delete(id);
     for (const id of value.slides) {
       if (!this.entries.has(id)) this.entries.set(id, { dirty: true, due: this.now() });
-      if (newRevision && (!knownEdit || !this.fingerprints.has(id))) { this.entries.get(id).dirty = true; this.entries.get(id).due = this.now(); }
+      // Google's revision also advances for notes. Observed thumbnails already
+      // invalidate themselves by visual signature; only unobserved slides need
+      // the conservative revision fallback.
+      if (newRevision && !this.fingerprints.has(id)) { this.entries.get(id).dirty = true; this.entries.get(id).due = this.now(); }
     }
     this.order = value.slides; this.serverRevision = value.revision; this.catalogDue = Infinity;
     this.manifestDue = true;

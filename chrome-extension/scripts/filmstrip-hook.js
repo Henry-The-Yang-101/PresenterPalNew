@@ -11,6 +11,62 @@
     { id: 'filmstrip-w8', update: 'w8', complete: 'lb', commit: 'oQa' },
     { id: 'filmstrip-L8', update: 'L8', complete: 'kb', commit: 'IQa' },
   ];
+  // Verified buffered-SVG commit operation, with minified member names captured
+  // rather than assumed. Match the entire body: never trial-call candidate
+  // methods or accept one merely because it mentions insertBefore.
+  const member = '([A-Za-z_$][\\w$]*)';
+  const commitBody = new RegExp('^(?:function(?:[A-Za-z_$][\\w$]*)?|[A-Za-z_$][\\w$]*)\\(\\)\\{this\\.' + member +
+    '&&\\(this\\.' + member + '\\.insertBefore\\(this\\.\\1,this\\.\\2\\.firstChild\\),this\\.\\1=null\\);?\\}$');
+  function methods(value) {
+    const result = new Map();
+    for (let proto = value, depth = 0; proto && depth < 8; proto = Object.getPrototypeOf(proto), depth++) {
+      for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(proto))) {
+        if (!result.has(key)) result.set(key, descriptor.value); // Accessors shadow base methods, without running them.
+      }
+    }
+    return result;
+  }
+  function commitShape(fn) {
+    if (typeof fn !== 'function') return;
+    const source = Function.prototype.toString.call(fn);
+    if (source.length > 400) return;
+    const match = commitBody.exec(source.replace(/\s/g, ''));
+    if (match && match[1] !== match[2]) return { fragment: match[1], container: match[2] };
+  }
+  function commitProblem(thumb, pane, adapter) {
+    if (!adapter.shape) return;
+    const { fragment, container } = adapter.shape;
+    const shape = commitShape(methods(thumb).get(adapter.commit));
+    if (shape?.fragment !== fragment || shape?.container !== container) return 'buffered SVG commit implementation changed';
+    const pending = Object.getOwnPropertyDescriptor(thumb, fragment), target = Object.getOwnPropertyDescriptor(thumb, container);
+    const node = thumb.Ba(), destination = target?.value, buffer = pending?.value;
+    if (!pending || !target || !('value' in pending) || !('value' in target) || !pending.writable ||
+        destination?.nodeType !== 1 || destination.localName !== 'g' || !node.contains(destination) ||
+        destination.ownerDocument !== node.ownerDocument || !pane.contains(node) ||
+        (buffer !== null && (buffer?.nodeType !== 11 || buffer.ownerDocument !== node.ownerDocument))) return 'buffered SVG ownership mismatch';
+  }
+  function renamedCommit(thumbs, pane, adapter) {
+    const matches = [];
+    for (const [commit, fn] of methods(thumbs[0])) {
+      const shape = commitShape(fn);
+      if (!shape) continue;
+      const candidate = { ...adapter, id: adapter.id + '-buffered-svg', commit, shape };
+      if (thumbs.every(thumb => !thumbnailProblem(thumb, pane, candidate))) matches.push(candidate);
+    }
+    return matches;
+  }
+  function thumbnailReport(thumb) {
+    // Only implementation metadata: no slide content, asset URLs or tokens.
+    const entries = [...methods(thumb)], possibleCommits = [];
+    for (const [name, fn] of entries) {
+      if (typeof fn !== 'function') continue;
+      const source = Function.prototype.toString.call(fn);
+      if (source.includes('.insertBefore(') && source.length <= 600) possibleCommits.push({ name, source });
+      if (possibleCommits.length === 5) break;
+    }
+    return { flags: Object.entries(Object.getOwnPropertyDescriptors(thumb)).filter(([, d]) => typeof d.value === 'boolean').map(([key]) => key),
+      methods: entries.filter(([, fn]) => typeof fn === 'function').map(([key]) => key).slice(0, 150), possibleCommits };
+  }
   class HookError extends Error {
     constructor(code, message, retryable = false) { super(message); Object.assign(this, { code, retryable }); }
   }
@@ -41,12 +97,13 @@
     for (const method of ['drawImage', adapter.commit, 'Ba']) if (typeof thumb[method] !== 'function') return `thumbnail.${method} missing`;
     for (const flag of ['J', adapter.complete]) if (typeof thumb[flag] !== 'boolean') return `thumbnail.${flag} is not a completion/drawing flag`;
     if (!pane.contains(thumb.Ba())) return 'thumbnail belongs to another pane';
+    return commitProblem(thumb, pane, adapter);
   }
   const thumbnailMatches = (thumb, pane, adapter) => !thumbnailProblem(thumb, pane, adapter);
   function discover() {
     const pane = document.querySelector('.punch-filmstrip-scroll');
     if (!pane?.isConnected || pane.clientHeight <= 0) fail('FILMSTRIP_UNAVAILABLE', 'The filmstrip is unavailable or still initializing.', true);
-    const matches = [], checks = new Set(); let found = false, initializing = false;
+    const matches = [], reports = [], checks = new Set(); let found = false, initializing = false;
     for (const owner of candidates(pane)) {
       if (typeof owner.getOffset !== 'function' || typeof owner.Ba !== 'function' ||
           typeof owner.getHeight !== 'function' || owner.Ba() !== pane || !owner.thumbnails || typeof owner.thumbnails !== 'object') continue;
@@ -59,10 +116,19 @@
         checks.add('viewport scroll offset/height mismatch'); continue;
       }
       const thumbs = Object.values(owner.thumbnails);
+      if (reports.length < 2) reports.push(thumbs[0]);
       for (const adapter of adapters) {
         if (typeof owner[adapter.update] !== 'function') { checks.add(`${adapter.id}: controller.${adapter.update} missing`); continue; }
         const problem = thumbs.map(thumb => thumbnailProblem(thumb, pane, adapter)).find(Boolean);
-        if (problem) { checks.add(`${adapter.id}: ${problem}`); continue; }
+        if (problem) {
+          checks.add(`${adapter.id}: ${problem}`);
+          // This fallback changes only the commit method. Drawing and true
+          // completion must still match the verified adapter's J/kb or J/lb.
+          if (typeof methods(thumbs[0]).get(adapter.commit) !== 'function') {
+            for (const variant of renamedCommit(thumbs, pane, adapter)) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
+          }
+          continue;
+        }
         matches.push({ pane, owner, view, adapter, count: view.J() });
       }
     }
@@ -70,7 +136,7 @@
     if (matches.length === 1) return matches[0];
     if (initializing) fail('CONTROLLER_INITIALIZING', 'The filmstrip controller is still initializing.', true);
     if (found) throw Object.assign(new HookError('UNSUPPORTED_CONTROLLER',
-      'Unsupported Slides filmstrip controller: viewport or thumbnail capabilities do not match a verified adapter.'), { checks: [...checks] });
+      'Unsupported Slides filmstrip controller: viewport or thumbnail capabilities do not match a verified adapter.'), { checks: [...checks], thumbnails: reports.map(thumbnailReport) });
     fail('CONTROLLER_MISSING', 'No filmstrip controller is attached to the scroll pane yet.', true);
   }
   function checkCurrent(state) {
@@ -144,7 +210,8 @@
     for (const thumb of thumbs) thumb[adapter.commit]();
     if (pane.scrollTop !== commitTop || pane.scrollLeft !== commitLeft || location.hash !== commitHash) fail('VIEWPORT_CHANGED', 'Committing thumbnails unexpectedly changed the editor viewport or selection.');
     for (const thumb of thumbs) verifyGeometry(thumb);
-    return { count, adapter: adapter.id, topBefore: top, topAfter: pane.scrollTop, leftBefore: left, leftAfter: pane.scrollLeft };
+    return { count, adapter: adapter.id, commit: adapter.commit, complete: adapter.complete,
+      topBefore: top, topAfter: pane.scrollTop, leftBefore: left, leftAfter: pane.scrollLeft };
   }
   async function render(signal, expectedIds) {
     const started = Date.now(); let replacements = 0;
@@ -178,7 +245,7 @@
     render(job.controller.signal, message.slideIds).then(result => window.postMessage({ type: resultType, id: job.id, ...result }, location.origin),
       error => {
         const code = error.code && typeof error.code === 'string' ? error.code : error.name === 'AbortError' ? 'CANCELLED' : 'RENDER_FAILED';
-        console.debug('Presenter Pal filmstrip failure:', JSON.stringify({ code, message: error.message, checks: error.checks }));
+        console.debug('Presenter Pal filmstrip failure:', JSON.stringify({ code, message: error.message, checks: error.checks, thumbnails: error.thumbnails }));
         window.postMessage({ type: resultType, id: job.id, error: error.message, code }, location.origin);
       }).finally(() => { clearTimeout(timer); if (running === job) running = null; });
   });

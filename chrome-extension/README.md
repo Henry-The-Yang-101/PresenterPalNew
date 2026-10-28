@@ -89,6 +89,12 @@ one second of bounded retries; a replaced pane is rediscovered, and unknown or
 ambiguous controllers fail before mutation. Completion checks require Google's
 render-complete signal, unique slide IDs matching the saved catalog, and full
 slide geometry. Console diagnostics identify the adapter or specific failed check.
+If Google renames only the thumbnail commit method, a fallback recognizes the
+entire verified buffered-SVG insertion body and checks fragment/container
+ownership. It retains the adapter's known drawing and completion flags. Multiple
+matches or a different implementation stop preparation. Verbose failure logs
+include thumbnail method names, boolean-field names and short possible commit
+bodies to diagnose an unsupported build without collecting slide content or URLs.
 The first pairing configuration starts thumbnail loading while the phone is
 being connected, overlapping the initial save debounce and catalog lookup.
 Preview creation joins this bounded startup task if it is still running, so it
@@ -180,7 +186,12 @@ their only signal. A `MutationObserver` on the badge's `aria-label` counts every
 completed save, even when "Saving…" clears between two 500 ms polls. Each new
 count re-reads the catalog for notes only, so it neither resets preview
 synchronization nor re-exports slides, and it continues while previews report an
-error.
+error. Save-status transitions preserve the preview manifest, prepared images,
+and pending image receipts. Google's deck revision can also advance for notes;
+it does not invalidate an observed slide whose visual signature is unchanged.
+Slides absent from the editor snapshot retain a conservative revision fallback.
+A pending Present still waits for saving to finish and a fresh cache challenge.
+Notes updates remain whole-deck text snapshots, separate from image transfers.
 
 ## Verification
 
