@@ -68,7 +68,9 @@ data class EventPayload(
     val hashes: List<String>? = null,
     val contentHash: String? = null,
     val notes: List<SlideNotes>? = null,
-
+    val x: Double? = null,
+    val y: Double? = null,
+    val color: String? = null,
 )
 
 class ConnectionFailure(val status: Int, val error: String, override val message: String) : RuntimeException(message)

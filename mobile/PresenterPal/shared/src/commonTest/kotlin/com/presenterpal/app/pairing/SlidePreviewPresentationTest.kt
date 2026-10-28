@@ -22,6 +22,7 @@ class SlidePreviewPresentationTest {
             override suspend fun receive() = events.receiveCatching().getOrNull()
             override suspend fun heartbeat() {}
             override suspend fun navigate(command: PhoneSlideCommand) {}
+            override suspend fun pointer(update: PointerUpdate) {}
             override suspend fun close() { events.close() }
         }
         val backend = object : PhoneBackend {

@@ -60,6 +60,11 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
                                 break
                             }
                         }
+                        is ClientCommand.Pointer -> try { store.relayPointer(connection, message.value) }
+                        catch (failure: ConnectionFailure) {
+                            rejectConnection(failure.error, failure.message)
+                            break
+                        }
                         is ClientCommand.Present -> try { store.publishPresentation(connection, message.state) }
                         catch (failure: ConnectionFailure) {
                             rejectConnection(failure.error, failure.message)

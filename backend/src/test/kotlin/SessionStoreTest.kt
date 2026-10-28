@@ -185,4 +185,42 @@ class SessionStoreTest {
             assertEquals(1, requests.count { runCatching { store.connect(it.phoneToken) }.isSuccess })
         } finally { executor.shutdownNow(); store.close() }
     }
+
+    @Test
+    fun `pointer updates reach the approved desktop and a full queue drops them without closing it`() {
+        val capacity = 16
+        val store = InMemorySessionStore(testConnectionConfig().session.copy(outboundQueueCapacity = capacity))
+        val session = store.create()
+        val desktop = store.connect(session.desktopToken)
+        val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
+        val phone = store.connect(pending.phoneToken)
+        val update = PointerUpdate(0.5, 0.5, "#EA4D47")
+        assertEquals("pairing_pending", assertFailsWith<ConnectionFailure> { store.relayPointer(phone, update) }.error)
+        store.decide(session.desktopToken, session.sessionId, pending.requestId, true)
+        while (desktop.events.tryReceive().isSuccess) { /* Drain lifecycle events. */ }
+        store.relayPointer(phone, update)
+        val event = desktop.events.tryReceive().getOrThrow()
+        assertEquals("pointer.update", event.type)
+        assertEquals(session.sessionId, event.payload.sessionId)
+        assertEquals(Triple(0.5, 0.5, "#EA4D47"), Triple(event.payload.x, event.payload.y, event.payload.color))
+        repeat(capacity * 3) { store.relayPointer(phone, update) } // Flood: extra updates are dropped.
+        repeat(capacity) { assertEquals("pointer.update", desktop.events.tryReceive().getOrThrow().type) }
+        assertFalse(desktop.events.tryReceive().isClosed)
+        store.close()
+    }
+
+    @Test
+    fun `only the approved phone can send pointer updates and an offline desktop is not an error`() {
+        val store = InMemorySessionStore(testConnectionConfig().session)
+        val session = store.create()
+        val desktop = store.connect(session.desktopToken)
+        val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
+        val phone = store.connect(pending.phoneToken)
+        store.decide(session.desktopToken, session.sessionId, pending.requestId, true)
+        val update = PointerUpdate(0.1, 0.9, "#4A4AFF")
+        assertEquals("forbidden", assertFailsWith<ConnectionFailure> { store.relayPointer(desktop, update) }.error)
+        store.disconnect(desktop)
+        store.relayPointer(phone, update) // Dropped quietly: the next update supersedes it.
+        store.close()
+    }
 }

@@ -46,23 +46,38 @@ class PairingController(
     private var presentationCursor: PresentationCursor? = null
     private val retiredPresentationInstances = linkedSetOf<String>()
 
+    private fun canSend(socket: PhoneSocket, id: Int) = foreground && id == generation && activeSocket === socket &&
+        credential?.approved == true && state.value.phase == PairingPhase.PRESENTING &&
+        state.value.desktopConnected && !state.value.busy
+
     /** Send once on the current approved connection. Never retain taps for a reconnect. */
     fun navigate(command: PhoneSlideCommand) {
         val socket = activeSocket ?: return
         val sender = connectionScope ?: return
         val id = generation
-        fun canSend() = foreground && id == generation && activeSocket === socket &&
-            credential?.approved == true && state.value.phase == PairingPhase.PRESENTING &&
-            state.value.desktopConnected && !state.value.busy
-        if (!canSend()) return
+        if (!canSend(socket, id)) return
         sender.launch {
-            if (!canSend()) return@launch
+            if (!canSend(socket, id)) return@launch
             try {
                 socket.navigate(command)
             } catch (error: CancellationException) { throw error }
             catch (_: Exception) {
                 if (id == generation) update { copy(message = "Could not send the slide command. It will not be retried automatically.") }
             }
+        }
+    }
+
+    /** Pointer updates repeat while the laser is on, so a failed or skipped one is simply superseded. */
+    fun pointer(update: PointerUpdate) {
+        val socket = activeSocket ?: return
+        val sender = connectionScope ?: return
+        val id = generation
+        if (!canSend(socket, id)) return
+        sender.launch {
+            if (!canSend(socket, id)) return@launch
+            try { socket.pointer(update) }
+            catch (error: CancellationException) { throw error }
+            catch (_: Exception) { /* The next update replaces this one. */ }
         }
     }
 

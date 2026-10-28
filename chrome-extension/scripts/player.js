@@ -12,6 +12,7 @@
   const send = message => { try { port?.postMessage(message); } catch { /* Worker is restarting. */ } };
   const previews = globalThis.PresenterSvgPreviews?.create(send);
   const editor = globalThis.PresenterEditor?.create(send);
+  const pointer = globalThis.PresenterPointerOverlay?.create({ document });
   function observed(state, force = false) {
     if (!state || (!isTop && state.mode !== "presenting")) return;
     const signature = JSON.stringify(state);
@@ -30,19 +31,20 @@
         previews?.handle(message);
         editor?.handle(message);
         if (message.type === "sync") observer.sample(true);
+        if (message.type === "pointer") pointer?.show(message);
         if (message.type === "navigate") {
           const result = observer.navigate(message.command);
           send({ type: "navigation", result });
           observer.sample(true); // Boundary/animation commands may retain the same slide.
         }
       });
-      port.onDisconnect.addListener(() => { previews?.stop(); port = null; if (!stopped) reconnect = setTimeout(connect, 1000); });
+      port.onDisconnect.addListener(() => { previews?.stop(); pointer?.hide(); port = null; if (!stopped) reconnect = setTimeout(connect, 1000); });
       editor?.scan(true);
       observer.sample(true);
     } catch { stop(); } // Invalidated extension context: user must refresh this tab.
   }
   function stop() {
-    stopped = true; previews?.stop(); observer.stop(); clearInterval(poll); clearTimeout(reconnect); port?.disconnect(); editor?.stop();
+    stopped = true; previews?.stop(); pointer?.stop(); observer.stop(); clearInterval(poll); clearTimeout(reconnect); port?.disconnect(); editor?.stop();
   }
   // Mutations can be continuous during media/animations. Poll also detects SPA
   // transitions and provides a bounded fallback without observing every keypress.

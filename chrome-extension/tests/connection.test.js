@@ -9,6 +9,7 @@ function harness(stored) {
   const snapshots = [];
   const saves = [];
   const slides = [];
+  const pointers = [];
   let time = 1_000;
   let sequence = 0;
   const session = { sessionId: "session", desktopToken: "secret", code: "0042", codeExpiresAt: 601_000, sessionExpiresAt: 14_401_000 };
@@ -34,10 +35,10 @@ function harness(stored) {
       return { ok: true, status: url.endsWith("/v1/sessions") && options.method === "POST" ? 201 : 204, json: async () => session };
     },
     publish: value => snapshots.push(value), save: async value => saves.push(value),
-    onSlide: command => slides.push(command),
+    onSlide: command => slides.push(command), onPointer: update => pointers.push(update),
   });
   if (stored) connection.restore({ session, approved: true });
-  return { connection, requests, sockets, scheduled, snapshots, saves, slides, session, tick: amount => { time += amount; } };
+  return { connection, requests, sockets, scheduled, snapshots, saves, slides, pointers, session, tick: amount => { time += amount; } };
 }
 
 test("slide notifications require an approved active pair and never enter saved state", async () => {
@@ -202,4 +203,21 @@ test("preview metadata and bytes use the authenticated WebSocket without HTTP up
   assert.equal(h.connection.sendPreviewBytes(new Uint8Array(524289)),false);
   assert.equal(frames.length,1);assert.equal(h.requests.length,1);
   socket.close();assert.equal(h.connection.sendPreviewBytes(new Uint8Array(100)),false);
+});
+
+test("pointer updates need an approved active pair and are never stored", async () => {
+  const h = harness(); await h.connection.start(); const socket = h.sockets[0];
+  const dot = { x: 0.5, y: 0.25, color: "#EA4D47" };
+  socket.event("pointer.update", dot);
+  socket.event("connection.ready", { role: "desktop", state: "waiting" });
+  socket.event("pointer.update", dot);
+  assert.deepEqual(h.pointers, []);
+  socket.event("pairing.approved");
+  socket.event("pointer.update", dot);
+  socket.event("pointer.update", { ...dot, sessionId: "another-session" });
+  assert.deepEqual(h.pointers, [dot]);
+  await h.connection.writes;
+  assert.ok(!JSON.stringify(h.snapshots).includes("pointer"));
+  assert.ok(!JSON.stringify(h.saves).includes("0.25"));
+  h.connection.finish();
 });

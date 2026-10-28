@@ -40,6 +40,7 @@ async function getConnection(tabId) {
         try { port.postMessage({ type: "slide", command }); } catch { /* Disconnected UI. */ }
       }
     },
+    onPointer: update => { presentations.get(tabId)?.pointer(update); },
     save: stored => stored ? chrome.storage.session.set({ [key(tabId)]: stored })
       : chrome.storage.session.remove(key(tabId)),
     publish: state => {

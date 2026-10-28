@@ -6,9 +6,9 @@ const RECONNECT_GRACE_MS = 300_000;
 // or messages sent to content scripts. Dependencies also allow protocol tests.
 export class PresenterConnection {
   constructor({ fetch = globalThis.fetch.bind(globalThis), WebSocket = globalThis.WebSocket,
-    save = async () => {}, publish = () => {}, onSlide = () => {}, now = Date.now,
+    save = async () => {}, publish = () => {}, onSlide = () => {}, onPointer = () => {}, now = Date.now,
     timers = globalThis, onPreview = () => {}, onSync = () => {}, backendUrl = BACKEND_URL } = {}) {
-    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, now, timers, onPreview, onSync, backendUrl });
+    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, onPointer, now, timers, onPreview, onSync, backendUrl });
     this.capabilities = [];
     this.state = { status: "idle", approved: false, peerConnected: false, requests: [], error: "" };
     this.session = null;
@@ -164,6 +164,12 @@ export class PresenterConnection {
           if (payload.sessionId === this.session.sessionId && this.state.status === "ready" && this.state.approved) {
             // Transient notification, never persisted or replayed when a dialog opens.
             this.onSlide(event.type === "slide.next" || event.type === "slides.next" ? "slide.next" : "slide.previous");
+          }
+          break;
+        case "pointer.update":
+          // Perishable and repeated by the phone: never stored, replayed or shown in the dialog.
+          if (payload.sessionId === this.session.sessionId && this.state.status === "ready" && this.state.approved) {
+            this.onPointer({ x: payload.x, y: payload.y, color: payload.color });
           }
           break;
         case "session.ended": this.finish("Session ended. Create a new code to pair again."); break;

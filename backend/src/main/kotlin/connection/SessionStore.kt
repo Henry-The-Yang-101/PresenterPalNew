@@ -47,6 +47,10 @@ class ClientConnection internal constructor(
         return queued
     }
 
+    /** For perishable high-rate events: a full queue drops this one instead of closing the connection. */
+    internal fun emitDroppable(type: String, payload: EventPayload): Boolean =
+        events.trySend(ConnectionEvent(type, payload)).isSuccess
+
     internal fun finish(type: String, payload: EventPayload) {
         emit(type, payload)
         events.close()
@@ -61,6 +65,7 @@ interface SessionStore {
     fun connect(token: String): ClientConnection
     fun disconnect(connection: ClientConnection)
     fun relaySlide(connection: ClientConnection, command: SlideCommand)
+    fun relayPointer(connection: ClientConnection, update: PointerUpdate)
     fun publishPresentation(connection: ClientConnection, state: PresentationState)
     fun publishNotes(connection: ClientConnection, notes: NotesUpdate)
     fun syncPreviews(connection: ClientConnection, command: ClientCommand)
@@ -183,7 +188,7 @@ class InMemorySessionStore(
         val connection = ClientConnection(hash, session.id, credential.role, policy.outboundQueueCapacity)
         session.connections[hash] = connection
         connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
-            capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start", "presentation.stop", "previews.ws.v1", "notes.v1") else null,
+            capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start", "presentation.stop", "previews.ws.v1", "notes.v1", "pointer.v1") else null,
             state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))
         if (credential.role == "desktop") {
             session.requests.values.forEach { connection.emit("pairing.requested", pendingPayload(session, it)) }
@@ -205,6 +210,21 @@ class InMemorySessionStore(
     }
 
     override fun relaySlide(connection: ClientConnection, command: SlideCommand): Unit = synchronized(lock) {
+        val session = approvedPhoneSession(connection)
+        val desktop = session.connections[session.desktopHash]
+            ?: fail(409, "desktop_offline", "Desktop is disconnected; this command was not queued")
+        if (!desktop.emit(command.wireType, EventPayload(sessionId = session.id))) {
+            fail(503, "desktop_busy", "Desktop cannot receive commands; this command was not queued")
+        }
+    }
+
+    override fun relayPointer(connection: ClientConnection, update: PointerUpdate): Unit = synchronized(lock) {
+        val session = approvedPhoneSession(connection)
+        // Pointer updates are perishable and repeated: with no desktop or a full queue, drop quietly.
+        session.connections[session.desktopHash]?.emitDroppable("pointer.update", update.event(session.id))
+    }
+
+    private fun approvedPhoneSession(connection: ClientConnection): Session {
         // Approval/revocation and enqueueing share the same lock. Authentication
         // binds identity to the socket, but permissions are rechecked per command.
         sweepLocked()
@@ -215,15 +235,11 @@ class InMemorySessionStore(
         if (credential.sessionId != session.id || session.connections[connection.credentialHash] !== connection) {
             fail(401, "connection_inactive", "Socket is no longer the active connection")
         }
-        if (credential.role != "phone") fail(403, "forbidden", "Only the approved phone can send slide commands")
+        if (credential.role != "phone") fail(403, "forbidden", "Only the approved phone can send commands")
         if (credential.requestId != null || session.phoneHash != connection.credentialHash) {
-            fail(403, "pairing_pending", "Desktop approval is required before sending slide commands")
+            fail(403, "pairing_pending", "Desktop approval is required before sending commands")
         }
-        val desktop = session.connections[session.desktopHash]
-            ?: fail(409, "desktop_offline", "Desktop is disconnected; this command was not queued")
-        if (!desktop.emit(command.wireType, EventPayload(sessionId = session.id))) {
-            fail(503, "desktop_busy", "Desktop cannot receive commands; this command was not queued")
-        }
+        return session
     }
 
     override fun publishPresentation(connection: ClientConnection, state: PresentationState): Unit = synchronized(lock) {

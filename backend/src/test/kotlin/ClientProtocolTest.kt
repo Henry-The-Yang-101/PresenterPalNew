@@ -41,4 +41,16 @@ class ClientProtocolTest {
         )
         invalid.forEach { text -> assertFailsWith<ConnectionFailure>(text) { decodeClientCommand(text) } }
     }
+
+    @Test
+    fun `pointer updates are normalised bounded and carry no routing`() {
+        val valid = """{"v":1,"type":"pointer.update","payload":{"x":0.5,"y":0.25,"color":"#EA4D47"}}"""
+        assertEquals(ClientCommand.Pointer(PointerUpdate(0.5, 0.25, "#EA4D47")), decodeClientCommand(valid))
+        for (invalid in listOf(valid.replace("0.5", "1.5"), valid.replace("0.25", "-0.1"),
+            valid.replace("#EA4D47", "red"), valid.replace("#EA4D47", "#EA4D4"),
+            valid.replace("\"color\":\"#EA4D47\"", "\"color\":\"#EA4D47\",\"recipient\":\"other\""),
+            """{"v":1,"type":"pointer.update"}""", """{"v":1,"type":"pointer.update","payload":{"x":0.5,"y":0.5}}""")) {
+            assertFailsWith<ConnectionFailure> { decodeClientCommand(invalid) }
+        }
+    }
 }

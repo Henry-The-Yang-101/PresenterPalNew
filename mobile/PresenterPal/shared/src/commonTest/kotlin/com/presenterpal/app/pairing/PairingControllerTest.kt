@@ -24,6 +24,7 @@ class PairingControllerTest {
         var closed = false
         var heartbeats = 0
         val commands = mutableListOf<PhoneSlideCommand>()
+        val pointers = mutableListOf<PointerUpdate>()
         fun emit(type: String, state: String? = null, peerConnected: Boolean? = null, error: String? = null) {
             events.trySend(PhoneEvent(type, PhoneEventPayload(sessionId = "session", role = "phone",
                 state = state, peerConnected = peerConnected, error = error)))
@@ -35,6 +36,7 @@ class PairingControllerTest {
         override suspend fun receive() = events.receiveCatching().getOrNull()
         override suspend fun heartbeat() { heartbeats++ }
         override suspend fun navigate(command: PhoneSlideCommand) { commands += command }
+        override suspend fun pointer(update: PointerUpdate) { pointers += update }
         override suspend fun close() { closed = true; events.close() }
     }
 
@@ -165,6 +167,29 @@ class PairingControllerTest {
         val resumed = backend.sockets.last()
         resumed.emit("peer.status", peerConnected = true); runCurrent()
         assertTrue(resumed.commands.isEmpty())
+    }
+
+    @Test
+    fun `pointer updates follow the same gates as slide commands and are never replayed`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        val update = PointerUpdate(0.5, 0.5, "#EA4D47")
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        controller.pointer(update); runCurrent()
+        assertTrue(socket.pointers.isEmpty())
+        socket.emit("pairing.approved"); runCurrent()
+        controller.pointer(update); runCurrent()
+        assertTrue(socket.pointers.isEmpty())
+        socket.emit("peer.status", peerConnected = true); runCurrent()
+        controller.pointer(update); controller.pointer(update.copy(color = "#4A4AFF")); runCurrent()
+        assertEquals(listOf(update, update.copy(color = "#4A4AFF")), socket.pointers)
+        socket.emit("peer.status", peerConnected = false); runCurrent()
+        controller.pointer(update); runCurrent()
+        assertEquals(2, socket.pointers.size)
+        socket.emit("peer.status", peerConnected = true); runCurrent()
+        controller.pointer(update)
+        controller.setForeground(false); runCurrent() // Cancel a scheduled update before it can send.
+        assertEquals(2, socket.pointers.size)
     }
 
     @Test

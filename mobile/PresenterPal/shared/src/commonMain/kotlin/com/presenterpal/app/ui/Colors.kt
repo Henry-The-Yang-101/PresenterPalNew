@@ -1,6 +1,7 @@
 package com.presenterpal.app.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 
 // App-wide accent colours.
 val AccentRed = Color(0xFFEA4D47)
@@ -10,3 +11,6 @@ val AccentBlue = Color(0xFF4A4AFF)
 
 // Neutral surface fill.
 val Tertiary = Color(0xFF383838)
+
+/** `#RRGGBB`, the form sent over the wire; opacity is not carried. */
+fun Color.toHex(): String = "#" + (toArgb() and 0xFFFFFF).toString(16).padStart(6, '0').uppercase()

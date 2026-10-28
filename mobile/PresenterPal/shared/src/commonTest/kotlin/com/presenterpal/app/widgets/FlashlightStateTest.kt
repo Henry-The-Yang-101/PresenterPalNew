@@ -4,6 +4,7 @@ import com.presenterpal.app.ui.AccentBlue
 import com.presenterpal.app.ui.AccentGreen
 import com.presenterpal.app.ui.AccentRed
 import com.presenterpal.app.ui.AccentYellow
+import com.presenterpal.app.ui.toHex
 import com.presenterpal.app.widgets.laser.FlashlightColor
 import com.presenterpal.app.widgets.laser.FlashlightState
 import kotlin.test.Test
@@ -70,5 +71,13 @@ class FlashlightStateTest {
         a.color = FlashlightColor.BLUE
         assertFalse(b.isOn)
         assertEquals(FlashlightColor.RED, b.color)
+    }
+
+    @Test
+    fun colorsSerialiseAsUppercaseHex() {
+        assertEquals("#EA4D47", FlashlightColor.RED.color.toHex())
+        assertEquals("#E8FF6A", FlashlightColor.YELLOW.color.toHex())
+        assertEquals("#92FF5A", FlashlightColor.GREEN.color.toHex())
+        assertEquals("#4A4AFF", FlashlightColor.BLUE.color.toHex())
     }
 }
