@@ -125,10 +125,6 @@ fun PresentationWorkspace(
                                                 }
                                             }
                                         }
-                                    } else {
-                                        Text(widget.displayName, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                            color = MutedInk, style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                     // Identity changes dispose the old widget's local state, including timer jobs.
                                     key(layout.id, index, widget.id) { widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth()) }
