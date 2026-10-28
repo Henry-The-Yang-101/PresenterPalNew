@@ -11,7 +11,7 @@ function harness(options = {}) {
   const location = { pathname: '/presentation/d/deck/edit', origin: 'https://docs.google.com', hash: '#slide=id.slide0' };
   function fixture({ count = 12, adapter = 'current', existingCount = 1, complete = false, ownMethod = false,
     throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123', renamed = false } = {}) {
-    const update = adapter === 'legacy' ? 'w8' : 'L8', ready = adapter === 'legacy' ? 'lb' : 'kb', commit = adapter === 'legacy' ? 'oQa' : 'IQa';
+    const [update, ready, commit] = { legacy: ['w8', 'lb', 'oQa'], current: ['L8', 'kb', 'IQa'], latest: ['L8', 'kb', 'KQa'] }[adapter];
     const nodes = new Set(), pane = { isConnected: true, clientHeight: 100, scrollHeight: 2000,
       get scrollTop() { return 109; }, set scrollTop(_) { assert.fail('No scrolling permitted'); },
       get scrollLeft() { return 0; }, set scrollLeft(_) { assert.fail('No horizontal scrolling permitted'); },
@@ -73,11 +73,12 @@ function harness(options = {}) {
     replace(nextOptions = {}) { current.pane.isConnected = false; current = fixture(nextOptions); return current; },
   };
 }
-for (const adapter of ['legacy', 'current']) {
+const adapterIds = { legacy: 'filmstrip-w8', current: 'filmstrip-L8', latest: 'filmstrip-L8-KQa' };
+for (const adapter of ['legacy', 'current', 'latest']) {
   test(`${adapter} adapter renders every thumbnail and restores the viewport without scrolling`, async () => {
     const h = harness({ adapter }); h.send(); const result = await h.done;
     assert.equal(result.count, 12); assert.equal(result.error, undefined);
-    assert.equal(result.adapter, adapter === 'legacy' ? 'filmstrip-w8' : 'filmstrip-L8');
+    assert.equal(result.adapter, adapterIds[adapter]);
     assert.equal(h.calls.length, 2); assert.equal(h.calls[1], h.view);
     assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
     assert.ok(Object.values(h.owner.thumbnails).every(thumb => thumb.J && thumb[h.ready] && thumb.committed));

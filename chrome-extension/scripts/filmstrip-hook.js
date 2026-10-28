@@ -10,6 +10,7 @@
   const adapters = [
     { id: 'filmstrip-w8', update: 'w8', complete: 'lb', commit: 'oQa' },
     { id: 'filmstrip-L8', update: 'L8', complete: 'kb', commit: 'IQa' },
+    { id: 'filmstrip-L8-KQa', update: 'L8', complete: 'kb', commit: 'KQa' },
   ];
   // Verified buffered-SVG commit operation, with minified member names captured
   // rather than assumed. Match the entire body: never trial-call candidate
@@ -125,7 +126,14 @@
           // This fallback changes only the commit method. Drawing and true
           // completion must still match the verified adapter's J/kb or J/lb.
           if (typeof methods(thumbs[0]).get(adapter.commit) !== 'function') {
-            for (const variant of renamedCommit(thumbs, pane, adapter)) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
+            for (const variant of renamedCommit(thumbs, pane, adapter)) {
+              // Known commit-name variants can discover the same renamed method.
+              // Count that implementation once, while retaining genuinely distinct matches.
+              if (!matches.some(match => match.owner === owner && match.adapter.update === variant.update &&
+                  match.adapter.complete === variant.complete && match.adapter.commit === variant.commit)) {
+                matches.push({ pane, owner, view, adapter: variant, count: view.J() });
+              }
+            }
           }
           continue;
         }
