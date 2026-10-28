@@ -35,6 +35,8 @@ class PairingControllerTest {
         }
         override suspend fun receive() = events.receiveCatching().getOrNull()
         override suspend fun heartbeat() { heartbeats++ }
+        val jumps = mutableListOf<SlideTarget>()
+        override suspend fun jump(target: SlideTarget) { jumps += target }
         override suspend fun navigate(command: PhoneSlideCommand) { commands += command }
         override suspend fun pointer(update: PointerUpdate) { pointers += update }
         override suspend fun close() { closed = true; events.close() }

@@ -82,11 +82,11 @@
     document.addEventListener('fullscreenchange', schedule);
     return {
       sample,
-      navigate(command) {
+      navigate(command, destination) {
         sample();
         const current = target();
         if (!current || adapter.read(current, current.location)?.mode !== 'presenting') return 'unavailable';
-        return adapter.navigate(current, command);
+        return adapter.navigate(current, command, destination);
       },
       stop() {
         stopped = true; observer.disconnect(); unbindViewer();

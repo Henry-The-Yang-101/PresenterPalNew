@@ -159,3 +159,13 @@ Device checks before shipping:
   restoration, normal volume behavior while inactive, and working controls on return.
 - Switch speaker/headphone/Bluetooth routes; confirm the route change itself does
   not navigate and that controls resume with the new route.
+
+### Tap a thumbnail to present it
+
+During a connected slideshow, tapping a thumbnail in Next Slide's filmstrip or
+Slide Gallery sends a `slide.goto` command for that deck and slide ID. The current
+slide highlight and notes still follow desktop observations, not the tap itself.
+Before a slideshow starts or while disconnected, thumbnails remain view-only.
+The extension resolves the current saved slide order and activates the native
+Google Slides picker, including explicitly selected skipped slides. This requires
+the updated backend's `slide.goto` support and a reloaded extension.

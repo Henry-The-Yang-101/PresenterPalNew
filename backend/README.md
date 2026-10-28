@@ -432,3 +432,14 @@ rich-slide export, neighbor prefetch without navigating, reconnect snapshots, an
 presentation exit worked. This backend update has not been deployed; mobile
 preview/state rendering remains separate work. See the extension README for the
 repeatable verification helper and browser-test limits.
+
+### Direct slide selection
+
+An approved phone can send `{"v":1,"type":"slide.goto","payload":{"deckId":"deck","slideId":"slide"}}`.
+The relay validates both IDs, checks membership in the current preview manifest,
+and forwards the target only to that session's connected desktop, with a derived
+one-based `slideNumber`. Missing/deleted targets produce `command.error` with
+`stale_slide`; disconnected/busy receivers use the existing transient errors.
+Commands are never queued or replayed. Numeric positions and routing fields from
+clients are rejected. Deploy this backend version before enabling thumbnail
+navigation in the updated phone app and extension.

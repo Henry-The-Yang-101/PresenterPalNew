@@ -25,15 +25,34 @@
     if (ids.length !== 1) return null;
     return { mode: "presenting", deckId: deck[2], slideId: ids[0], slideNumber, slideCount };
   }
-  function navigate(document, command) {
+  function navigate(document, command, target) {
+    if (command === "slide.goto") {
+      const current = read(document, document.location);
+      if (!current || current.mode !== "presenting" || current.deckId !== target?.deckId ||
+          !idPattern.test(target?.slideId ?? "") || !Number.isInteger(target?.slideNumber) ||
+          target.slideNumber < 1 || target.slideNumber > current.slideCount) return "unavailable";
+      const picker = document.querySelector('.punch-viewer-navbar-page');
+      if (!picker) return "unavailable";
+      if (picker.getAttribute('aria-expanded') !== 'true') activate(document, picker);
+      // The native menu includes skipped slides in saved order. Use its native action
+      // rather than repeated next/previous commands, which would traverse builds.
+      const options = [...document.querySelectorAll('.punch-viewer-navbar-menu-content [role="menuitemradio"]')];
+      if (options.length !== current.slideCount) return "unavailable";
+      activate(document, options[target.slideNumber - 1]);
+      return "dispatched";
+    }
     const selector = command === "slide.next" ? '.punch-viewer-navbar-next' :
       command === "slide.previous" ? '.punch-viewer-navbar-prev' : null;
     const button = selector && document.querySelector(selector);
     if (!button) return "unavailable";
     if (button.getAttribute("aria-disabled") === "true") return "boundary";
     // Closure's button handler listens for mouse down/up, not HTMLElement.click.
-    for (const type of ["mousedown", "mouseup", "click"]) button.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: document.defaultView, button: 0 }));
+    activate(document, button);
     return "dispatched";
+  }
+  function activate(document, button) {
+    const Event = document.defaultView?.MouseEvent ?? MouseEvent;
+    for (const type of ["mousedown", "mouseup", "click"]) button.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, view: document.defaultView, button: 0 }));
   }
   function exportUrl(location, slideId) {
     const deck = deckPath(location.pathname);

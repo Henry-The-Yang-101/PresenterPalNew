@@ -157,6 +157,12 @@ export class PresenterConnection {
           this.update({ peerConnected: payload.peerConnected === true });
           if (payload.peerConnected === true) this.onSync();
           break;
+        case "slide.goto":
+          if (payload.sessionId === this.session.sessionId && this.state.status === "ready" && this.state.approved &&
+              typeof payload.deckId === "string" && typeof payload.slideId === "string") {
+            this.onSlide("slide.goto", { deckId: payload.deckId, slideId: payload.slideId });
+          }
+          break;
         case "slide.next":
         case "slides.next":
         case "slide.previous":

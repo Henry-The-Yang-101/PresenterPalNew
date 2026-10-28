@@ -10,12 +10,13 @@ import kotlinx.serialization.json.decodeFromJsonElement
 enum class SlideCommand(val wireType: String, val legacyType: String) {
     NEXT("slide.next", "slides.next"),
     PREV("slide.previous", "slides.prev"),
+    GOTO("slide.goto", "slide.goto"),
 }
 
 sealed interface ClientCommand {
     data class Authenticate(val token: String) : ClientCommand
     data object Heartbeat : ClientCommand
-    data class Navigate(val command: SlideCommand) : ClientCommand
+    data class Navigate(val command: SlideCommand, val target: SlideTarget? = null) : ClientCommand
     data class Manifest(val value: PreviewManifest) : ClientCommand
     data class RequestPreviews(val value: PreviewRequest) : ClientCommand
     data class ReceivedPreview(val value: PreviewReceived) : ClientCommand
@@ -25,6 +26,9 @@ sealed interface ClientCommand {
     data class Notes(val value: NotesUpdate) : ClientCommand
     data class Pointer(val value: PointerUpdate) : ClientCommand
 }
+
+@Serializable
+data class SlideTarget(val deckId: String, val slideId: String)
 
 @Serializable
 private data class Envelope(val v: Int, val type: String, val payload: JsonObject? = null)
@@ -61,6 +65,11 @@ fun decodeClientCommand(text: String): ClientCommand {
         else -> {
             val command = SlideCommand.entries.find { it.wireType == message.type || it.legacyType == message.type }
                 ?: throw ConnectionFailure(400, "unsupported_message", "Message type is not supported")
+            if (command == SlideCommand.GOTO) {
+                val target = payload<SlideTarget>(message)
+                if (!validPresentationId(target.deckId) || !validPresentationId(target.slideId)) invalidMessage("Invalid slide target")
+                return ClientCommand.Navigate(command, target)
+            }
             if (message.payload != null) invalidMessage("Slide commands must not contain a payload")
             ClientCommand.Navigate(command)
         }

@@ -9,6 +9,7 @@ function harness(stored) {
   const snapshots = [];
   const saves = [];
   const slides = [];
+  const targets = [];
   const pointers = [];
   let time = 1_000;
   let sequence = 0;
@@ -35,10 +36,10 @@ function harness(stored) {
       return { ok: true, status: url.endsWith("/v1/sessions") && options.method === "POST" ? 201 : 204, json: async () => session };
     },
     publish: value => snapshots.push(value), save: async value => saves.push(value),
-    onSlide: command => slides.push(command), onPointer: update => pointers.push(update),
+    onSlide: (command, target) => { slides.push(command); if (target) targets.push(target); }, onPointer: update => pointers.push(update),
   });
   if (stored) connection.restore({ session, approved: true });
-  return { connection, requests, sockets, scheduled, snapshots, saves, slides, pointers, session, tick: amount => { time += amount; } };
+  return { connection, requests, sockets, scheduled, snapshots, saves, slides, targets, pointers, session, tick: amount => { time += amount; } };
 }
 
 test("slide notifications require an approved active pair and never enter saved state", async () => {
@@ -220,4 +221,20 @@ test("pointer updates need an approved active pair and are never stored", async 
   assert.ok(!JSON.stringify(h.snapshots).includes("pointer"));
   assert.ok(!JSON.stringify(h.saves).includes("0.25"));
   h.connection.finish();
+});
+
+
+test("direct slide targets require approval and stay transient", async () => {
+  const h = harness(); await h.connection.start(); const socket = h.sockets[0];
+  const target = {deckId: "deck", slideId: "target"};
+  socket.event("slide.goto", target);
+  assert.deepEqual(h.targets, []);
+  socket.event("connection.ready", {role: "desktop", state: "waiting"});
+  socket.event("pairing.approved");
+  socket.event("slide.goto", target);
+  assert.deepEqual(h.targets, [target]);
+  socket.event("slide.goto", {...target, sessionId: "other"});
+  assert.deepEqual(h.targets, [target]);
+  assert.deepEqual(h.slides, ["slide.goto"]);
+  assert.ok(!JSON.stringify(h.saves).includes('"slideId":"target"'));
 });

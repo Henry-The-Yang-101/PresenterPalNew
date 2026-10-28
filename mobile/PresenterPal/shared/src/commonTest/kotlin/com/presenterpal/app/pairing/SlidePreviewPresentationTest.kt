@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -18,10 +19,12 @@ class SlidePreviewPresentationTest {
     fun observedSocketStateDrivesPreviewsAndStaleEventsCannotMoveThem() = runTest {
         val events = Channel<PhoneEvent>(Channel.UNLIMITED)
         val credential = PhoneCredential("session", "request", "test-token", "test-phrase", 300_000)
+        val jumps = mutableListOf<SlideTarget>()
         val socket = object : PhoneSocket {
             override suspend fun receive() = events.receiveCatching().getOrNull()
             override suspend fun heartbeat() {}
             override suspend fun navigate(command: PhoneSlideCommand) {}
+            override suspend fun jump(target: SlideTarget) { jumps += target }
             override suspend fun pointer(update: PointerUpdate) {}
             override suspend fun close() { events.close() }
         }
@@ -46,6 +49,7 @@ class SlidePreviewPresentationTest {
         fun previews() = SlidePreviews(controller.slidePreviews.value,
             controller.state.value.presentationStarted, controller.state.value.observedSlide)
         assertEquals("First slide", previews().nextLabel)
+        controller.jump("deck", "b"); runCurrent(); assertTrue(jumps.isEmpty())
         events.send(PhoneEvent("presentation.start", PhoneEventPayload(sessionId = "session", instanceId = "run", seq = 1, deckId = "deck")))
         runCurrent()
         assertNull(previews().next)
@@ -54,12 +58,19 @@ class SlidePreviewPresentationTest {
         }
         observed(1, "b"); runCurrent()
         assertEquals("c", previews().next?.slideId)
+        controller.jump("wrong-deck", "a"); controller.jump("deck", "deleted"); runCurrent()
+        assertTrue(jumps.isEmpty())
+        controller.jump("deck", "a"); runCurrent()
+        assertEquals(listOf(SlideTarget("deck", "a")), jumps)
+        assertEquals("b", controller.state.value.observedSlide?.slideId)
+
         observed(2, "a"); observed(1, "b"); runCurrent()
         assertEquals("b", previews().next?.slideId)
         events.send(PhoneEvent("presentation.stop", PhoneEventPayload(sessionId = "session", instanceId = "run", seq = 3, deckId = "deck")))
         runCurrent()
         assertNull(controller.state.value.observedSlide)
         assertEquals("First slide", previews().nextLabel)
+        controller.jump("deck", "b"); runCurrent(); assertEquals(1, jumps.size)
         controller.forgetLocally(); runCurrent()
         assertEquals(0, controller.slidePreviews.value.slides.size)
     }

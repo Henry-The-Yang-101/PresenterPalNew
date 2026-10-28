@@ -1,5 +1,8 @@
 package com.presenterpal.app.widgets.nextslide
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import com.presenterpal.app.widgets.core.LocalSlideControls
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +37,9 @@ object NextSlideWidget : PresenterWidget {
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
         val previews = LocalSlidePreviews.current
+        val controls = LocalSlideControls.current
+        val deckId = previews.deck.deckId
+        val canJump = controls.enabled && previews.presenting && deckId != null
         val next = previews.next
         val number = next?.let { previews.deck.slides.indexOf(it) + 1 }
         Column(modifier.fillMaxSize().padding(if (size == WidgetSize.QUARTER) 4.dp else 8.dp),
@@ -45,7 +51,10 @@ object NextSlideWidget : PresenterWidget {
             if (size == WidgetSize.HALF && previews.deck.slides.isNotEmpty()) {
                 LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(previews.deck.slides, key = { _, slide -> slide.slideId }) { index, slide ->
-                        SlidePreviewCard(slide, Modifier.width(96.dp).height(54.dp),
+                        SlidePreviewCard(slide, Modifier.width(96.dp).height(54.dp)
+                            .clickable(enabled = canJump, role = Role.Button, onClickLabel = "Go to slide ${index + 1}") {
+                                deckId?.let { controls.jump(it, slide.slideId) }
+                            },
                             description = "Slide ${index + 1}", selected = slide.slideId == previews.currentSlideId)
                     }
                 }

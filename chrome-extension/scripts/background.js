@@ -33,8 +33,14 @@ async function getConnection(tabId) {
   const connection = new PresenterConnection({
     onSync: () => { decks.get(tabId)?.reconnect(); presentations.get(tabId)?.sync(); },
     onPreview: event => decks.get(tabId)?.receive(event),
-    onSlide: command => {
-      if (!presentations.get(tabId)?.navigate(command)) connection.update({ presentationError: "Start a slideshow in this tab to use phone controls." });
+    onSlide: (command, target) => {
+      if (command === "slide.goto") {
+        const manifest = decks.get(tabId)?.manifest;
+        const index = manifest?.slides.findIndex(slide => slide.slideId === target?.slideId) ?? -1;
+        if (!target || manifest?.deckId !== target.deckId || index < 0) return;
+        target = { ...target, slideNumber: index + 1 };
+      }
+      if (!presentations.get(tabId)?.navigate(command, target)) connection.update({ presentationError: "Start a slideshow in this tab to use phone controls." });
       for (const port of subscribers.get(tabId) ?? []) {
         try { port.postMessage({ type: "slide", command }); } catch { /* Disconnected UI. */ }
       }

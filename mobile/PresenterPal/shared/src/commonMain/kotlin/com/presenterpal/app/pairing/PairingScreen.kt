@@ -65,6 +65,7 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
         enabled = interactive && state.presentationOpen && state.phase == PairingPhase.PRESENTING && state.desktopConnected && !state.busy,
         next = { controller.navigate(PhoneSlideCommand.NEXT) },
         previous = { controller.navigate(PhoneSlideCommand.PREVIOUS) },
+        jump = controller::jump,
     )
     BindVolumeButtons(volumeButtons, slideControls)
     val pointerControls = PointerControls(

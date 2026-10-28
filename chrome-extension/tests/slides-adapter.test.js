@@ -109,3 +109,22 @@ test('missing controls and unknown commands do not fall back to keyboard or slid
   assert.equal(h.events.length, 0);
   assert.deepEqual(h.position, { slide: 1, build: 0 });
 });
+
+test('direct selection uses the native picker, including skipped slides, without next/previous loops', () => {
+  const document = doc(1, [['a', 1]]);
+  document.location = location;
+  document.defaultView = {};
+  const originalQuery = document.querySelector, originalAll = document.querySelectorAll;
+  const events = [];
+  const options = Array.from({length: 5}, (_, index) => ({dispatchEvent: event => events.push([index + 1, event.type])}));
+  const picker = {getAttribute: () => 'false', dispatchEvent: event => events.push(['picker', event.type])};
+  document.querySelector = selector => selector === '.punch-viewer-navbar-page' ? picker : originalQuery(selector);
+  document.querySelectorAll = selector => selector.includes('menuitemradio') ? options : originalAll(selector);
+  assert.equal(adapter.navigate(document, 'slide.goto', {deckId: 'deck-123', slideId: 'target', slideNumber: 5}), 'dispatched');
+  assert.deepEqual(events, [['picker', 'mousedown'], ['picker', 'mouseup'], ['picker', 'click'], [5, 'mousedown'], [5, 'mouseup'], [5, 'click']]);
+  events.length = 0;
+  for (const target of [{deckId: 'other', slideId: 'target', slideNumber: 2}, {deckId: 'deck-123', slideId: 'target', slideNumber: 6}]) {
+    assert.equal(adapter.navigate(document, 'slide.goto', target), 'unavailable');
+  }
+  assert.equal(events.length, 0);
+});

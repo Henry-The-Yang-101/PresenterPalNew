@@ -34,9 +34,9 @@ export class PresentationCoordinator {
     }
     else if (this.latest) this.emit({ mode: "idle", deckId: this.latest.deckId });
   }
-  navigate(command) {
+  navigate(command, target) {
     if (!this.active) return false;
-    try { this.active.postMessage({ type: "navigate", command }); return true; }
+    try { this.active.postMessage({ type: "navigate", command, ...(target ? { target } : {}) }); return true; }
     catch { this.disconnect(this.active); return false; }
   }
   pointer(update) {

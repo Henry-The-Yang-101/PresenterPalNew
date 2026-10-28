@@ -64,7 +64,7 @@ interface SessionStore {
     fun end(token: String, sessionId: String)
     fun connect(token: String): ClientConnection
     fun disconnect(connection: ClientConnection)
-    fun relaySlide(connection: ClientConnection, command: SlideCommand)
+    fun relaySlide(connection: ClientConnection, command: SlideCommand, target: SlideTarget? = null)
     fun relayPointer(connection: ClientConnection, update: PointerUpdate)
     fun publishPresentation(connection: ClientConnection, state: PresentationState)
     fun publishNotes(connection: ClientConnection, notes: NotesUpdate)
@@ -209,11 +209,18 @@ class InMemorySessionStore(
         }
     }
 
-    override fun relaySlide(connection: ClientConnection, command: SlideCommand): Unit = synchronized(lock) {
+    override fun relaySlide(connection: ClientConnection, command: SlideCommand, target: SlideTarget?): Unit = synchronized(lock) {
         val session = approvedPhoneSession(connection)
         val desktop = session.connections[session.desktopHash]
             ?: fail(409, "desktop_offline", "Desktop is disconnected; this command was not queued")
-        if (!desktop.emit(command.wireType, EventPayload(sessionId = session.id))) {
+        val payload = if (command == SlideCommand.GOTO) {
+            val manifest = session.manifest
+            val index = manifest?.slides?.indexOfFirst { it.slideId == target?.slideId } ?: -1
+            if (target == null || manifest?.deckId != target.deckId || index < 0)
+                fail(409, "stale_slide", "The selected slide is no longer in the current deck")
+            EventPayload(sessionId = session.id, deckId = target.deckId, slideId = target.slideId, slideNumber = index + 1)
+        } else EventPayload(sessionId = session.id)
+        if (!desktop.emit(command.wireType, payload)) {
             fail(503, "desktop_busy", "Desktop cannot receive commands; this command was not queued")
         }
     }

@@ -48,9 +48,9 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
                     when (message) {
                         ClientCommand.Heartbeat ->
                             connection.emit("heartbeat.ack", EventPayload(sessionId = connection.sessionId))
-                        is ClientCommand.Navigate -> try { store.relaySlide(connection, message.command) }
+                        is ClientCommand.Navigate -> try { store.relaySlide(connection, message.command, message.target) }
                         catch (failure: ConnectionFailure) {
-                            if (failure.error in setOf("desktop_offline", "desktop_busy")) {
+                            if (failure.error in setOf("desktop_offline", "desktop_busy", "stale_slide")) {
                                 // Temporary receiver failure does not revoke an approved
                                 // phone. Commands are never replayed after reconnect.
                                 connection.emit("command.error", EventPayload(sessionId = connection.sessionId,

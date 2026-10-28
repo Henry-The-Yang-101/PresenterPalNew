@@ -1,5 +1,8 @@
 package com.presenterpal.app.widgets.slidegallery
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import com.presenterpal.app.widgets.core.LocalSlideControls
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +33,9 @@ object SlideGalleryWidget : PresenterWidget {
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
         val previews = LocalSlidePreviews.current
+        val controls = LocalSlideControls.current
+        val deckId = previews.deck.deckId
+        val canJump = controls.enabled && previews.presenting && deckId != null
         Column(modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(previews.cacheLabel, color = GlassInk, fontSize = 12.sp)
             if (previews.deck.slides.isEmpty()) {
@@ -45,7 +51,9 @@ object SlideGalleryWidget : PresenterWidget {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(previews.deck.slides, key = { _, slide -> slide.slideId }) { index, slide ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(Modifier.clickable(enabled = canJump, role = Role.Button, onClickLabel = "Go to slide ${index + 1}") {
+                            deckId?.let { controls.jump(it, slide.slideId) }
+                        }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             SlidePreviewCard(slide, Modifier.fillMaxWidth().aspectRatio(slide.aspectRatio),
                                 description = "Slide ${index + 1}", selected = slide.slideId == previews.currentSlideId)
                             Text("${index + 1}", color = GlassInk, fontSize = 11.sp)

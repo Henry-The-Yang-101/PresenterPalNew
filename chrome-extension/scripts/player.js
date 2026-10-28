@@ -31,7 +31,7 @@
         if (message.type === "sync") observer.sample(true);
         if (message.type === "pointer") pointer?.show(message);
         if (message.type === "navigate") {
-          const result = observer.navigate(message.command);
+          const result = observer.navigate(message.command, message.target);
           send({ type: "navigation", result });
           observer.sample(true); // Boundary/animation commands may retain the same slide.
         }

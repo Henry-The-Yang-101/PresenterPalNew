@@ -7,6 +7,7 @@ data class SlideControls(
     val enabled: Boolean = false,
     val next: () -> Unit = {},
     val previous: () -> Unit = {},
+    val jump: (deckId: String, slideId: String) -> Unit = { _, _ -> },
 )
 
 val LocalSlideControls = staticCompositionLocalOf { SlideControls() }

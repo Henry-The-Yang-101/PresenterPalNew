@@ -67,6 +67,23 @@ class PairingController(
         }
     }
 
+    fun jump(deckId: String, slideId: String) {
+        val socket = activeSocket ?: return
+        val sender = connectionScope ?: return
+        val id = generation
+        fun valid() = canSend(socket, id) && state.value.presentationStarted &&
+            slidePreviews.value.deckId == deckId && slidePreviews.value.slides.any { it.slideId == slideId }
+        if (!valid()) return
+        sender.launch {
+            if (!valid()) return@launch
+            try { socket.jump(SlideTarget(deckId, slideId)) }
+            catch (error: CancellationException) { throw error }
+            catch (_: Exception) {
+                if (id == generation) update { copy(message = "Could not select the slide. Tap it again to retry.") }
+            }
+        }
+    }
+
     /** Pointer updates repeat while the laser is on, so a failed or skipped one is simply superseded. */
     fun pointer(update: PointerUpdate) {
         val socket = activeSocket ?: return
@@ -240,6 +257,7 @@ class PairingController(
             "presentation.start", "presentation.stop", "presentation.state" -> observePresentation(event)
             "command.error" -> update { copy(message = when (payload.error) {
                 "desktop_offline" -> "Desktop disconnected. The slide command was not delivered."
+                "stale_slide" -> "That slide is no longer in the current deck. Wait for previews to refresh."
                 "desktop_busy" -> "Desktop could not receive the slide command. Try again when it reconnects."
                 else -> "The slide command could not be delivered."
             }) }
