@@ -81,6 +81,14 @@ to materialize missing thumbnails without scrolling or selecting slides; its
 temporary range override is restored before yielding to user input. Missing
 thumbnails or unreadable resources produce a preparation error. No preview
 iframe, tab/window, per-slide SVG export, or debugger is used.
+Controller discovery checks scroll-listener ownership and viewport/thumbnail
+relationships rather than relying on Closure's generated property name. Verified
+adapters support the legacy `w8/lb/oQa` and current `L8/kb/IQa` operations. A deck
+that is already rendered needs no range override or redraw. Initialization gets
+one second of bounded retries; a replaced pane is rediscovered, and unknown or
+ambiguous controllers fail before mutation. Completion checks require Google's
+render-complete signal, unique slide IDs matching the saved catalog, and full
+slide geometry. Console diagnostics identify the adapter or specific failed check.
 The first pairing configuration starts thumbnail loading while the phone is
 being connected, overlapping the initial save debounce and catalog lookup.
 Preview creation joins this bounded startup task if it is still running, so it

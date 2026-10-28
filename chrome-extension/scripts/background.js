@@ -99,7 +99,7 @@ function getDeck(tabId, deckId) {
       });
       return askEditor(tabId, { type:'editor.catalog', html });
     },
-    render: slideId => askEditor(tabId, { type: 'preview.request', deckId, slideId, revision: deck.serverRevision }),
+    render: slideId => askEditor(tabId, { type: 'preview.request', deckId, slideId, slideIds: [...deck.order], revision: deck.serverRevision }),
     invalidate: () => invalidatePreviews(tabId),
     notify: (text, requestId, status = 'progress') => {
       if (connections.get(tabId)?.state.previewStatus !== text) connections.get(tabId)?.update({ previewStatus:text });

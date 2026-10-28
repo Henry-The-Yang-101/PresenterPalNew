@@ -121,6 +121,8 @@
       this.snapshots.clear();
       this.snapshotChars = 0;
       this.hasWarmed = false;
+      this.warmError = null;
+      this.warmedPane = null;
     }
     prewarm() {
       // Pairing starts before the phone can request previews. Use that time
@@ -148,19 +150,33 @@
     async materialize(job) {
       if (this.warming) await this.warming.catch(() => {});
       const signal = job.controller.signal; signal.throwIfAborted();
-      if (this.hasWarmed && this.warmedRevision === this.revision) return;
       const pane = this.document.querySelector('.punch-filmstrip-scroll');
-      if (!pane || pane.clientHeight <= 0) return;
+      if (this.hasWarmed && this.warmedRevision === this.revision && this.warmedPane === pane) {
+        if (this.warmError) throw this.warmError;
+        return;
+      }
       const run = async () => {
         globalThis.PresenterSvgPreviews.materializing = true;
+        let failure, renderedPane;
         try {
-          await this.renderFilmstrip(signal);
-          await this.pause(150, signal);
+          await this.renderFilmstrip(signal, job.slideIds);
+          renderedPane = this.document.querySelector('.punch-filmstrip-scroll');
           await this.captureFilmstrip(signal);
+          if (this.document.querySelector('.punch-filmstrip-scroll') !== renderedPane) {
+            throw Object.assign(new Error('The filmstrip was replaced while capturing previews.'), { code: 'FILMSTRIP_REPLACED' });
+          }
+        } catch (error) {
+          failure = error;
+          throw error;
         } finally {
           // Unsupported hooks are attempted once per saved revision. A large
           // deck must not pay the hook timeout again for each missing slide.
-          if (!signal.aborted) { this.warmedRevision = this.revision; this.hasWarmed = true; }
+          const transient = ['FILMSTRIP_UNAVAILABLE', 'CONTROLLER_MISSING', 'CONTROLLER_INITIALIZING',
+            'FILMSTRIP_REPLACED', 'FILMSTRIP_CHANGED', 'RENDER_TIMEOUT', 'HOOK_TIMEOUT'].includes(failure?.code);
+          if (!signal.aborted && !transient) {
+            this.warmedRevision = this.revision; this.hasWarmed = true;
+            this.warmedPane = renderedPane ?? pane; this.warmError = failure;
+          }
           globalThis.PresenterSvgPreviews.materializing = false;
           this.send({ type: 'preview.materialized', requestId: job.requestId });
         }
@@ -168,7 +184,7 @@
       const warming = run(); this.warming = warming;
       try { await warming; } finally { if (this.warming === warming) this.warming = null; }
     }
-    renderFilmstrip(signal) {
+    renderFilmstrip(signal, slideIds) {
       const view = this.document.defaultView, id = crypto.randomUUID();
       return new Promise((resolve, reject) => {
         const finish = error => {
@@ -178,13 +194,13 @@
         };
         const receive = event => {
           if (event.source !== view || event.origin !== this.location.origin || event.data?.type !== 'presenter-pal:filmstrip-render:result' || event.data.id !== id) return;
-          finish(event.data.error ? new Error(event.data.error) : null);
+          finish(event.data.error ? Object.assign(new Error(event.data.error), { code: event.data.code }) : null);
         };
         const abort = () => finish(new DOMException('Cancelled', 'AbortError'));
-        const timer = setTimeout(() => finish(new Error('The Slides filmstrip hook timed out.')), 8250);
+        const timer = setTimeout(() => finish(Object.assign(new Error('The Slides filmstrip hook timed out.'), { code: 'HOOK_TIMEOUT' })), 8250);
         view.addEventListener('message', receive); signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) { abort(); return; }
-        view.postMessage({ type: 'presenter-pal:filmstrip-render', id }, this.location.origin);
+        view.postMessage({ type: 'presenter-pal:filmstrip-render', id, ...(slideIds ? { slideIds } : {}) }, this.location.origin);
       });
     }
     async render(job) {
@@ -193,13 +209,16 @@
       // same bounded task rather than racing Google's partially drawn SVGs.
       await this.startup?.promise;
       job.controller.signal.throwIfAborted();
+      // Validate completion and saved membership once per revision/pane even
+      // when a live SVG exists: an in-progress drawing can already have its
+      // background path. A ready deck performs no expansion or redraw.
+      await this.materialize(job);
       let candidate;
       try { candidate = filmstrip(this.document, job.slideId); }
       catch {
         candidate = this.snapshots.get(job.slideId);
-        if (!candidate) { await this.materialize(job); candidate = this.snapshots.get(job.slideId); }
-        if (!candidate) throw new Error('The filmstrip did not materialize this slide.');
       }
+      if (!candidate) throw new Error('The filmstrip did not materialize this slide.');
       const packagedAt = Date.now();
       const result = await this.package(candidate, job);
       console.info('Presenter Pal preview source:', 'filmstrip', job.slideId);

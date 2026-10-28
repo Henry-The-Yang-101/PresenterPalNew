@@ -29,7 +29,7 @@ function harness() {
     PresenterSlides: { idPattern: /^[\w-]+$/ },
     PresenterConnection: class { constructor() { connection = this; } restore() {} },
     DeckSync: class {
-      constructor(options) { Object.assign(this, options); deck = this; }
+      constructor(options) { Object.assign(this, options); this.order = ['slide']; deck = this; }
       snapshot() {}
       tick() { ticks++; }
     },
@@ -54,6 +54,7 @@ test('the worker accepts high-resolution renderer replies for every supported as
   const h = harness();
   for (const [width, height] of [[1600, 900], [1600, 1200], [1600, 1000], [1600, 1600], [900, 1600], [800, 450]]) {
     const { pending, request } = await h.render();
+    assert.deepEqual(Array.from(request.slideIds), ['slide']);
     h.reply({ type: 'preview', requestId: request.requestId, slideId: 'slide',
       dataUrl: 'data:image/webp;base64,AQID', width, height });
     const result = await pending;

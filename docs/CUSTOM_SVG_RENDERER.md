@@ -50,23 +50,37 @@ using the rounded thumbnail viewBox would slightly crop/distort the page.
 Computed styles are captured before cloning and normal WebP encoding produces
 a preview fitted within 1600x1600 pixels without changing its aspect ratio.
 
-When a requested slide has not been materialized, `filmstrip-hook.js` runs in
-Slides' MAIN JavaScript world. It locates the filmstrip controller through the
-Closure scroll-listener map, then validates the controller, viewport, count and
-thumbnail capabilities. It temporarily overrides that controller's `getOffset`
+Before the first preview of each saved revision or replacement pane,
+`filmstrip-hook.js` validates completion in Slides' MAIN JavaScript world. An
+existing SVG background alone is never sufficient evidence of completion.
+It locates the filmstrip controller through the
+scroll-listener map's ownership (without depending on its generated property
+name), then validates the controller, viewport, count and thumbnail capabilities.
+Build-specific operations live in verified adapters: `w8/lb/oQa` for the legacy
+build and `L8/kb/IQa` for the current build. Unknown or ambiguous adapters are
+rejected before mutation; discovery never probes arbitrary methods. A fully
+rendered deck skips range expansion and redraw. Otherwise it temporarily overrides that controller's `getOffset`
 method to supply an expanded **internal render range**. It restores the exact
 original descriptor synchronously in `finally`, reconciles the real viewport,
 then invokes Google's thumbnail `drawImage()` methods in batches of four.
-It waits for Google's completion flag before committing buffered thumbnail SVGs.
+It waits for the adapter's Google completion flag before committing buffered
+thumbnail SVGs, then checks unique slide IDs and positive full-slide geometry.
+On-demand materialization also checks membership against the saved catalog.
 No DOM scroll offsets, dimensions, selection, focus or global browser APIs are
 patched. The scroll method has been removed.
 
 The MAIN-world bridge supports only render/cancel operations with request IDs;
 it exposes no extension APIs, general evaluator or authenticated resource proxy.
 Both ends reject messages from other frames/origins. Work is bounded by 8 seconds
-and 500 slides, and cancellation stops further batches. Unrecognized internals
-produce a preparation error when a required thumbnail is missing. A failed hook is attempted
-only once per saved revision, so each missing slide does not repeat its timeout.
+and 500 slides, and cancellation stops further batches. Initialization and
+viewport reflow retry for up to one second; pane replacement triggers fresh discovery (at most twice
+within the same overall deadline). Errors distinguish missing/initializing,
+unsupported/ambiguous controllers, changed membership, incomplete geometry and
+completion timeouts. Unrecognized internals produce a preparation error during
+completion verification. Unsupported hooks are attempted only once per
+saved revision and pane, preserving their original error on subsequent requests.
+Transient initialization/replacement/timeout errors can be retried; replacing a
+pane invalidates cached hook failures. No controller reference survives a job.
 Fingerprint scans pause during materialization and resume afterward. Cached SVG
 clones are bounded by 16 Mi characters of serialized markup and tied to the saved
 catalog revision. An uncached slide can still be read from its live thumbnail; missing or unsupported

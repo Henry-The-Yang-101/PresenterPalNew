@@ -28,14 +28,16 @@ test('direct filmstrip rendering packages resources at slide geometry without cr
     Packager: class { async inline() { calls.push('resources'); } async fonts() { calls.push('fonts'); } },
     rasterize: async value => { assert.equal(value, copy); return { dataUrl: 'webp', width: 800, height: 450 }; },
   } });
+  previews.materialize = async () => calls.push('validated');
   const result = await previews.render(job('request'));
   assert.equal(result.source, 'filmstrip'); assert.equal(attributes.get('viewBox'), '0 0 365760 205740');
-  assert.deepEqual(calls, ['fonts', 'resources']);
+  assert.deepEqual(calls, ['validated', 'fonts', 'resources']);
 });
 test('unavailable font/image bytes report the failure without creating a viewer', async () => {
   const h = filmstripDocument(), messages = [];
   h.document.createElement = () => assert.fail('Preview preparation must not create an iframe');
   const previews = new api.Previews({ document: h.document, send: message => messages.push(message) });
+  previews.materialize = async () => {};
   previews.package = async () => { throw new Error('Font has no embeddable bytes'); };
   previews.handle({ type: 'preview.request', requestId: 'request', slideId: 'a', deckId: 'deck' });
   await settle();
@@ -127,7 +129,7 @@ test('pairing preloads thumbnails before previews and does not repeat for later 
     return new Promise(resolve => { finish = () => { visible.push(...later.document.querySelectorAll()); resolve(); }; });
   };
   previews.package = async source => { packaged++; assert.equal(source.root, later.root); return { width: 1600, height: 900 }; };
-  previews.materialize = () => assert.fail('The later thumbnail should already be ready');
+  previews.materialize = async () => { assert.equal(calls, 1); assert.ok(visible.includes(later.document.querySelectorAll()[0])); };
   previews.handle({ type: 'editor.config', enabled: true });
   previews.handle({ type: 'editor.config', enabled: true });
   assert.equal(calls, 1); assert.equal(api.materializing, true);
@@ -185,11 +187,65 @@ test('aborting the hook always resumes fingerprint scans and permits another att
   assert.equal(previews.hasWarmed, undefined); assert.equal(api.materializing, false);
 });
 test('an unsupported Google hook is not retried for every slide in the same revision', async () => {
-  const previews = new api.Previews({ document: { querySelector: () => ({clientHeight: 100}) }, send() {} }); let calls = 0;
+  const pane = { clientHeight: 100 };
+  const previews = new api.Previews({ document: { querySelector: () => pane }, send() {} }); let calls = 0;
   previews.renderFilmstrip = async () => { calls++; throw new Error('Unsupported hook'); };
   await assert.rejects(previews.materialize(job('first')), /Unsupported hook/);
-  await previews.materialize(job('second'));
+  await assert.rejects(previews.materialize(job('second')), /Unsupported hook/);
   assert.equal(calls, 1); assert.equal(api.materializing, false);
+});
+test('a replacement pane invalidates an unsupported-controller failure in the same revision', async () => {
+  let pane = { clientHeight: 100 }, calls = 0;
+  const previews = new api.Previews({ document: { querySelector: () => pane }, send() {} });
+  previews.renderFilmstrip = async () => { if (++calls === 1) throw new Error('Unsupported hook'); };
+  previews.captureFilmstrip = async () => {};
+  await assert.rejects(previews.materialize(job('first')), /Unsupported hook/);
+  pane = { clientHeight: 100 };
+  await previews.materialize(job('second'));
+  assert.equal(calls, 2); assert.equal(previews.warmError, undefined);
+});
+test('transient initialization errors can recover in the same pane and saved revision', async () => {
+  const pane = { clientHeight: 100 }; let calls = 0;
+  const previews = new api.Previews({ document: { querySelector: () => pane }, send() {} });
+  previews.renderFilmstrip = async () => { if (++calls === 1) throw Object.assign(new Error('Still loading'), { code: 'CONTROLLER_MISSING' }); };
+  previews.captureFilmstrip = async () => {};
+  await assert.rejects(previews.materialize(job('first')), /Still loading/);
+  assert.equal(previews.hasWarmed, undefined);
+  await previews.materialize(job('second')); assert.equal(calls, 2);
+});
+test('pane replacement during capture cannot mark a different pane as verified', async () => {
+  let pane = { clientHeight: 100 };
+  const previews = new api.Previews({ document: { querySelector: () => pane }, send() {} });
+  previews.renderFilmstrip = async () => {};
+  previews.captureFilmstrip = async () => { pane = { clientHeight: 100 }; };
+  await assert.rejects(previews.materialize(job('replaced')), error => error.code === 'FILMSTRIP_REPLACED');
+  assert.equal(previews.hasWarmed, undefined); assert.equal(api.materializing, false);
+});
+test('materialization passes saved slide IDs and can read a live thumbnail evicted from snapshots', async () => {
+  const h = filmstripDocument(), visible = []; h.document.querySelectorAll = () => visible;
+  const pane = { clientHeight: 100 }; h.document.querySelector = () => pane;
+  const previews = new api.Previews({ document: h.document, send() {} }), request = { ...job('missing'), slideIds: ['a'] };
+  previews.renderFilmstrip = async (_, ids) => { assert.equal(ids, request.slideIds); visible.push(...filmstripDocument().document.querySelectorAll()); };
+  previews.captureFilmstrip = async () => {}; // Clone did not fit the bounded cache.
+  previews.package = async () => ({ dataUrl: 'live' });
+  assert.equal((await previews.render(request)).dataUrl, 'live');
+});
+test('an existing SVG background cannot bypass a failed render-completion check', async () => {
+  const h = filmstripDocument(), pane = { clientHeight: 100 }; h.document.querySelector = () => pane;
+  const previews = new api.Previews({ document: h.document, send() {} });
+  previews.renderFilmstrip = async () => { throw Object.assign(new Error('Still drawing'), { code: 'RENDER_TIMEOUT' }); };
+  previews.package = async () => assert.fail('Never package a partially drawn slide');
+  await assert.rejects(previews.render(job('partial')), /Still drawing/);
+  assert.equal(previews.hasWarmed, undefined);
+});
+test('bridge sends expected membership and preserves diagnostic error codes', async () => {
+  let receive; const sent = [], origin = 'https://docs.google.com';
+  const view = { addEventListener: (_, cb) => { receive = cb; }, removeEventListener() {}, postMessage: value => sent.push(value) };
+  const previews = new api.Previews({ document: { defaultView: view }, location: { origin } });
+  const pending = previews.renderFilmstrip(new AbortController().signal, ['a', 'b']);
+  assert.deepEqual(Array.from(sent[0].slideIds), ['a', 'b']);
+  receive({ source: view, origin, data: { type: sent[0].type + ':result', id: sent[0].id, error: 'Unsupported controller', code: 'UNSUPPORTED_CONTROLLER' } });
+  await assert.rejects(pending, error => error.code === 'UNSUPPORTED_CONTROLLER');
 });
 test('bridge ignores other frames, origins and stale tokens and cancels an aborted hook', async () => {
   const listeners = new Set(), sent = [], origin = 'https://docs.google.com';

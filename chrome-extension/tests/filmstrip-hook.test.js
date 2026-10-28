@@ -5,69 +5,171 @@ import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('../scripts/filmstrip-hook.js', import.meta.url), 'utf8');
 const id = 'a8e52adb-d637-48d4-b215-a8004e5d3296', type = 'presenter-pal:filmstrip-render';
-function harness({ count = 12, throwDuringExpansion = false, ownMethod = false } = {}) {
-  const replies = [], calls = [], nodes = new Set(); let listener, reply;
+function harness(options = {}) {
+  const replies = [], calls = [], diagnostics = []; let listener, reply, current;
   const done = new Promise(resolve => { reply = resolve; });
-  const pane = { isConnected: true, clientHeight: 100, scrollHeight: 2000,
-    get scrollTop() { return 109; }, set scrollTop(_) { assert.fail('No scrolling permitted'); },
-    get scrollLeft() { return 0; }, set scrollLeft(_) { assert.fail('No horizontal scrolling permitted'); },
-    contains: node => nodes.has(node),
-  };
-  const size = { F: 100 }, view = { element: pane, D: false, size, R: () => 109, J: () => count };
-  const proto = { getOffset() { return view; } }, owner = Object.create(proto);
-  Object.assign(owner, { size, thumbnails: {}, Ba: () => pane, getHeight: () => 100,
-    w8() {
-      const current = this.getOffset(); calls.push(current);
-      if (current === view) return;
-      assert.equal(current.R(), 0); assert.equal(current.size.F, 2100);
-      assert.equal(size.F, 100); assert.equal(pane.scrollTop, 109);
-      if (throwDuringExpansion) throw new Error('Google render failed');
-      for (let index = 0; index < count; index++) {
-        const node = {}; nodes.add(node);
-        this.thumbnails['slide' + index] = { J: false, lb: false, Ba: () => node,
-          drawImage() { this.J = true; this.lb = true; }, oQa() { this.committed = true; } };
-      }
-    },
-  });
-  if (ownMethod) Object.defineProperty(owner, 'getOffset', { configurable: true, writable: true, value: proto.getOffset });
-  pane.closure_lm_123 = { src: pane, listeners: { scroll: [{ src: pane, handler: owner }] } };
+  const location = { pathname: '/presentation/d/deck/edit', origin: 'https://docs.google.com', hash: '#slide=id.slide0' };
+  function fixture({ count = 12, adapter = 'current', existingCount = 1, complete = false, ownMethod = false,
+    throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123' } = {}) {
+    const update = adapter === 'legacy' ? 'w8' : 'L8', ready = adapter === 'legacy' ? 'lb' : 'kb', commit = adapter === 'legacy' ? 'oQa' : 'IQa';
+    const nodes = new Set(), pane = { isConnected: true, clientHeight: 100, scrollHeight: 2000,
+      get scrollTop() { return 109; }, set scrollTop(_) { assert.fail('No scrolling permitted'); },
+      get scrollLeft() { return 0; }, set scrollLeft(_) { assert.fail('No horizontal scrolling permitted'); },
+      contains: node => nodes.has(node),
+    };
+    const size = { F: 100 }, view = { element: pane, D: false, size, R: () => 109, J: () => count };
+    const proto = { getOffset() { return view; } }, owner = Object.create(proto);
+    function thumb(index) {
+      const slideId = 'slide' + index;
+      const background = { localName: 'path', getBBox: () => ({ x: 0, y: 0, width: 1600, height: 900 }) };
+      const node = { getAttribute: () => slideId,
+        querySelectorAll: () => geometry ? [{ id: `filmstrip-slide-${index}-${slideId}`, firstElementChild: background }] : [] };
+      nodes.add(node);
+      return { J: complete, [ready]: complete, Ba: () => node,
+        drawImage() {
+          this.J = true;
+          if (!neverComplete) {
+            if (completionDelay) setTimeout(() => { this[ready] = true; }, completionDelay);
+            else this[ready] = true;
+          }
+        },
+        [commit]() { assert.equal(this[ready], true); this.committed = true; },
+      };
+    }
+    Object.assign(owner, { size, thumbnails: {}, Ba: () => pane, getHeight: () => 100,
+      [update]() {
+        const offset = this.getOffset(); calls.push(offset);
+        if (offset === view) return;
+        assert.equal(offset.R(), 0); assert.equal(offset.size.F, 2100);
+        assert.equal(size.F, 100); assert.equal(pane.scrollTop, 109);
+        if (throwDuringExpansion) throw new Error('Google render failed');
+        for (let index = 0; index < count; index++) this.thumbnails['slide' + index] ??= thumb(index);
+      },
+    });
+    for (let index = 0; index < existingCount; index++) owner.thumbnails['slide' + index] = thumb(index);
+    if (ownMethod) Object.defineProperty(owner, 'getOffset', { configurable: true, writable: true, value: proto.getOffset });
+    pane[mapKey] = { src: pane, listeners: { scroll: [{ src: pane, handler: owner }] } };
+    return { pane, owner, view, ready, commit, update, map: pane[mapKey] };
+  }
+  current = fixture(options);
   const window = { addEventListener: (_, cb) => { listener = cb; }, postMessage: value => { replies.push(value); reply(value); } }; window.top = window;
-  const location = { pathname: '/presentation/d/deck/edit', origin: 'https://docs.google.com' };
-  vm.runInNewContext(source, { window, location, document: { querySelector: () => pane }, AbortController, setTimeout, clearTimeout, console: { info() {} } });
-  const send = (data = {type, id}, extra = {}) => listener({ source: window, origin: location.origin, data, ...extra });
-  return { pane, owner, view, calls, replies, done, send };
+  vm.runInNewContext(source, { window, location, document: { querySelector: () => current?.pane }, AbortController,
+    setTimeout: (cb, ms) => setTimeout(cb, ms === 8000 && options.fastTimeout ? 80 : ms), clearTimeout,
+    console: { info() {}, debug: (...args) => diagnostics.push(args) } });
+  const send = (data = { type, id }, extra = {}) => listener({ source: window, origin: location.origin, data, ...extra });
+  return { ...current, calls, replies, diagnostics, done, send, location,
+    replace(nextOptions = {}) { current.pane.isConnected = false; current = fixture(nextOptions); return current; },
+  };
 }
-test('forces every thumbnail through Google without scroll, layout-size or persistent method changes', async () => {
-  const h = harness(); h.send(); const result = await h.done;
-  assert.equal(result.count, 12); assert.equal(result.error, undefined);
-  assert.equal(h.calls.length, 2); assert.equal(h.calls[1], h.view);
-  assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
-  assert.ok(Object.values(h.owner.thumbnails).every(thumb => thumb.J && thumb.lb && thumb.committed));
+for (const adapter of ['legacy', 'current']) {
+  test(`${adapter} adapter renders every thumbnail and restores the viewport without scrolling`, async () => {
+    const h = harness({ adapter }); h.send(); const result = await h.done;
+    assert.equal(result.count, 12); assert.equal(result.error, undefined);
+    assert.equal(result.adapter, adapter === 'legacy' ? 'filmstrip-w8' : 'filmstrip-L8');
+    assert.equal(h.calls.length, 2); assert.equal(h.calls[1], h.view);
+    assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+    assert.ok(Object.values(h.owner.thumbnails).every(thumb => thumb.J && thumb[h.ready] && thumb.committed));
+  });
+}
+test('discovers by scroll-map ownership even when its property name changes, without invoking pane getters', async () => {
+  const h = harness({ mapKey: 'renamedListenerMap' });
+  Object.defineProperty(h.pane, 'trap', { get() { assert.fail('Do not invoke arbitrary pane getters'); } });
+  h.pane.decoy = { src: {}, listeners: { scroll: [{ src: h.pane, handler: {} }] } };
+  h.map.listeners.scroll.unshift({ src: h.pane, handler: {} });
+  h.send(); assert.equal((await h.done).count, 12);
+});
+test('uses a fully rendered deck without overriding the viewport or redrawing thumbnails', async () => {
+  const h = harness({ existingCount: 12, complete: true });
+  for (const thumb of Object.values(h.owner.thumbnails)) thumb.drawImage = () => assert.fail('Already rendered');
+  h.send(); assert.equal((await h.done).count, 12); assert.equal(h.calls.length, 0);
 });
 test('restores the exact own method descriptor when Google throws during range expansion', async () => {
   const h = harness({ throwDuringExpansion: true, ownMethod: true }), saved = Object.getOwnPropertyDescriptor(h.owner, 'getOffset');
   h.send(); assert.match((await h.done).error, /Google render failed/);
   assert.deepEqual(Object.getOwnPropertyDescriptor(h.owner, 'getOffset'), saved); assert.equal(h.calls.at(-1), h.view);
 });
-test('unrecognized internals fail closed without invoking a controller or modifying the page', async () => {
-  const h = harness(); h.pane.closure_lm_123.src = {};
-  h.send(); assert.match((await h.done).error, /no recognized/); assert.equal(h.calls.length, 0);
+test('unsupported methods or completion flags fail before invoking any renderer', async () => {
+  for (const change of [h => { delete h.owner.L8; h.owner.unknown = () => assert.fail('Never probe unknown methods'); },
+    h => { delete h.owner.thumbnails.slide0.kb; }, h => { h.owner.size.F = 10; }]) {
+    const h = harness(); change(h); h.send();
+    assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+    assert.ok(h.diagnostics.length);
+  }
 });
-test('unsupported deck counts fail before patching and cross-frame/origin/invalid messages are ignored', async () => {
-  const h = harness({count: 501});
-  h.send(undefined, {source: {}}); h.send(undefined, {origin: 'https://evil.example'}); h.send({type, id: 'arbitrary'});
+test('ambiguous supported controllers are rejected before either renderer is invoked', async () => {
+  const h = harness(); h.owner.w8 = h.owner.L8;
+  for (const thumb of Object.values(h.owner.thumbnails)) { thumb.lb = false; thumb.oQa = thumb.IQa; }
+  h.send(); assert.equal((await h.done).code, 'AMBIGUOUS_CONTROLLER'); assert.equal(h.calls.length, 0);
+});
+test('a controller that attaches during initialization is found by bounded rediscovery', async () => {
+  const h = harness(), map = h.pane.closure_lm_123; delete h.pane.closure_lm_123;
+  h.send(); setTimeout(() => { h.pane.renamedMap = map; }, 20);
+  assert.equal((await h.done).count, 12);
+});
+test('a missing controller reports a specific initialization failure after bounded retries', async () => {
+  const h = harness(); h.map.src = {};
+  h.send(); assert.equal((await h.done).code, 'CONTROLLER_MISSING'); assert.equal(h.calls.length, 0);
+});
+test('unsupported deck counts fail before patching and untrusted or invalid messages are ignored', async () => {
+  const h = harness({ count: 501 });
+  h.send(undefined, { source: {} }); h.send(undefined, { origin: 'https://evil.example' }); h.send({ type, id: 'arbitrary' });
+  for (const slideIds of [[], ['a', 'a'], ['bad id'], [null]]) h.send({ type, id, slideIds });
   assert.equal(h.calls.length, 0); assert.equal(h.replies.length, 0);
-  h.send(); assert.match((await h.done).error, /Unsupported filmstrip size/); assert.equal(h.calls.length, 0);
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_SIZE'); assert.equal(h.calls.length, 0);
 });
-test('cancellation stops drawing at a batch boundary after the viewport method is already restored', async () => {
-  const h = harness({count: 40}); h.send(); h.send({type: type + ':cancel', id});
+test('non-configurable viewport overrides fail before mutation', async () => {
+  const h = harness(); Object.defineProperty(h.owner, 'getOffset', { value: () => h.view });
+  h.send(); assert.equal((await h.done).code, 'UNPATCHABLE_VIEWPORT'); assert.equal(h.calls.length, 0);
+});
+test('cancellation stops drawing at a batch boundary with the viewport already restored', async () => {
+  const h = harness({ count: 40 }); h.send(); h.send({ type: type + ':cancel', id });
   assert.match((await h.done).error, /abort/i);
   assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
   assert.ok(Object.values(h.owner.thumbnails).filter(thumb => thumb.J).length < 40);
 });
-test('completion waits for Google rather than treating draw-started or an SVG background as ready', async () => {
-  const h = harness({count: 1}), original = h.owner.w8;
-  h.owner.w8 = function() { original.call(this); for (const thumb of Object.values(this.thumbnails)) thumb.drawImage = function() { this.J = true; setTimeout(() => { this.lb = true; }, 10); }; };
+test('draw-started and SVG backgrounds cannot bypass the render-complete notification', async () => {
+  const h = harness({ count: 1, completionDelay: 20 });
   h.send(); assert.equal(h.replies.length, 0); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
   assert.equal((await h.done).count, 1); assert.equal(h.owner.thumbnails.slide0.committed, true);
+});
+test('a renderer that never completes times out without committing partial thumbnails', async () => {
+  const h = harness({ count: 1, neverComplete: true, fastTimeout: true });
+  h.send(); assert.equal((await h.done).code, 'RENDER_TIMEOUT');
+  assert.equal(h.owner.thumbnails.slide0.committed, undefined); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+});
+test('a replaced filmstrip is rediscovered without committing detached thumbnails', async () => {
+  const h = harness({ count: 1, neverComplete: true }); h.send();
+  const next = h.replace({ count: 2 });
+  assert.equal((await h.done).count, 2);
+  assert.equal(h.owner.thumbnails.slide0.committed, undefined);
+  assert.ok(Object.values(next.owner.thumbnails).every(thumb => thumb.committed));
+  assert.equal(Object.hasOwn(h.owner, 'getOffset'), false); assert.equal(Object.hasOwn(next.owner, 'getOffset'), false);
+});
+test('initialization reflow gets a bounded rediscovery of the same pane', async () => {
+  const h = harness({ count: 1, completionDelay: 10 }), initial = h.view;
+  h.send();
+  const next = { ...initial }; h.owner.getOffset = () => next;
+  assert.equal((await h.done).count, 1);
+  assert.equal(h.owner.getOffset(), next); assert.equal(h.owner.thumbnails.slide0.committed, true);
+});
+test('a changing slide count or thumbnail identity invalidates asynchronous work', async () => {
+  for (const change of [h => { h.view.J = () => 2; }, h => {
+    const thumb = h.owner.thumbnails.slide0; h.owner.thumbnails.slide0 = { ...thumb, kb: true }; thumb.kb = true;
+  }]) {
+    const h = harness({ count: 1, neverComplete: true }); h.send(); change(h);
+    assert.match((await h.done).code, /FILMSTRIP_CHANGED|THUMBNAILS_CHANGED|THUMBNAILS_MISSING/);
+    assert.equal(h.owner.thumbnails.slide0.committed, undefined);
+  }
+});
+test('expected saved slide IDs, uniqueness and complete geometry are verified independently', async () => {
+  const valid = harness({ count: 2 }); valid.send({ type, id, slideIds: ['slide1', 'slide0'] }); assert.equal((await valid.done).count, 2);
+  const wrong = harness({ count: 2 }); wrong.send({ type, id, slideIds: ['slide0', 'missing'] }); assert.equal((await wrong.done).code, 'SLIDE_IDS_CHANGED');
+  const duplicate = harness({ count: 2, existingCount: 2, complete: true });
+  duplicate.owner.thumbnails.slide1.Ba().getAttribute = () => 'slide0'; duplicate.send(); assert.equal((await duplicate.done).code, 'INVALID_SLIDE_IDS');
+  const incomplete = harness({ count: 1, geometry: false }); incomplete.send(); assert.equal((await incomplete.done).code, 'INCOMPLETE_GEOMETRY');
+});
+test('unexpected selection changes during expansion stop rendering after restoring the descriptor', async () => {
+  const h = harness(), update = h.owner.L8;
+  h.owner.L8 = function() { update.call(this); h.location.hash = '#slide=id.other'; };
+  h.send(); assert.equal((await h.done).code, 'VIEWPORT_CHANGED'); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
 });
