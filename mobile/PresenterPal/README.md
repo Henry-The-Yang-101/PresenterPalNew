@@ -70,8 +70,9 @@ to return to presenting. These controls stay hidden outside edit mode.
 **Change layout** in the three-dot menu returns to the picker. Each layout keeps its own widget assignments
 while the paired workspace is open, including across temporary connection loss.
 Browsing the picker and canceling keeps the current widget instances alive.
-Changing layouts retains assignments but recreates widget contents, so local
-widget state (such as a running timer) is not retained across layout changes.
+Changing layouts retains assignments but recreates widget contents. The stopwatch
+belongs to the pairing and keeps its elapsed time across layout changes, widget
+replacement/removal, and periods when no stopwatch widget is visible.
 Configurations participate in Compose saved-state restoration; they are not a
 persistent preset library across sessions or cold iOS launches.
 
@@ -80,6 +81,26 @@ the current layout only. Connection and slideshow status stay at the top;
 **End session** is in the same menu. Slots have 8 dp outer spacing and gaps. A
 three-quarter-height slot uses the existing half-size widget rendering in the
 larger area, preserving the shared widget-size contract.
+
+### Slideshow stopwatch
+
+The **Stopwatch** widget counts up from `00:00`. Starting the desktop slideshow
+automatically starts it; exiting pauses it, and entering the slideshow again
+resumes the same elapsed time. There are no manual start/pause controls or
+countdown settings. **Reset** clears elapsed time in every widget size, continuing
+to count if the slideshow is active and staying paused otherwise. All stopwatch
+widgets show the same elapsed time. Ending/forgetting the pairing clears it.
+
+Elapsed time uses a monotonic clock rather than counting UI ticks. Backgrounding
+the phone or losing the connection pauses it until a fresh desktop observation
+confirms an active slideshow; time during that interruption is excluded. It is
+held in memory for the current pairing and is not restored after a cold launch.
+
+Verified October 28, 2026 with 74 passing shared/iOS tests and a Debug iOS build.
+An iPhone 18 Pro / iOS 27 simulator paired with the Chrome extension on the live
+Google Slides deck confirmed automatic start/exit pause/reentry resume, running
+and paused resets, shared time across widgets and layout changes, and full/half/
+quarter rendering. Android and physical-device checks remain outstanding.
 
 ### Running the apps
 

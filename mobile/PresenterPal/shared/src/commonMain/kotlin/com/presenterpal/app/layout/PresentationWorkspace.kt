@@ -82,7 +82,7 @@ fun PresentationWorkspace(
             }
         }
         Box(Modifier.weight(1f)) {
-            // Keep the current widgets alive while browsing, so canceling does not reset a timer.
+            // Keep the current widgets' local UI state alive while browsing the picker.
             // Unplaced content is also excluded from hit testing and accessibility.
             if (layout != null) Column(Modifier.fillMaxSize().layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
@@ -126,7 +126,7 @@ fun PresentationWorkspace(
                                             }
                                         }
                                     }
-                                    // Identity changes dispose the old widget's local state, including timer jobs.
+                                    // Identity changes dispose the old widget's local UI state.
                                     key(layout.id, index, widget.id) { widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth()) }
                                 }
                             }

@@ -1,10 +1,8 @@
 
 package com.presenterpal.app.widgets.pacingtimer
 
-import com.presenterpal.app.widgets.core.WidgetSize
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class PacingTimerWidgetTest {
 
@@ -15,15 +13,16 @@ class PacingTimerWidgetTest {
 
     @Test
     fun widgetDisplayNameIsCorrect() {
-        assertEquals("Pacing Timer", PacingTimerWidget.displayName)
+        assertEquals("Stopwatch", PacingTimerWidget.displayName)
     }
 
     @Test
-    fun allThreeWidgetSizesExist() {
-        val sizes = WidgetSize.entries
-
-        assertTrue(WidgetSize.FULL in sizes)
-        assertTrue(WidgetSize.HALF in sizes)
-        assertTrue(WidgetSize.QUARTER in sizes)
+    fun elapsedTimeRemainsReadableAcrossMinutesAndHours() {
+        assertEquals("00:00", formatElapsedTime(0))
+        assertEquals("00:59", formatElapsedTime(59))
+        assertEquals("01:00", formatElapsedTime(60))
+        assertEquals("59:59", formatElapsedTime(3599))
+        assertEquals("1:00:00", formatElapsedTime(3600))
+        assertEquals("12:34:56", formatElapsedTime(45_296))
     }
 }

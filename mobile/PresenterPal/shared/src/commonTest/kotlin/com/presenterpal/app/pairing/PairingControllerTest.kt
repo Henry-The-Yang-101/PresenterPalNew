@@ -8,6 +8,8 @@ import com.presenterpal.app.widgets.core.SlideControls
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.*
 import kotlin.test.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class PairingControllerTest {
@@ -63,7 +65,101 @@ class PairingControllerTest {
     }
 
     private fun TestScope.controller(backend: Backend, store: MemoryStore = MemoryStore()) =
-        PairingController(backgroundScope, backend, store, now = { testScheduler.currentTime })
+        PairingController(backgroundScope, backend, store, now = { testScheduler.currentTime },
+            stopwatchMarkNow = testScheduler.timeSource::markNow)
+
+    @Test
+    fun `stopwatch waits for slideshow then pauses on exit and resumes without losing partial seconds`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        socket.presentation("presentation.start"); runCurrent()
+        socket.emit("pairing.approved"); socket.emit("peer.status", peerConnected = true); runCurrent()
+        advanceTimeBy(1500)
+        assertEquals(0.seconds, controller.state.value.stopwatch.elapsed())
+        assertFalse(controller.state.value.stopwatch.hasStarted)
+
+        socket.presentation("presentation.start"); runCurrent()
+        advanceTimeBy(1250)
+        socket.presentation("presentation.state", mode = "presenting"); runCurrent()
+        advanceTimeBy(500)
+        socket.presentation("presentation.stop", seq = 2); runCurrent()
+        assertEquals(1750.milliseconds, controller.state.value.stopwatch.elapsed())
+        assertFalse(controller.state.value.stopwatch.isRunning)
+        advanceTimeBy(5000)
+        assertEquals(1750.milliseconds, controller.state.value.stopwatch.elapsed())
+
+        socket.presentation("presentation.start", instance = "run-2"); runCurrent()
+        socket.presentation("presentation.stop", instance = "run-1", seq = 99); runCurrent()
+        advanceTimeBy(250)
+        assertTrue(controller.state.value.stopwatch.isRunning)
+        assertEquals(2.seconds, controller.state.value.stopwatch.elapsed())
+    }
+
+    @Test
+    fun `reset clears elapsed time and follows current slideshow state including a new pairing`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        socket.emit("pairing.approved"); socket.emit("peer.status", peerConnected = true); runCurrent()
+        controller.resetStopwatch()
+        advanceTimeBy(1000)
+        assertEquals(0.seconds, controller.state.value.stopwatch.elapsed())
+        assertFalse(controller.state.value.stopwatch.hasStarted)
+
+        socket.presentation("presentation.start"); runCurrent()
+        advanceTimeBy(2345)
+        controller.resetStopwatch()
+        assertTrue(controller.state.value.stopwatch.isRunning)
+        assertEquals(0.seconds, controller.state.value.stopwatch.elapsed())
+        advanceTimeBy(1000)
+        assertEquals(1.seconds, controller.state.value.stopwatch.elapsed())
+        socket.presentation("presentation.stop", seq = 2); runCurrent()
+        controller.resetStopwatch()
+        advanceTimeBy(1000)
+        assertFalse(controller.state.value.stopwatch.isRunning)
+        assertEquals(0.seconds, controller.state.value.stopwatch.elapsed())
+        socket.presentation("presentation.start", seq = 3); runCurrent()
+        advanceTimeBy(1000)
+        assertEquals(1.seconds, controller.state.value.stopwatch.elapsed())
+
+        controller.leave(); runCurrent()
+        assertEquals(0.seconds, controller.state.value.stopwatch.elapsed())
+        assertFalse(controller.state.value.stopwatch.hasStarted)
+        controller.pair("0042", "Phone"); runCurrent()
+        backend.sockets.last().emit("pairing.approved"); runCurrent()
+        assertEquals(0.seconds, controller.state.value.stopwatch.elapsed())
+        assertFalse(controller.state.value.stopwatch.isRunning)
+    }
+
+    @Test
+    fun `stopwatch freezes on background or desktop disconnect and resumes from fresh state`() = runTest {
+        val backend = Backend(); val controller = controller(backend)
+        controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
+        val socket = backend.sockets.last()
+        socket.emit("pairing.approved"); socket.emit("peer.status", peerConnected = true)
+        socket.presentation("presentation.state", seq = 5, mode = "presenting"); runCurrent()
+        advanceTimeBy(1000)
+        controller.setForeground(false); runCurrent()
+        advanceTimeBy(2000)
+        assertEquals(1.seconds, controller.state.value.stopwatch.elapsed())
+        assertFalse(controller.state.value.stopwatch.isRunning)
+        backend.readyState = "approved"
+        controller.setForeground(true); runCurrent()
+        val resumed = backend.sockets.last()
+        resumed.emit("peer.status", peerConnected = true)
+        resumed.presentation("presentation.state", seq = 5, mode = "presenting"); runCurrent()
+        advanceTimeBy(1000)
+        assertEquals(2.seconds, controller.state.value.stopwatch.elapsed())
+        resumed.emit("peer.status", peerConnected = false); runCurrent()
+        advanceTimeBy(2000)
+        assertEquals(2.seconds, controller.state.value.stopwatch.elapsed())
+        assertFalse(controller.state.value.stopwatch.isRunning)
+        resumed.emit("peer.status", peerConnected = true)
+        resumed.presentation("presentation.state", seq = 6, mode = "presenting"); runCurrent()
+        advanceTimeBy(1000)
+        assertEquals(3.seconds, controller.state.value.stopwatch.elapsed())
+    }
 
     @Test
     fun `presentation status changes only for approved observations and accepts state following start with the same sequence`() = runTest {
