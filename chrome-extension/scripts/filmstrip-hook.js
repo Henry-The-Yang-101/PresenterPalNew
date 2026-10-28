@@ -10,6 +10,7 @@
   const adapters = [
     { id: 'filmstrip-w8', update: 'w8', complete: 'lb', commit: 'oQa' },
     { id: 'filmstrip-L8', update: 'L8', complete: 'kb', commit: 'IQa' },
+    { id: 'filmstrip-L8-KQa', update: 'L8', complete: 'kb', commit: 'KQa' },
   ];
   class HookError extends Error {
     constructor(code, message, retryable = false) { super(message); Object.assign(this, { code, retryable }); }
