@@ -1,13 +1,19 @@
 package com.presenterpal.app.widgets.laser
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
+import com.presenterpal.app.widgets.laser.orientation.OrientationReadout
 import com.presenterpal.app.widgets.laser.sizes.LaserFull
 import com.presenterpal.app.widgets.laser.sizes.LaserHalf
 import com.presenterpal.app.widgets.laser.sizes.LaserQuarter
@@ -26,10 +32,14 @@ object LaserPointerWidget : PresenterWidget {
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
         PointerBroadcast(state)
-        when (size) {
-            WidgetSize.FULL -> LaserFull(state, modifier)
-            WidgetSize.HALF -> LaserHalf(state, modifier)
-            WidgetSize.QUARTER -> LaserQuarter(state, modifier)
+        Box(modifier) {
+            val fill = Modifier.fillMaxSize()
+            when (size) {
+                WidgetSize.FULL -> LaserFull(state, fill)
+                WidgetSize.HALF -> LaserHalf(state, fill)
+                WidgetSize.QUARTER -> LaserQuarter(state, fill)
+            }
+            OrientationReadout(state.isOn, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
         }
     }
 }
