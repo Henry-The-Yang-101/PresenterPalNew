@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Build both release assets on macOS, then publish with GitLab's job token."""
+"""Package the extension, then publish with GitLab's job token."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import shutil
 import subprocess
@@ -99,9 +98,6 @@ class GitLab:
             "description": (
                 f"Built from `{sha}` on branch `{os.environ['CI_COMMIT_REF_NAME']}`.\n\n"
                 "Extract the extension ZIP and select its directory with Chrome's Load unpacked.\n\n"
-                "The iOS ZIP contains an unsigned Debug app for an Apple Silicon iOS Simulator. "
-                "Extract it, boot an iOS simulator, then run "
-                "`xcrun simctl install booted /path/to/PresenterPal.app`.\n\n"
                 f"[Pipeline]({os.environ['CI_PIPELINE_URL']}). Checksums are included."
             ), "assets": {"links": links},
         })
@@ -113,43 +109,26 @@ def main():
     parser.add_argument("--build-only", action="store_true", help="Build locally without publishing")
     parser.add_argument("--pipeline-iid", help="Local build number (with --build-only)")
     args = parser.parse_args()
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
-        raise RuntimeError("Requires an owned Apple Silicon Mac with Xcode")
     manifest = json.loads((ROOT / "chrome-extension/manifest.json").read_text())
     version = release_version(manifest, args.pipeline_iid or os.environ["CI_PIPELINE_IID"])
     api = None if args.build_only else GitLab()
     sha = os.environ.get("CI_COMMIT_SHA") or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if api and api.existing_release(f"v{version}", sha):
         return
-    os.environ["JAVA_HOME"] = subprocess.check_output(["/usr/libexec/java_home", "-v", "21"], text=True).strip()
-    os.environ["PATH"] = os.environ["JAVA_HOME"] + "/bin:" + os.environ["PATH"]
-    for command in ("xcodebuild", "node", "npm", "ditto"):
+    for command in ("node", "npm"):
         if not shutil.which(command):
             raise RuntimeError(f"Required tool missing: {command}")
     output = ROOT / "build/releases" / version
     output.mkdir(parents=True, exist_ok=True)
     run("npm", "ci", cwd=ROOT / "chrome-extension")
     run("npm", "test", cwd=ROOT / "chrome-extension")
-    run("bash", "./gradlew", ":shared:iosSimulatorArm64Test", cwd=ROOT / "mobile/PresenterPal")
     extension = output / f"presenter-pal-extension-{version}.zip"
     package_extension(extension, version)
-    derived = ROOT / "build/ios-release"
-    run("xcodebuild", "-project", "mobile/PresenterPal/iosApp/iosApp.xcodeproj",
-        "-scheme", "iosApp", "-configuration", "Debug", "-sdk", "iphonesimulator",
-        "-destination", "generic/platform=iOS Simulator", "-derivedDataPath", str(derived),
-        "CODE_SIGNING_ALLOWED=NO", "ARCHS=arm64", "PRODUCT_NAME=PresenterPal",
-        "PRODUCT_BUNDLE_IDENTIFIER=com.presenterpal.app.PresenterPal", "TEAM_ID=",
-        f"MARKETING_VERSION={version}", f"CURRENT_PROJECT_VERSION={version.split('.')[-1]}", "build")
-    ios = output / f"presenter-pal-ios-simulator-{version}.zip"
-    run("ditto", "-c", "-k", "--keepParent", str(derived / "Build/Products/Debug-iphonesimulator/PresenterPal.app"), str(ios))
-    with zipfile.ZipFile(ios) as archive:
-        if archive.testzip():
-            raise RuntimeError("Corrupt simulator archive")
     checksums = output / "SHA256SUMS"
-    checksums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in (extension, ios)))
+    checksums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in (extension,)))
     print(f"Built {version} in {output}")
     if api:
-        api.publish(version, sha, (extension, ios, checksums))
+        api.publish(version, sha, (extension, checksums))
 
 
 if __name__ == "__main__":

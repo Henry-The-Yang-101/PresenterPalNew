@@ -32,7 +32,7 @@ Presenter Pal helps students and teachers present confidently using the phone th
 
 ## Builds and releases
 
-[Automatic GitLab releases](ci/README.md) package the Chrome extension and Apple
-Silicon iOS simulator app after relevant pushes. The workflow requires an owned
-Mac project runner; it has no paid hosted-runner fallback. Historical local builds
-and installation instructions are in [releases/](releases/README.md).
+[Automatic GitLab releases](ci/README.md) package the Chrome extension after
+extension or CI changes are pushed. The workflow uses an owned Linux or Mac
+project runner. Historical local builds and installation instructions are in
+[releases/](releases/README.md).

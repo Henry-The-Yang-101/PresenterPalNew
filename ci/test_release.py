@@ -1,4 +1,3 @@
-import contextlib
 import importlib.util
 import io
 import json
@@ -50,17 +49,18 @@ class ReleaseTests(unittest.TestCase):
             return response
 
         with tempfile.TemporaryDirectory() as directory, patch.object(release.urllib.request, "urlopen", side_effect=respond):
-            assets = [Path(directory) / name for name in ("extension.zip", "ios.zip", "SHA256SUMS")]
+            assets = [Path(directory) / name for name in ("extension.zip", "SHA256SUMS")]
             for path in assets:
                 path.write_bytes(b"asset")
             api = release.GitLab()
             api.publish("0.4.123", "abc", assets)
-            self.assertEqual([r.method for r in calls], ["PUT", "PUT", "PUT", "POST"])
+            self.assertEqual([r.method for r in calls], ["PUT", "PUT", "POST"])
             payload = json.loads(calls[-1].data)
             self.assertEqual(payload["ref"], "abc")
             self.assertEqual(payload["tag_name"], "v0.4.123")
-            self.assertEqual(len(payload["assets"]["links"]), 3)
-            self.assertIn("/0.4.123.99/ios.zip", payload["assets"]["links"][1]["url"])
+            self.assertEqual(len(payload["assets"]["links"]), 2)
+            self.assertNotIn("iOS", payload["description"])
+            self.assertIn("/0.4.123.99/extension.zip", payload["assets"]["links"][0]["url"])
             self.assertTrue(all(r.get_header("Job-token") == "test-token" for r in calls))
             self.assertTrue(api.existing_release("v0.4.123", "abc"))
             with self.assertRaises(RuntimeError):
