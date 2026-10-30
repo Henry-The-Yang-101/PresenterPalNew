@@ -2,10 +2,13 @@ package com.presenterpal.app.pairing
 
 import com.presenterpal.app.notes.DeckNotes
 import com.presenterpal.app.previews.ObservedSlide
+import com.presenterpal.app.widgets.pacingtimer.PresentationStopwatch
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.time.Clock
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 enum class PairingPhase { ENTER_CODE, REQUESTING, CONNECTING, WAITING_APPROVAL, PRESENTING, RECONNECTING, BACKGROUNDED }
 
@@ -15,6 +18,7 @@ data class PairingState(
     val presentationOpen: Boolean = false,
     val desktopConnected: Boolean = false,
     val presentationStarted: Boolean = false,
+    val stopwatch: PresentationStopwatch = PresentationStopwatch(),
     val observedSlide: ObservedSlide? = null,
     val message: String = "",
     val storageWarning: String = "",
@@ -30,6 +34,7 @@ class PairingController(
     private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val heartbeatMillis: Long = 20_000,
     private val reconnectMillis: Long = 300_000,
+    private val stopwatchMarkNow: () -> TimeMark = TimeSource.Monotonic::markNow,
 ) {
     private val mutableState = MutableStateFlow(PairingState())
     val state = mutableState.asStateFlow()
@@ -108,7 +113,13 @@ class PairingController(
         }
     }
 
-    private fun update(change: PairingState.() -> PairingState) { mutableState.value = state.value.change() }
+    private fun update(change: PairingState.() -> PairingState) {
+        val next = state.value.change()
+        // Apply every lifecycle transition here, even when Compose is not rendering a widget.
+        mutableState.value = next.copy(stopwatch = next.stopwatch.followSlideshow(next.presentationStarted, stopwatchMarkNow))
+    }
+
+    fun resetStopwatch() { update { copy(stopwatch = stopwatch.reset(stopwatchMarkNow)) } }
 
     fun setForeground(active: Boolean) {
         if (active == foreground) return

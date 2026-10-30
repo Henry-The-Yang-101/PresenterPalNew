@@ -35,6 +35,8 @@ import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.LocalSlideControls
 import com.presenterpal.app.widgets.core.PointerControls
 import com.presenterpal.app.widgets.core.SlideControls
+import com.presenterpal.app.widgets.pacingtimer.LocalStopwatchControls
+import com.presenterpal.app.widgets.pacingtimer.StopwatchControls
 
 @Composable
 expect fun KeepScreenAwake(enabled: Boolean)
@@ -77,6 +79,7 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
         Column(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {
             CompositionLocalProvider(LocalSlideControls provides slideControls, LocalPointerControls provides pointerControls,
                 LocalSlidePreviews provides SlidePreviews(previewDeck, state.presentationStarted, state.observedSlide),
+                LocalStopwatchControls provides StopwatchControls(state.stopwatch, controller::resetStopwatch),
                 LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.presentationStarted, state.observedSlide)) {
                 PresentationWorkspace(onEndSession = controller::leave, canEndSession = !state.busy, status = {
                     Column(Modifier.padding(vertical = 8.dp)) {
