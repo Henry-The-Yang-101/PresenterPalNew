@@ -15,7 +15,7 @@ The release tag is `v<extension-major>.<extension-minor>.<CI_PIPELINE_IID>`.
 For example, manifest version `0.4.0` and project pipeline number 123 produce
 `v0.4.123`. The pipeline number is unique within this project; gaps are expected.
 The packaged manifest gets this version without changing source files. Retries
-reuse the release number and skip an already published release for that commit.
+reuse the release number and resume cleanup for an already published release.
 
 The job runs extension regression tests before packaging. It uploads the ZIP and
 checksums to the GitLab Generic Package Registry, then creates the release and tag
@@ -25,10 +25,28 @@ Developer mode, then use **Load unpacked** to select the extracted directory.
 
 `CI_JOB_TOKEN` handles publishing; no personal access token is needed. The package
 registry must be enabled, and the triggering user needs permission to create
-releases/tags. Protected `v*` tags must permit that user. Upload failures prevent
-release creation. A failed job may leave partial packages, which can be removed
-in the Package Registry UI. Retried jobs use separate upload paths to avoid
-collisions with partial packages.
+releases/tags and delete releases/packages. A cleanup permission failure fails the
+job rather than silently accumulating old files. Protected `v*` tags must permit that user. Upload failures prevent
+release creation and leave the last successful release available.
+
+## Keep only the latest release
+
+After publishing, the same serialized job keeps the automated release with the
+highest project pipeline number and its referenced package, then deletes older
+automated releases and their packages. It also removes duplicate/partial package
+uploads from previous failed attempts. All pages are fetched before deletion;
+cleanup refuses to run if the published release or retained package is missing.
+An older queued pipeline cannot delete a newer successful release. A retry of an
+already published release resumes cleanup without uploading another copy.
+
+Cleanup is scoped to Presenter Pal releases whose versioned ZIP/checksum links
+point into this project's `presenter-pal` Generic Package Registry, and packages
+with exactly that name and the workflow's numeric version format. Unrelated
+releases and packages are preserved. Old Git tags remain as lightweight source
+references: deleting their release/package removes the stored build files. GitLab
+may reclaim physical storage asynchronously. Historical binaries committed under
+`releases/` are separate Git history; this job does not rewrite that history.
+
 
 ## Runner setup and cost controls
 
@@ -45,7 +63,7 @@ With no matching owned runner, jobs stay pending. This configuration does not
 provision cloud machines, buy compute minutes, or request paid hosted runners.
 Do not assign this tag to a paid runner. The job has a 10-minute timeout and
 releases are serialized. Files are uploaded only to the campus Package Registry,
-without duplicated CI artifacts; review old packages periodically. The owned
+without duplicated CI artifacts; successful releases automatically prune old packages. The owned
 machine still uses power/network, and campus storage quotas and policies apply.
 
 When checked on October 30, 2026, this project had no assigned project runner and
