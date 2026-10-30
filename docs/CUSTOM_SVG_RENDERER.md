@@ -121,6 +121,17 @@ bounded by 256 records / 32 MiB; the isolated source cache is also bounded by
 The bridge can only return recorded sources and cannot fetch arbitrary URLs.
 Binary font sources become data URLs; CSS URL sources are resolved through the
 existing asset loader. The exact resources Google supplied are embedded.
+Within a CSS `src` list, URLs are ordered alternatives. The packager skips a
+failed source and embeds the first readable source, so a missing local
+filesystem font does not prevent using Google's exact captured HTTPS fallback.
+The source parser keeps commas/parentheses inside quoted URLs intact and removes
+machine-dependent `local()` alternatives. Equivalent CSS and captured records
+are grouped by family, weight/style/stretch, Unicode range, feature/variation
+settings and metric overrides; captured binary data is preferred. Distinct
+variants/subsets remain required. Cancellation stops further alternatives, and
+an exhausted group reports its font identity and the underlying loading error.
+A CSS capture retains a source string, not native font bytes. Refresh Slides
+after reloading the extension to install the constructor hook before fonts load.
 
 Capture runs before CSS discovery. Readable CSS is filtered to families used by
 the scoped slide SVG. An inaccessible editor/account/extension stylesheet is

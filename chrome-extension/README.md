@@ -127,6 +127,15 @@ loads, supplementing CSS font rules. Captured font descriptors and source bytes
 are embedded into the SVG; browser-local fonts and images use separate scoped
 readers. This avoids guessing a font version by its family name. Fonts/resources
 that cannot be captured or read produce a preparation error.
+Font `src` URLs are tried as alternatives: a missing local filesystem copy can
+fall back to the exact HTTPS URL in Google's captured source. One readable
+source is embedded, rather than requiring every fallback URL to load. Equivalent
+CSS/captured records are grouped by their full face descriptors, preferring
+captured binary data; different weights, styles, Unicode subsets and metric
+overrides remain separate requirements. A missing variant is never silently
+replaced by another face. Capturing a CSS source records its URLs, not the bytes
+of an already-loaded native font. After reloading the extension, refresh Slides
+too so the `document_start` hook observes font construction again.
 Font discovery collects faces only for families used by the preview. Inaccessible
 editor/account/extension stylesheets are skipped; only explicit Google Fonts CSS
 endpoints naming a used family can be downloaded. A required custom font without

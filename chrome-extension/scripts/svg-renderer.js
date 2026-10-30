@@ -46,6 +46,35 @@
     if (/url\s*\(/i.test(result.replace(pattern, ''))) throw new Error('Unsupported SVG resource URL syntax.');
     return result;
   }
+  function fontSourceParts(value) {
+    const parts = []; let start = 0, depth = 0, quote = '', escaped = false;
+    for (let index = 0; index < value.length; index++) {
+      const char = value[index];
+      if (escaped) { escaped = false; continue; }
+      if (char === '\\') { escaped = true; continue; }
+      if (quote) { if (char === quote) quote = ''; continue; }
+      if (char === '"' || char === "'") quote = char;
+      else if (char === '(') depth++;
+      else if (char === ')') { if (--depth < 0) throw new Error('Invalid slide font source.'); }
+      else if (char === ',' && depth === 0) { parts.push(value.slice(start, index).trim()); start = index + 1; }
+    }
+    if (quote || depth || escaped) throw new Error('Invalid slide font source.');
+    parts.push(value.slice(start).trim());
+    // local() depends on the computer running the SVG. Only exact URL sources
+    // can supply portable bytes; CSS lists these as alternatives, not requirements.
+    return parts.filter(part => /^url\(/i.test(part));
+  }
+  function fontIdentity(face) {
+    const value = (key, fallback) => (face[key] || fallback).trim();
+    const weight = value('weight', '400').replace(/^normal$/i, '400').replace(/^bold$/i, '700');
+    const stretch = value('stretch', '100%').replace(/^normal$/i, '100%');
+    // Keep distinct subsets and metrics. A captured regular Latin face must
+    // never hide an unavailable bold/italic/Cyrillic face with the same name.
+    const range = value('range', 'U+0-10FFFF').toUpperCase().replace(/\s/g, '').split(',').sort().join(',');
+    return JSON.stringify([face.family.toLowerCase(), weight, value('style', 'normal'), stretch, range,
+      ...['variant', 'featureSettings', 'variationSettings', 'ascentOverride', 'descentOverride', 'lineGapOverride'].map(key => value(key, 'normal')),
+      value('sizeAdjust', '100%')]);
+  }
   function fragment(value, base) {
     if (value.startsWith('#')) return value;
     const url = new URL(value, base), page = new URL(base);
@@ -120,7 +149,10 @@
       if (url.protocol === 'filesystem:' && this.readLocal) return this.readLocal(url.href, kind);
       if (url.protocol !== 'https:') throw new Error('Unsupported slide dependency URL scheme.');
       try { return await this.read(url.href); }
-      catch (error) { throw new Error(`Slide ${kind} dependency failed: ${error.message}`); }
+      catch (error) {
+        if (error.name === 'AbortError') throw error;
+        throw new Error(`Slide ${kind} dependency failed: ${error.message}`);
+      }
     }
     async resource(value, base, kind = 'image', chain = []) {
       const local = fragment(value, base); if (local) return local;
@@ -213,6 +245,29 @@
       }
       return root;
     }
+    async font(candidates) {
+      // Google can expose both an expired filesystem CSS rule and a captured
+      // source for the same face. Prefer already captured bytes, and require
+      // one readable exact source per complete descriptor identity.
+      const priority = face => face.kind === 'bytes' ? 0 : /^\s*url\(\s*["']?data:/i.test(face.src) ? 1 : face.kind === 'css' ? 2 : 3;
+      let failure = new Error('A required slide font has no downloadable source.');
+      for (const face of [...candidates].sort((a, b) => priority(a) - priority(b))) {
+        let sources;
+        try { sources = fontSourceParts(face.src); }
+        catch (error) { failure = error; continue; }
+        for (const source of sources) {
+          try {
+            const embedded = await cssUrls(source, url => this.resource(url, face.base, 'font'));
+            return { face, embedded };
+          } catch (error) {
+            if (error.name === 'AbortError') throw error;
+            failure = error;
+          }
+        }
+      }
+      const face = candidates[0];
+      throw new Error(`The font “${face.family}” (weight ${face.weight || 'normal'}, style ${face.style || 'normal'}, range ${face.range || 'all'}) could not be embedded. ${failure.message}`);
+    }
     async fonts(root) {
       const text = elements(root).filter(node => ['text', 'tspan', 'textPath'].includes(node.localName));
       if (!text.length) return;
@@ -222,12 +277,14 @@
         throw new Error(`The font “${family}” cannot be embedded. Google must provide outlined text or an accessible font file.`);
       }
       const style = root.ownerDocument.createElementNS(NS, 'style');
-      const rules = [];
+      const rules = [], groups = new Map();
       for (const face of selected) {
-        // local() is machine-dependent. Keep downloadable sources only.
-        const src = face.src.split(/,(?=\s*(?:local|url)\()/i).filter(part => !/^\s*local\(/i.test(part)).join(',');
-        if (!/url\(/i.test(src)) throw new Error('A required slide font has no downloadable source.');
-        const embedded = await cssUrls(src, url => this.resource(url, face.base, 'font'));
+        const key = fontIdentity(face);
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(face);
+      }
+      for (const candidates of groups.values()) {
+        const { face, embedded } = await this.font(candidates);
         const family = face.family.replace(/["\\]/g, '\\$&');
         const extras = { 'font-variant': face.variant, 'font-feature-settings': face.featureSettings, 'font-variation-settings': face.variationSettings,
           'ascent-override': face.ascentOverride, 'descent-override': face.descentOverride, 'line-gap-override': face.lineGapOverride, 'size-adjust': face.sizeAdjust };
