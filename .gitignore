@@ -25,3 +25,6 @@ xcuserdata/
 
 # Per-developer Xcode signing config
 Local.xcconfig
+
+# Python CI tooling
+__pycache__/

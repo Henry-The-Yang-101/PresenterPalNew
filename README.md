@@ -29,3 +29,10 @@ Presenter Pal helps students and teachers present confidently using the phone th
 - Communicate early if blocked or unable to complete a task.
 - Review major project decisions as a team.
 - Remember demos are always 11:45AM, try not to be late for these
+
+## Builds and releases
+
+[Automatic GitLab releases](ci/README.md) package the Chrome extension after
+extension or CI changes are pushed. The workflow uses an owned Linux or Mac
+project runner. Historical local builds and installation instructions are in
+[releases/](releases/README.md).

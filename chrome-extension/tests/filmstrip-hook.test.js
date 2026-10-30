@@ -11,7 +11,9 @@ function harness(options = {}) {
   const location = { pathname: '/presentation/d/deck/edit', origin: 'https://docs.google.com', hash: '#slide=id.slide0' };
   function fixture({ count = 12, adapter = 'current', existingCount = 1, complete = false, ownMethod = false,
     throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123', renamed = false } = {}) {
-    const [update, ready, commit] = { legacy: ['w8', 'lb', 'oQa'], current: ['L8', 'kb', 'IQa'] }[adapter];
+    const structural = adapter === 'structural', started = structural ? 'begun' : 'J';
+    const [update, ready, commit] = { legacy: ['w8', 'lb', 'oQa'], current: ['L8', 'kb', 'IQa'], a9: ['a9', 'jb', 'PQa'],
+      structural: ['refreshRange', 'finished', 'attachSvg'] }[adapter];
     const nodes = new Set(), pane = { isConnected: true, clientHeight: 100, scrollHeight: 2000,
       get scrollTop() { return 109; }, set scrollTop(_) { assert.fail('No scrolling permitted'); },
       get scrollLeft() { return 0; }, set scrollLeft(_) { assert.fail('No horizontal scrolling permitted'); },
@@ -25,9 +27,9 @@ function harness(options = {}) {
       const ownerDocument = {}, node = { ownerDocument, getAttribute: () => slideId,
         querySelectorAll: () => geometry ? [{ id: `filmstrip-slide-${index}-${slideId}`, firstElementChild: background }] : [] };
       nodes.add(node);
-      const result = { J: complete, [ready]: complete, Ba: () => node,
+      const result = { [started]: complete, [ready]: complete, Ba: () => node,
         drawImage() {
-          this.J = true;
+          this[started] = true;
           if (!neverComplete) {
             if (completionDelay) setTimeout(() => { this[ready] = true; }, completionDelay);
             else this[ready] = true;
@@ -35,7 +37,7 @@ function harness(options = {}) {
         },
         [commit]() { assert.equal(this[ready], true); this.committed = true; },
       };
-      if (renamed) {
+      if (renamed || structural) {
         delete result[commit];
         result.fragment = { nodeType: 11, ownerDocument };
         result.container = { nodeType: 1, localName: 'g', ownerDocument, firstChild: {},
@@ -45,6 +47,16 @@ function harness(options = {}) {
         };
         node.contains = value => value === result.container;
         result.renamedCommit = function() { this.fragment && (this.container.insertBefore(this.fragment, this.container.firstChild), this.fragment = null); };
+      }
+      if (structural) {
+        const draw = result.drawImage;
+        result.events = { registrations: {} }; result.signal = { dispatchEvent() {} };
+        result.engine = { render() {} }; result.geometry = {};
+        const callback = vm.runInNewContext('(function(event){self.finished=!0;self.signal.dispatchEvent(event)})', { self: result });
+        const register = () => { result.events.registrations.done = { callback }; };
+        result.drawImage = vm.runInNewContext('(function(){var self=this;begin(this);this.onDraw&&connect(this.events,this.signal,function(){return self.onDraw(self)});this.engine.render(this.geometry);this.begun=!0})',
+          { begin(thumb) { register(); draw.call(thumb); }, connect() {} });
+        if (index === 0 || complete) { register(); result.begun = true; result.finished = !neverComplete; }
       }
       return result;
     }
@@ -60,8 +72,18 @@ function harness(options = {}) {
     });
     for (let index = 0; index < existingCount; index++) owner.thumbnails['slide' + index] = thumb(index);
     if (ownMethod) Object.defineProperty(owner, 'getOffset', { configurable: true, writable: true, value: proto.getOffset });
-    pane[mapKey] = { src: pane, listeners: { scroll: [{ src: pane, handler: owner }] } };
-    return { pane, owner, view, ready, commit, update, map: pane[mapKey] };
+    let listener;
+    if (structural) {
+      const updateRange = owner[update];
+      proto[update] = vm.runInNewContext('(function(){layoutRange(this);renderRange(this)})',
+        { layoutRange() {}, renderRange(value) { updateRange.call(value); } });
+      owner.isReady = () => true;
+      owner[update] = vm.runInNewContext('(function(){this.isReady()&&(prepare(this,!1),Base.prototype.refreshRange.call(this))})',
+        { prepare() {}, Base: { prototype: proto } });
+      listener = vm.runInNewContext('(function(){renderRange(this,void 0,!0)})');
+    }
+    pane[mapKey] = { src: pane, listeners: { scroll: [{ src: pane, handler: owner, listener }] } };
+    return { pane, owner, view, ready, commit, update, started, proto, map: pane[mapKey] };
   }
   current = fixture(options);
   const window = { addEventListener: (_, cb) => { listener = cb; }, postMessage: value => { replies.push(value); reply(value); } }; window.top = window;
@@ -73,8 +95,77 @@ function harness(options = {}) {
     replace(nextOptions = {}) { current.pane.isConnected = false; current = fixture(nextOptions); return current; },
   };
 }
-const adapterIds = { legacy: 'filmstrip-w8', current: 'filmstrip-L8' };
-for (const adapter of ['legacy', 'current']) {
+const adapterIds = { legacy: 'filmstrip-w8', current: 'filmstrip-L8', a9: 'filmstrip-a9' };
+test('structural discovery tolerates simultaneous updater, drawing, completion and commit renames', async () => {
+  const h = harness({ adapter: 'structural', completionDelay: 20 }); h.send();
+  const result = await h.done;
+  assert.equal(result.error, undefined); assert.equal(result.adapter, 'filmstrip-structural-buffered-svg');
+  assert.equal(result.count, 12); assert.equal(h.calls.length, 2); assert.equal(h.calls[1], h.view);
+  assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+  assert.ok(Object.values(h.owner.thumbnails).every(t => t.begun && t.finished && t.committed));
+});
+test('structural discovery never trial-calls an updater unlinked to the owned scroll listener', async () => {
+  for (const listener of [function() {}, function() { unrelated(this, void 0, !0); },
+    function() { return 'renderRange(this,void0,!0)'; }]) {
+    const h = harness({ adapter: 'structural' }); h.map.listeners.scroll[0].listener = listener;
+    h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+  }
+});
+test('structural discovery rejects an updater wrapper with extra side effects', async () => {
+  const h = harness({ adapter: 'structural' });
+  h.owner.refreshRange = function() { this.isReady() && (prepare(this, !1), Base.prototype.refreshRange.call(this)); assert.fail('Do not invoke'); };
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+});
+test('ambiguous structural range updaters stop before viewport expansion', async () => {
+  const h = harness({ adapter: 'structural' }); h.proto.otherRange = h.proto.refreshRange;
+  h.send(); assert.equal((await h.done).code, 'AMBIGUOUS_CONTROLLER'); assert.equal(h.calls.length, 0);
+});
+test('structural updater traversal respects accessor shadowing without invoking getters', async () => {
+  const h = harness({ adapter: 'structural' });
+  Object.defineProperty(h.owner, 'refreshRange', { get() { assert.fail('Do not invoke updater getters'); } });
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+});
+test('structural updater discovery cannot skip an unverified intermediate override', async () => {
+  const h = harness({ adapter: 'structural' }), parent = Object.create(h.proto);
+  parent.refreshRange = () => assert.fail('Do not invoke intermediate overrides');
+  Object.setPrototypeOf(h.owner, parent);
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+});
+test('structural completion requires the owned manager and the emitter used by drawImage', async () => {
+  for (const mutate of [t => { t.events.registrations = {}; }, t => {
+    t.events.registrations.done.callback = function(event) { self.finished = !0; self.otherSignal.dispatchEvent(event); };
+  }, t => {
+    t.events.registrations.done.callback = function(event) { self.finished = !0; self.signal.dispatchEvent(event); dangerous(); };
+  }, t => {
+    t.alternative = false;
+    t.events.registrations.other = { callback: function(event) { self.alternative = !0; self.signal.dispatchEvent(event); } };
+  }]) {
+    const h = harness({ adapter: 'structural' }); mutate(h.owner.thumbnails.slide0);
+    h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+  }
+});
+test('structural traversal ignores completion-manager getters', async () => {
+  const h = harness({ adapter: 'structural' });
+  Object.defineProperty(h.owner.thumbnails.slide0.events, 'trap', { get() { assert.fail('Do not invoke listener getters'); } });
+  h.send(); assert.equal((await h.done).count, 12);
+});
+test('structural rendering rechecks the completion registration after drawing offscreen thumbnails', async () => {
+  const h = harness({ adapter: 'structural', existingCount: 12 }), t = h.owner.thumbnails.slide1;
+  t.engine.render = () => { t.events.registrations = {}; };
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_THUMBNAIL');
+  assert.ok(Object.values(h.owner.thumbnails).every(t => !t.committed));
+  assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+});
+test('structural rendering waits for true completion and never commits on timeout', async () => {
+  const h = harness({ adapter: 'structural', neverComplete: true, fastTimeout: true });
+  h.send(); assert.equal((await h.done).code, 'RENDER_TIMEOUT');
+  assert.ok(Object.values(h.owner.thumbnails).every(t => !t.committed));
+});
+test('structurally recognized complete decks need no range override or drawing', async () => {
+  const h = harness({ adapter: 'structural', existingCount: 12, complete: true });
+  h.send(); assert.equal((await h.done).count, 12); assert.equal(h.calls.length, 0);
+});
+for (const adapter of ['legacy', 'current', 'a9']) {
   test(`${adapter} adapter renders every thumbnail and restores the viewport without scrolling`, async () => {
     const h = harness({ adapter }); h.send(); const result = await h.done;
     assert.equal(result.count, 12); assert.equal(result.error, undefined);
@@ -150,6 +241,19 @@ test('a renderer that never completes times out without committing partial thumb
   h.send(); assert.equal((await h.done).code, 'RENDER_TIMEOUT');
   assert.equal(h.owner.thumbnails.slide0.committed, undefined); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
 });
+test('a9 waits for jb rather than the previous build completion field', async () => {
+  const h = harness({ adapter: 'a9', count: 1, neverComplete: true, fastTimeout: true });
+  h.owner.thumbnails.slide0.kb = true;
+  h.send(); assert.equal((await h.done).code, 'RENDER_TIMEOUT');
+  assert.equal(h.owner.thumbnails.slide0.committed, undefined);
+  assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+});
+test('a9 rejects a missing completion field before invoking its updater', async () => {
+  const h = harness({ adapter: 'a9' }); delete h.owner.thumbnails.slide0.jb;
+  h.owner.thumbnails.slide0.kb = true;
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER');
+  assert.equal(h.calls.length, 0);
+});
 test('a replaced filmstrip is rediscovered without committing detached thumbnails', async () => {
   const h = harness({ count: 1, neverComplete: true }); h.send();
   const next = h.replace({ count: 2 });
@@ -187,7 +291,7 @@ test('unexpected selection changes during expansion stop rendering after restori
   h.send(); assert.equal((await h.done).code, 'VIEWPORT_CHANGED'); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
 });
 
-for (const adapter of ['current', 'legacy']) {
+for (const adapter of ['current', 'legacy', 'a9']) {
   test(`${adapter} controller accepts a renamed commit only after matching the entire buffered-SVG operation`, async () => {
     const h = harness({ adapter, renamed: true, completionDelay: 10 }); h.send();
     const result = await h.done;
