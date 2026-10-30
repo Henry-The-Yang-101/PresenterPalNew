@@ -11,7 +11,7 @@ function harness(options = {}) {
   const location = { pathname: '/presentation/d/deck/edit', origin: 'https://docs.google.com', hash: '#slide=id.slide0' };
   function fixture({ count = 12, adapter = 'current', existingCount = 1, complete = false, ownMethod = false,
     throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123', renamed = false } = {}) {
-    const [update, ready, commit] = { legacy: ['w8', 'lb', 'oQa'], current: ['L8', 'kb', 'IQa'] }[adapter];
+    const [update, ready, commit] = { legacy: ['w8', 'lb', 'oQa'], current: ['L8', 'kb', 'IQa'], a9: ['a9', 'jb', 'PQa'] }[adapter];
     const nodes = new Set(), pane = { isConnected: true, clientHeight: 100, scrollHeight: 2000,
       get scrollTop() { return 109; }, set scrollTop(_) { assert.fail('No scrolling permitted'); },
       get scrollLeft() { return 0; }, set scrollLeft(_) { assert.fail('No horizontal scrolling permitted'); },
@@ -73,8 +73,8 @@ function harness(options = {}) {
     replace(nextOptions = {}) { current.pane.isConnected = false; current = fixture(nextOptions); return current; },
   };
 }
-const adapterIds = { legacy: 'filmstrip-w8', current: 'filmstrip-L8' };
-for (const adapter of ['legacy', 'current']) {
+const adapterIds = { legacy: 'filmstrip-w8', current: 'filmstrip-L8', a9: 'filmstrip-a9' };
+for (const adapter of ['legacy', 'current', 'a9']) {
   test(`${adapter} adapter renders every thumbnail and restores the viewport without scrolling`, async () => {
     const h = harness({ adapter }); h.send(); const result = await h.done;
     assert.equal(result.count, 12); assert.equal(result.error, undefined);
@@ -150,6 +150,19 @@ test('a renderer that never completes times out without committing partial thumb
   h.send(); assert.equal((await h.done).code, 'RENDER_TIMEOUT');
   assert.equal(h.owner.thumbnails.slide0.committed, undefined); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
 });
+test('a9 waits for jb rather than the previous build completion field', async () => {
+  const h = harness({ adapter: 'a9', count: 1, neverComplete: true, fastTimeout: true });
+  h.owner.thumbnails.slide0.kb = true;
+  h.send(); assert.equal((await h.done).code, 'RENDER_TIMEOUT');
+  assert.equal(h.owner.thumbnails.slide0.committed, undefined);
+  assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+});
+test('a9 rejects a missing completion field before invoking its updater', async () => {
+  const h = harness({ adapter: 'a9' }); delete h.owner.thumbnails.slide0.jb;
+  h.owner.thumbnails.slide0.kb = true;
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER');
+  assert.equal(h.calls.length, 0);
+});
 test('a replaced filmstrip is rediscovered without committing detached thumbnails', async () => {
   const h = harness({ count: 1, neverComplete: true }); h.send();
   const next = h.replace({ count: 2 });
@@ -187,7 +200,7 @@ test('unexpected selection changes during expansion stop rendering after restori
   h.send(); assert.equal((await h.done).code, 'VIEWPORT_CHANGED'); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
 });
 
-for (const adapter of ['current', 'legacy']) {
+for (const adapter of ['current', 'legacy', 'a9']) {
   test(`${adapter} controller accepts a renamed commit only after matching the entire buffered-SVG operation`, async () => {
     const h = harness({ adapter, renamed: true, completionDelay: 10 }); h.send();
     const result = await h.done;

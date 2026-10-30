@@ -10,6 +10,9 @@
   const adapters = [
     { id: 'filmstrip-w8', update: 'w8', complete: 'lb', commit: 'oQa' },
     { id: 'filmstrip-L8', update: 'L8', complete: 'kb', commit: 'IQa' },
+    // Verified in Slides: a9 delegates to the range updater; the render event
+    // sets jb before dispatch, while drawImage sets only J. PQa commits Ca to V.
+    { id: 'filmstrip-a9', update: 'a9', complete: 'jb', commit: 'PQa' },
   ];
   // Verified buffered-SVG commit operation, with minified member names captured
   // rather than assumed. Match the entire body: never trial-call candidate

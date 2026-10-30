@@ -87,7 +87,8 @@ grey overlay and crossed-out-eye icon are excluded before caching and packaging.
 Skipped slides keep their existing place in the synchronized deck.
 Controller discovery checks scroll-listener ownership and viewport/thumbnail
 relationships rather than relying on Closure's generated property name. Verified
-adapters support the legacy `w8/lb/oQa` and current `L8/kb/IQa` operations. A deck
+adapters support the verified `w8/lb/oQa`, `L8/kb/IQa` and `a9/jb/PQa` operations
+(controller update / render completion / SVG commit). A deck
 that is already rendered needs no range override or redraw. Initialization gets
 one second of bounded retries; a replaced pane is rediscovered, and unknown or
 ambiguous controllers fail before mutation. Completion checks require Google's
