@@ -1,0 +1,29 @@
+# Register this tag ONLY on an owned Apple Silicon Mac project runner.
+# Jobs stay pending without that runner; there is no hosted-runner fallback.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+      changes:
+        - chrome-extension/**/*
+        - mobile/PresenterPal/iosApp/**/*
+        - mobile/PresenterPal/shared/**/*
+        - mobile/PresenterPal/gradle/**/*
+        - mobile/PresenterPal/*.kts
+        - mobile/PresenterPal/gradle.properties
+        - mobile/PresenterPal/gradlew
+        - .gitlab-ci.yml
+        - ci/**/*
+    - when: never
+
+stages: [release]
+
+release:
+  stage: release
+  tags: [presenterpal-owned-macos-arm64]
+  timeout: 45 minutes
+  resource_group: presenterpal-releases
+  variables:
+    GIT_STRATEGY: clone
+  script:
+    - python3 -m unittest discover -s ci -p "test_*.py"
+    - python3 ci/release.py
