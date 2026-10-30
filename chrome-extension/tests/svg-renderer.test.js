@@ -61,6 +61,64 @@ test('exact browser-local font sources are read with font scope and embed shapin
   assert.match(result, /data:font\/woff2;base64/); assert.doesNotMatch(result, /filesystem:/);
   for (const descriptor of ['font-variation-settings:', 'font-feature-settings:', 'ascent-override:90%', 'descent-override:20%', 'line-gap-override:0%', 'size-adjust:101%']) assert.ok(result.includes(descriptor));
 });
+test('captured bytes supersede a broken local CSS reference for the same complete face', async () => {
+  const fontFaces = [
+    { family: 'docs-Pacifico', src: 'url("filesystem:https://docs.google.com/persistent/docs/fonts/missing.woff2")', base },
+    { family: 'docs-Pacifico', src: 'url("data:font/woff2;base64,ZXhhY3Q=")', base, kind: 'bytes', weight: '400',
+      style: 'normal', stretch: 'normal', range: 'U+0-10FFFF', variant: 'normal', featureSettings: 'normal', variationSettings: 'normal',
+      ascentOverride: 'normal', descentOverride: 'normal', lineGapOverride: 'normal', sizeAdjust: '100%' },
+  ];
+  const root = svg('<text font-family="docs-Pacifico">testing</text>');
+  await new Packager({ base, fontFaces, readLocal: () => assert.fail('Captured bytes must avoid the stale local reference') }).fonts(root);
+  const result = serialize(root);
+  assert.match(result, /data:font\/woff2;base64,ZXhhY3Q=/); assert.doesNotMatch(result, /filesystem:/);
+  assert.equal((result.match(/@font-face/g) || []).length, 1);
+});
+test('a failed captured URL can fall back to a readable exact face without changing its descriptors', async () => {
+  const requests = [], descriptors = { family: 'docs-Pacifico', weight: '700', style: 'italic', range: 'U+0000-00FF', base };
+  const root = svg('<text font-family="docs-Pacifico" font-weight="700" font-style="italic">testing</text>');
+  await new Packager({ base, fontFaces: [
+    { ...descriptors, kind: 'css', src: 'url("filesystem:https://docs.google.com/persistent/docs/fonts/missing.woff2")' },
+    { ...descriptors, src: 'url("https://fonts.gstatic.com/exact.woff2")' },
+  ], readLocal: async () => { requests.push('local'); throw new Error('Local slide font could not be read.'); },
+  read: async url => { requests.push(url); return item('exact-font', 'font/woff2'); } }).fonts(root);
+  assert.deepEqual(requests, ['local', 'https://fonts.gstatic.com/exact.woff2']);
+  const result = serialize(root);
+  assert.match(result, /font-weight:700/); assert.match(result, /font-style:italic/); assert.match(result, /unicode-range:U\+0000-00FF/);
+});
+test('captured bytes cannot substitute for a different weight, style, character subset or metric override', async () => {
+  for (const mismatch of [{ weight: '700' }, { style: 'italic' }, { range: 'U+0400-04FF' }, { ascentOverride: '90%' }]) {
+    const fontFaces = [
+      { family: 'Needed', src: 'url("filesystem:https://docs.google.com/persistent/docs/fonts/missing.woff2")', base },
+      { family: 'Needed', src: 'url("data:font/woff2;base64,YQ==")', kind: 'bytes', base, ...mismatch },
+    ];
+    await assert.rejects(new Packager({ base, fontFaces, readLocal: async () => { throw new Error('Local slide font could not be read.'); } })
+      .fonts(svg('<text font-family="Needed">Hello</text>')), /Local slide font could not be read/);
+  }
+});
+test('font source URL alternatives stop after the first readable source', async () => {
+  const root = svg('<text font-family="Needed">A</text>'), requests = [];
+  await new Packager({ base, fontFaces: [{ family: 'Needed', base,
+    src: 'local("Needed"), url("filesystem:https://docs.google.com/persistent/docs/fonts/missing.woff2") format("woff2"), url("//fonts.gstatic.com/exact.woff2") format("woff2"), url("https://fonts.gstatic.com/unused.woff2")' }],
+  readLocal: async () => { requests.push('local'); throw new Error('Local font unavailable'); },
+  read: async url => { requests.push(url); return item('exact', 'font/woff2'); } }).fonts(root);
+  assert.deepEqual(requests, ['local', 'https://fonts.gstatic.com/exact.woff2']);
+  assert.doesNotMatch(serialize(root), /filesystem:|unused\.woff2|local\(/);
+});
+test('font alternatives preserve commas and parentheses inside quoted URLs', async () => {
+  const root = svg('<text font-family="Needed">A</text>'), requests = [];
+  await new Packager({ base, fontFaces: [{ family: 'Needed', base,
+    src: 'url("https://fonts.gstatic.com/exact(a,b).woff2") format("woff2"), url("https://fonts.gstatic.com/unused.woff2")' }],
+  read: async url => { requests.push(url); return item('exact', 'font/woff2'); } }).fonts(root);
+  assert.deepEqual(requests, ['https://fonts.gstatic.com/exact(a,b).woff2']);
+});
+test('cancelling font embedding cannot be swallowed by an alternative source', async () => {
+  const abort = new DOMException('Cancelled', 'AbortError'); let reads = 0;
+  await assert.rejects(new Packager({ base, fontFaces: [
+    { family: 'Needed', base, src: 'url("https://fonts.gstatic.com/first.woff2"), url("https://fonts.gstatic.com/second.woff2")' },
+  ], read: async () => { reads++; throw abort; } }).fonts(svg('<text font-family="Needed">A</text>')), error => error === abort);
+  assert.equal(reads, 1);
+});
 test('readable local image bytes with missing MIME metadata embed by signature; opaque HTML is rejected', async () => {
   const packager = new Packager({base, readLocal: async (_, kind) => {
     assert.equal(kind, 'image'); return {type: '', bytes: Uint8Array.from([0x47,0x49,0x46,0x38,0x39,0x61,1,0,1,0])};
