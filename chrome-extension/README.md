@@ -100,6 +100,22 @@ ownership. It retains the adapter's known drawing and completion flags. Multiple
 matches or a different implementation stop preparation. Verbose failure logs
 include thumbnail method names, boolean-field names and short possible commit
 bodies to diagnose an unsupported build without collecting slide content or URLs.
+If the updater and completion names change too, a structural fallback links the
+actual pane-owned scroll listener's render helper to an inherited range updater
+with the verified two-call body. A subclass override must match the verified
+wrapper and directly inherit that updater. It derives the drawing flag and
+listener-manager/emitter properties from the complete `drawImage` body, then
+finds the matching flag-setting completion callback in that owned manager.
+Buffered-SVG commit discovery and document/node ownership checks still apply.
+New off-screen thumbnails are checked again after drawing installs their
+completion callbacks. Traversal is bounded and uses data descriptors without
+invoking accessors; ambiguous matches or changed implementations stop rendering.
+This tolerates simultaneous renaming of these operations and fields, but still
+depends on Google's private implementation shapes and viewport conventions.
+Live structural-only verification on October 30, 2026 expanded a fresh tab from
+14 rendered thumbnails to all 66 in about 133 ms, with complete geometry and
+unchanged scroll position, selection and restored viewport method. This measures
+thumbnail materialization, not asset packaging or phone transfer time.
 The first pairing configuration starts thumbnail loading while the phone is
 being connected, overlapping the initial save debounce and catalog lookup.
 Preview creation joins this bounded startup task if it is still running, so it

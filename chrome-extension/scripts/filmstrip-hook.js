@@ -4,9 +4,9 @@
   if (window !== window.top || !/\/edit(?:$|\/)/.test(location.pathname)) return;
   const requestType = 'presenter-pal:filmstrip-render', resultType = requestType + ':result';
   const idPattern = /^[A-Za-z0-9_.-]{1,160}$/;
-  // These operations are intentionally build-specific. Discovery must never
-  // guess a method by invoking unknown functions. Verify each new adapter in
-  // Slides, including its render-complete callback (draw-started is not enough).
+  // Verified compatibility profiles precede the structural fallback below.
+  // Discovery never trial-calls unknown methods. Completion must come from
+  // Google's render-complete callback (draw-started is not enough).
   const adapters = [
     { id: 'filmstrip-w8', update: 'w8', complete: 'lb', commit: 'oQa' },
     { id: 'filmstrip-L8', update: 'L8', complete: 'kb', commit: 'IQa' },
@@ -35,6 +35,88 @@
     if (source.length > 400) return;
     const match = commitBody.exec(source.replace(/\s/g, ''));
     if (match && match[1] !== match[2]) return { fragment: match[1], container: match[2] };
+  }
+  const ident = '[A-Za-z_$][\\w$]*', capture = name => `(?<${name}>${ident})`;
+  const noArgs = `(?:function(?:${ident})?|${ident})\\(\\)\\{`;
+  const rangeBody = new RegExp(`^${noArgs}${capture('layout')}\\(this\\);${capture('render')}\\(this\\);?\\}$`);
+  const rangeWrapper = new RegExp(`^${noArgs}this\\.${capture('attached')}\\(\\)&&\\(${ident}\\(this,!1\\),${ident}\\.prototype\\.${capture('update')}\\.call\\(this\\)\\);?\\}$`);
+  const drawBody = new RegExp(`^${noArgs}var${capture('self')}=this;${ident}\\(this\\);this\\.${capture('notify')}&&${ident}\\(this\\.${capture('manager')},this\\.${capture('emitter')},function\\(\\)\\{return\\k<self>\\.\\k<notify>\\(\\k<self>\\)\\}\\);this\\.${ident}\\.${ident}\\(this\\.${ident}\\);this\\.${capture('started')}=!0;?\\}$`);
+  const completeBody = new RegExp(`^function\\(${capture('event')}\\)\\{${capture('self')}\\.${capture('complete')}=!0;\\k<self>\\.${capture('emitter')}\\.dispatchEvent\\(\\k<event>\\);?\\}$`);
+  const data = (object, key) => object && typeof object === 'object' ? Object.getOwnPropertyDescriptor(object, key)?.value : undefined;
+  const values = object => object && typeof object === 'object' ? Object.values(Object.getOwnPropertyDescriptors(object)).slice(0, 128).map(d => d.value) : [];
+  function body(fn, limit = 2000) {
+    if (typeof fn !== 'function') return '';
+    const source = Function.prototype.toString.call(fn);
+    return source.length <= limit ? source.replace(/\s/g, '') : '';
+  }
+  function structuralUpdates(owner, pane) {
+    // Link a two-call inherited range updater to the *registered* scroll
+    // handler's render(this, void 0, true) call. Never invoke a candidate to
+    // discover what it does. A subclass override must be the verified wrapper.
+    const handlers = scrollEntries(pane).filter(entry => data(entry, 'handler') === owner)
+      .map(entry => body(data(entry, 'listener'))).filter(source => source && !/["'`/]/.test(source));
+    const effective = methods(owner), matches = new Set();
+    for (let proto = owner, depth = 0; proto && depth < 8; proto = Object.getPrototypeOf(proto), depth++) {
+      for (const [update, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(proto))) {
+        const base = descriptor.value, shape = rangeBody.exec(body(base))?.groups;
+        if (!shape || shape.layout === shape.render || !handlers.some(source => new RegExp(`(?:^|[^\\w$])${shape.render.replace(/\$/g, '\\$')}\\(this,void0,!0\\)`).test(source))) continue;
+        const selected = effective.get(update), wrapper = rangeWrapper.exec(body(selected))?.groups;
+        const chain = [];
+        for (let p = owner, d = 0; p && d < 8; p = Object.getPrototypeOf(p), d++) {
+          const own = Object.getOwnPropertyDescriptor(p, update);
+          if (own) chain.push(own.value);
+        }
+        if (selected === base || (wrapper?.update === update && chain[1] === base &&
+            typeof effective.get(wrapper.attached) === 'function')) matches.add(update);
+      }
+    }
+    return [...matches];
+  }
+  function drawingShape(thumb) {
+    const source = body(methods(thumb).get('drawImage')), shape = drawBody.exec(source)?.groups;
+    if (!shape) return;
+    const manager = data(thumb, shape.manager), emitter = data(thumb, shape.emitter);
+    if (!manager || manager === emitter || typeof methods(emitter).get('dispatchEvent') !== 'function' ||
+        typeof data(thumb, shape.started) !== 'boolean') return;
+    return { source, manager: shape.manager, emitter: shape.emitter, started: shape.started };
+  }
+  function completionFlags(thumb, drawing) {
+    const flags = new Set(), manager = data(thumb, drawing.manager);
+    // An owned listener manager contains maps of registration records. Each
+    // record owns the callback. This is bounded descriptor traversal, not a
+    // search through the document or the callback's inaccessible closure.
+    for (const map of values(manager)) for (const record of values(map)) for (const fn of values(record)) {
+      const shape = completeBody.exec(body(fn))?.groups;
+      if (shape && shape.emitter === drawing.emitter && shape.complete !== drawing.started &&
+          typeof data(thumb, shape.complete) === 'boolean') flags.add(shape.complete);
+    }
+    return [...flags];
+  }
+  function drawingProblem(thumb, adapter) {
+    if (!adapter.drawing) return;
+    const shape = drawingShape(thumb);
+    if (!shape || shape.source !== adapter.drawing.source) return 'thumbnail drawing implementation changed';
+    // Undrawn thumbnails have no completion registration yet. Recheck after
+    // drawImage installs it, before trusting the completion flag or committing.
+    const flags = completionFlags(thumb, shape);
+    if (thumb[adapter.started] && (flags.length !== 1 || flags[0] !== adapter.complete)) {
+      return 'thumbnail completion registration mismatch';
+    }
+  }
+  function structuralAdapters(owner, pane, thumbs, checks) {
+    const updates = structuralUpdates(owner, pane);
+    if (!updates.length) { checks.add('structural: no range updater linked to the scroll handler'); return []; }
+    // At least one visible thumbnail must have Google's real registration.
+    // An unregistered off-screen thumbnail cannot establish flag semantics.
+    const evidence = thumbs.map(thumb => {
+      const drawing = drawingShape(thumb);
+      if (!drawing) return;
+      const flags = completionFlags(thumb, drawing);
+      if (flags.length === 1) return { drawing, complete: flags[0] };
+    }).find(Boolean);
+    if (!evidence) { checks.add('structural: no owned drawing/completion registration'); return []; }
+    return updates.flatMap(update => renamedCommit(thumbs, pane, { id: 'filmstrip-structural', update,
+      started: evidence.drawing.started, complete: evidence.complete, drawing: evidence.drawing }));
   }
   function commitProblem(thumb, pane, adapter) {
     if (!adapter.shape) return;
@@ -82,25 +164,27 @@
       signal.addEventListener('abort', abort, { once: true });
     });
   }
-  function candidates(pane) {
-    const owners = new Set();
+  function scrollEntries(pane) {
+    const entries = [];
     // Closure's generated property suffix/name is only a hint. Use data
     // descriptors and the event map's pane ownership instead; never run getters.
     for (const key of Object.getOwnPropertyNames(pane)) {
       const map = Object.getOwnPropertyDescriptor(pane, key)?.value;
-      if (map?.src !== pane || !Array.isArray(map.listeners?.scroll)) continue;
-      for (const entry of map.listeners.scroll) {
-        if (entry.src === pane && entry.handler && typeof entry.handler === 'object') owners.add(entry.handler);
+      const scroll = data(data(map, 'listeners'), 'scroll');
+      if (data(map, 'src') !== pane || !Array.isArray(scroll)) continue;
+      for (const entry of scroll) {
+        if (data(entry, 'src') === pane && data(entry, 'handler') && typeof data(entry, 'handler') === 'object') entries.push(entry);
       }
     }
-    return owners;
+    return entries;
   }
+  const candidates = pane => new Set(scrollEntries(pane).map(entry => data(entry, 'handler')));
   function thumbnailProblem(thumb, pane, adapter) {
     if (!thumb) return 'thumbnail missing';
     for (const method of ['drawImage', adapter.commit, 'Ba']) if (typeof thumb[method] !== 'function') return `thumbnail.${method} missing`;
-    for (const flag of ['J', adapter.complete]) if (typeof thumb[flag] !== 'boolean') return `thumbnail.${flag} is not a completion/drawing flag`;
+    for (const flag of [adapter.started ?? 'J', adapter.complete]) if (typeof thumb[flag] !== 'boolean') return `thumbnail.${flag} is not a completion/drawing flag`;
     if (!pane.contains(thumb.Ba())) return 'thumbnail belongs to another pane';
-    return commitProblem(thumb, pane, adapter);
+    return drawingProblem(thumb, adapter) || commitProblem(thumb, pane, adapter);
   }
   const thumbnailMatches = (thumb, pane, adapter) => !thumbnailProblem(thumb, pane, adapter);
   function discover() {
@@ -135,6 +219,9 @@
           if (typeof methods(thumbs[0]).get(adapter.commit) === 'function') continue;
           for (const variant of renamedCommit(thumbs, pane, adapter)) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
         }
+      }
+      if (!matches.some(match => match.owner === owner)) {
+        for (const variant of structuralAdapters(owner, pane, thumbs, checks)) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
       }
     }
     if (matches.length > 1) fail('AMBIGUOUS_CONTROLLER', 'More than one supported filmstrip renderer matched; rendering was stopped.');
@@ -176,11 +263,12 @@
   }
   async function materialize(state, signal, expectedIds) {
     const { pane, owner, view, adapter, count } = state;
+    const startedFlag = adapter.started ?? 'J';
     if (!Number.isInteger(count) || count < 1 || count > 500 || pane.scrollHeight > 200000) fail('UNSUPPORTED_SIZE', 'Unsupported filmstrip size.');
     const top = pane.scrollTop, left = pane.scrollLeft, hash = location.hash;
     const existing = Object.values(owner.thumbnails);
     // A fully rendered deck needs no viewport override or redraw.
-    if (existing.length !== count || existing.some(thumb => !thumb.J || !thumb[adapter.complete])) {
+    if (existing.length !== count || existing.some(thumb => !thumb[startedFlag] || !thumb[adapter.complete])) {
       const saved = Object.getOwnPropertyDescriptor(owner, 'getOffset');
       if ((saved && !saved.configurable) || (!saved && !Object.isExtensible(owner))) fail('UNPATCHABLE_VIEWPORT', 'The filmstrip viewport cannot be temporarily expanded.');
       const expanded = Object.create(view), size = Object.create(view.size);
@@ -199,9 +287,10 @@
     const thumbs = thumbnails(state, expectedIds);
     for (let index = 0; index < thumbs.length; index++) {
       signal.throwIfAborted(); checkCurrent(state);
-      if (!thumbs[index].J) thumbs[index].drawImage();
+      if (!thumbs[index][startedFlag]) thumbs[index].drawImage();
       if (index % 4 === 3) await pause(0, signal);
     }
+    thumbnails(state, expectedIds); // Drawing must install the verified completion registration.
     // Wait for the verified Google completion callback, not just drawImage().
     while (thumbs.some(thumb => !thumb[adapter.complete])) {
       signal.throwIfAborted(); checkCurrent(state);
