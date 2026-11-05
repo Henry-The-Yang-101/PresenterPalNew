@@ -86,8 +86,15 @@ transforms/clips and SVG definitions. Editor decorations such as the skipped-sli
 grey overlay and crossed-out-eye icon are excluded before caching and packaging.
 Skipped slides keep their existing place in the synchronized deck.
 Controller discovery checks scroll-listener ownership and viewport/thumbnail
-relationships rather than relying on Closure's generated property name. Verified
-adapters support the verified `w8/lb/oQa`, `L8/kb/IQa` and `a9/jb/PQa` operations
+relationships rather than relying on Closure's generated property name.
+DOM ownership comes from own data references to native elements: the controller
+must own the exact scroll pane, and each thumbnail must own one slide element
+with a valid ID inside that pane. Discovery does not call a minified DOM getter
+such as the former `Ba()`; that name can be reused as unrelated data or an SVG
+buffer. Missing or ambiguous node ownership fails before rendering. An attached
+but incompatible handler reports its failed capability checks instead of being
+misreported as a controller that has not attached yet. Verified adapters support
+the `w8/lb/oQa`, `L8/kb/IQa` and `a9/jb/PQa` operations
 (controller update / render completion / SVG commit). A deck
 that is already rendered needs no range override or redraw. Initialization gets
 one second of bounded retries; a replaced pane is rediscovered, and unknown or

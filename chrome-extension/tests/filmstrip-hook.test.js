@@ -5,12 +5,13 @@ import { readFileSync } from 'node:fs';
 
 const source = readFileSync(new URL('../scripts/filmstrip-hook.js', import.meta.url), 'utf8');
 const id = 'a8e52adb-d637-48d4-b215-a8004e5d3296', type = 'presenter-pal:filmstrip-render';
+class Element {}
 function harness(options = {}) {
   const replies = [], calls = [], diagnostics = []; let listener, reply, current;
   const done = new Promise(resolve => { reply = resolve; });
   const location = { pathname: '/presentation/d/deck/edit', origin: 'https://docs.google.com', hash: '#slide=id.slide0' };
   function fixture({ count = 12, adapter = 'current', existingCount = 1, complete = false, ownMethod = false,
-    throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123', renamed = false } = {}) {
+    throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123', renamed = false, renamedNodes = false } = {}) {
     const structural = adapter === 'structural', started = structural ? 'begun' : 'J';
     const [update, ready, commit] = { legacy: ['w8', 'lb', 'oQa'], current: ['L8', 'kb', 'IQa'], a9: ['a9', 'jb', 'PQa'],
       structural: ['refreshRange', 'finished', 'attachSvg'] }[adapter];
@@ -19,6 +20,7 @@ function harness(options = {}) {
       get scrollLeft() { return 0; }, set scrollLeft(_) { assert.fail('No horizontal scrolling permitted'); },
       contains: node => nodes.has(node),
     };
+    Object.setPrototypeOf(pane, Element.prototype);
     const size = { F: 100 }, view = { element: pane, D: false, size, R: () => 109, J: () => count };
     const proto = { getOffset() { return view; } }, owner = Object.create(proto);
     function thumb(index) {
@@ -26,8 +28,9 @@ function harness(options = {}) {
       const background = { localName: 'path', getBBox: () => ({ x: 0, y: 0, width: 1600, height: 900 }) };
       const ownerDocument = {}, node = { ownerDocument, getAttribute: () => slideId,
         querySelectorAll: () => geometry ? [{ id: `filmstrip-slide-${index}-${slideId}`, firstElementChild: background }] : [] };
+      Object.setPrototypeOf(node, Element.prototype);
       nodes.add(node);
-      const result = { [started]: complete, [ready]: complete, Ba: () => node,
+      const result = { [started]: complete, [ready]: complete, slideElement: node, Ba: () => node,
         drawImage() {
           this[started] = true;
           if (!neverComplete) {
@@ -58,9 +61,23 @@ function harness(options = {}) {
           { begin(thumb) { register(); draw.call(thumb); }, connect() {} });
         if (index === 0 || complete) { register(); result.begun = true; result.finished = !neverComplete; }
       }
+      if (renamedNodes) {
+        result.yc = node; delete result.slideElement;
+        result.Aa = () => assert.fail('Discover node ownership without calling the renamed DOM accessor');
+        if (structural) {
+          // Current Slides reuses the old Ba method name as the pending fragment.
+          result.Ba = result.fragment; result.V = result.container;
+          delete result.fragment; delete result.container; delete result.renamedCommit;
+          node.contains = value => value === result.V;
+          result.V.insertBefore = (buffer, first) => {
+            assert.equal(result[ready], true); assert.equal(buffer, result.Ba); assert.equal(first, result.V.firstChild); result.committed = true;
+          };
+          result.MQa = function() { this.Ba && (this.V.insertBefore(this.Ba, this.V.firstChild), this.Ba = null); };
+        } else result.Ba = null;
+      }
       return result;
     }
-    Object.assign(owner, { size, thumbnails: {}, Ba: () => pane, getHeight: () => 100,
+    Object.assign(owner, { size, thumbnails: {}, paneElement: pane, Ba: () => pane, getHeight: () => 100,
       [update]() {
         const offset = this.getOffset(); calls.push(offset);
         if (offset === view) return;
@@ -72,6 +89,10 @@ function harness(options = {}) {
     });
     for (let index = 0; index < existingCount; index++) owner.thumbnails['slide' + index] = thumb(index);
     if (ownMethod) Object.defineProperty(owner, 'getOffset', { configurable: true, writable: true, value: proto.getOffset });
+    if (renamedNodes) {
+      owner.yc = pane; delete owner.paneElement; owner.Ba = {};
+      owner.Aa = () => assert.fail('Do not call replacement DOM getters');
+    }
     let listener;
     if (structural) {
       const updateRange = owner[update];
@@ -83,11 +104,11 @@ function harness(options = {}) {
       listener = vm.runInNewContext('(function(){renderRange(this,void 0,!0)})');
     }
     pane[mapKey] = { src: pane, listeners: { scroll: [{ src: pane, handler: owner, listener }] } };
-    return { pane, owner, view, ready, commit, update, started, proto, map: pane[mapKey] };
+    return { pane, owner, view, ready, commit, update, started, proto, nodes, map: pane[mapKey] };
   }
   current = fixture(options);
   const window = { addEventListener: (_, cb) => { listener = cb; }, postMessage: value => { replies.push(value); reply(value); } }; window.top = window;
-  vm.runInNewContext(source, { window, location, document: { querySelector: () => current?.pane }, AbortController,
+  vm.runInNewContext(source, { window, location, document: { querySelector: () => current?.pane }, AbortController, Element,
     setTimeout: (cb, ms) => setTimeout(cb, ms === 8000 && options.fastTimeout ? 80 : ms), clearTimeout,
     console: { info() {}, debug: (...args) => diagnostics.push(args) } });
   const send = (data = { type, id }, extra = {}) => listener({ source: window, origin: location.origin, data, ...extra });
@@ -96,6 +117,40 @@ function harness(options = {}) {
   };
 }
 const adapterIds = { legacy: 'filmstrip-w8', current: 'filmstrip-L8', a9: 'filmstrip-a9' };
+test('renamed DOM accessors cannot hide an attached controller or its thumbnails', async () => {
+  const h = harness({ renamedNodes: true }); h.send();
+  const result = await h.done;
+  assert.equal(result.count, 12); assert.equal(result.adapter, 'filmstrip-L8');
+  assert.ok(Object.values(h.owner.thumbnails).every(thumb => thumb.committed));
+});
+test('structural discovery handles renamed DOM accessors and Ba reused as an SVG buffer', async () => {
+  const h = harness({ adapter: 'structural', renamedNodes: true }); h.send();
+  const result = await h.done;
+  assert.equal(result.count, 12); assert.equal(result.adapter, 'filmstrip-structural-buffered-svg');
+  assert.ok(Object.values(h.owner.thumbnails).every(thumb => thumb.committed && thumb.Ba === null));
+  assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+});
+test('DOM ownership discovery ignores accessors and ordinary objects with nodeType getters', async () => {
+  const h = harness({ renamedNodes: true });
+  for (const value of [h.owner, h.owner.thumbnails.slide0]) {
+    Object.defineProperty(value, 'Ba', { get() { assert.fail('Do not invoke obsolete getters'); } });
+    Object.defineProperty(value, 'extraElement', { get() { assert.fail('Do not invoke candidate getters'); } });
+    value.decoy = Object.defineProperty({}, 'nodeType', { get() { assert.fail('Only inspect native elements'); } });
+  }
+  h.send(); assert.equal((await h.done).count, 12);
+});
+test('ambiguous owned slide elements fail before range expansion or thumbnail drawing', async () => {
+  const h = harness(), thumb = h.owner.thumbnails.slide0;
+  const decoy = Object.assign(new Element(), { getAttribute: () => 'slide0' });
+  h.nodes.add(decoy); thumb.extraElement = decoy;
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+  assert.equal(thumb.committed, undefined);
+});
+test('an attached owner with missing pane ownership reports a capability mismatch instead of missing controller', async () => {
+  const h = harness(); delete h.owner.paneElement;
+  h.send(); assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+  assert.ok(JSON.parse(h.diagnostics[0][1]).checks.includes('controller has no owned scroll-pane element'));
+});
 test('structural discovery tolerates simultaneous updater, drawing, completion and commit renames', async () => {
   const h = harness({ adapter: 'structural', completionDelay: 20 }); h.send();
   const result = await h.done;

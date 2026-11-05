@@ -49,6 +49,17 @@
     const source = Function.prototype.toString.call(fn);
     return source.length <= limit ? source.replace(/\s/g, '') : '';
   }
+  function ownedElements(value) {
+    // The old Ba() DOM accessor is itself minified (and can become an unrelated
+    // data field). Read only own data descriptors and native element identities.
+    // Do not discover a replacement by trial-calling getters or other methods.
+    return [...new Set(Object.values(Object.getOwnPropertyDescriptors(value)).slice(0, 512)
+      .map(descriptor => descriptor.value).filter(node => node instanceof Element))];
+  }
+  function thumbnailNode(thumb, pane) {
+    const nodes = ownedElements(thumb).filter(node => pane.contains(node) && idPattern.test(node.getAttribute('data-slide-page-id') || ''));
+    return nodes.length === 1 ? nodes[0] : undefined;
+  }
   function structuralUpdates(owner, pane) {
     // Link a two-call inherited range updater to the *registered* scroll
     // handler's render(this, void 0, true) call. Never invoke a candidate to
@@ -124,9 +135,9 @@
     const shape = commitShape(methods(thumb).get(adapter.commit));
     if (shape?.fragment !== fragment || shape?.container !== container) return 'buffered SVG commit implementation changed';
     const pending = Object.getOwnPropertyDescriptor(thumb, fragment), target = Object.getOwnPropertyDescriptor(thumb, container);
-    const node = thumb.Ba(), destination = target?.value, buffer = pending?.value;
+    const node = thumbnailNode(thumb, pane), destination = target?.value, buffer = pending?.value;
     if (!pending || !target || !('value' in pending) || !('value' in target) || !pending.writable ||
-        destination?.nodeType !== 1 || destination.localName !== 'g' || !node.contains(destination) ||
+        !node || destination?.nodeType !== 1 || destination.localName !== 'g' || !node.contains(destination) ||
         destination.ownerDocument !== node.ownerDocument || !pane.contains(node) ||
         (buffer !== null && (buffer?.nodeType !== 11 || buffer.ownerDocument !== node.ownerDocument))) return 'buffered SVG ownership mismatch';
   }
@@ -181,9 +192,9 @@
   const candidates = pane => new Set(scrollEntries(pane).map(entry => data(entry, 'handler')));
   function thumbnailProblem(thumb, pane, adapter) {
     if (!thumb) return 'thumbnail missing';
-    for (const method of ['drawImage', adapter.commit, 'Ba']) if (typeof thumb[method] !== 'function') return `thumbnail.${method} missing`;
+    for (const method of ['drawImage', adapter.commit]) if (typeof thumb[method] !== 'function') return `thumbnail.${method} missing`;
     for (const flag of [adapter.started ?? 'J', adapter.complete]) if (typeof thumb[flag] !== 'boolean') return `thumbnail.${flag} is not a completion/drawing flag`;
-    if (!pane.contains(thumb.Ba())) return 'thumbnail belongs to another pane';
+    if (!thumbnailNode(thumb, pane)) return 'thumbnail has no unique owned slide element in this pane';
     return drawingProblem(thumb, adapter) || commitProblem(thumb, pane, adapter);
   }
   const thumbnailMatches = (thumb, pane, adapter) => !thumbnailProblem(thumb, pane, adapter);
@@ -192,9 +203,12 @@
     if (!pane?.isConnected || pane.clientHeight <= 0) fail('FILMSTRIP_UNAVAILABLE', 'The filmstrip is unavailable or still initializing.', true);
     const matches = [], reports = [], checks = new Set(); let found = false, initializing = false;
     for (const owner of candidates(pane)) {
-      if (typeof owner.getOffset !== 'function' || typeof owner.Ba !== 'function' ||
-          typeof owner.getHeight !== 'function' || owner.Ba() !== pane || !owner.thumbnails || typeof owner.thumbnails !== 'object') continue;
       found = true;
+      const capabilities = methods(owner);
+      const missing = ['getOffset', 'getHeight'].filter(key => typeof capabilities.get(key) !== 'function');
+      if (missing.length) { checks.add(`controller methods missing: ${missing.join(', ')}`); continue; }
+      if (!ownedElements(owner).includes(pane)) { checks.add('controller has no owned scroll-pane element'); continue; }
+      if (!owner.thumbnails || typeof owner.thumbnails !== 'object') { checks.add('controller thumbnail collection missing'); continue; }
       const view = owner.getOffset();
       if (!view || !Object.keys(owner.thumbnails).length) { initializing = true; continue; }
       if (view.element !== pane || view.size !== owner.size || view.D) { checks.add('viewport ownership/layout mismatch'); continue; }
@@ -243,7 +257,7 @@
     if (thumbs.length !== count) fail('THUMBNAILS_MISSING', 'The filmstrip renderer did not materialize every slide.');
     for (const thumb of thumbs) {
       if (!thumbnailMatches(thumb, pane, adapter)) fail('UNSUPPORTED_THUMBNAIL', 'Slides changed its thumbnail capabilities while rendering.');
-      const id = thumb.Ba().getAttribute('data-slide-page-id');
+      const id = thumbnailNode(thumb, pane).getAttribute('data-slide-page-id');
       if (!idPattern.test(id) || ids.has(id)) fail('INVALID_SLIDE_IDS', 'The filmstrip contains missing or duplicate slide IDs.');
       ids.add(id);
     }
@@ -252,8 +266,8 @@
     }
     return thumbs;
   }
-  function verifyGeometry(thumb) {
-    const node = thumb.Ba(), id = node.getAttribute('data-slide-page-id');
+  function verifyGeometry(thumb, pane) {
+    const node = thumbnailNode(thumb, pane), id = node.getAttribute('data-slide-page-id');
     const groups = Array.from(node.querySelectorAll('g[id]')).filter(g => /^filmstrip-slide-\d+-/.test(g.id) && g.id.endsWith('-' + id));
     const background = groups.length === 1 && groups[0].firstElementChild;
     const box = background?.localName === 'path' && background.getBBox();
@@ -303,7 +317,7 @@
     const commitTop = pane.scrollTop, commitLeft = pane.scrollLeft, commitHash = location.hash;
     for (const thumb of thumbs) thumb[adapter.commit]();
     if (pane.scrollTop !== commitTop || pane.scrollLeft !== commitLeft || location.hash !== commitHash) fail('VIEWPORT_CHANGED', 'Committing thumbnails unexpectedly changed the editor viewport or selection.');
-    for (const thumb of thumbs) verifyGeometry(thumb);
+    for (const thumb of thumbs) verifyGeometry(thumb, pane);
     return { count, adapter: adapter.id, commit: adapter.commit, complete: adapter.complete,
       topBefore: top, topAfter: pane.scrollTop, leftBefore: left, leftAfter: pane.scrollLeft };
   }
