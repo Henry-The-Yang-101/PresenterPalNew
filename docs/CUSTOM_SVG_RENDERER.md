@@ -62,8 +62,15 @@ existing SVG background alone is never sufficient evidence of completion.
 It locates the filmstrip controller through the
 scroll-listener map's ownership (without depending on its generated property
 name), then validates the controller, viewport, count and thumbnail capabilities.
+Controller/thumbnail DOM nodes are found through own data references to native
+elements, without invoking minified DOM-accessor methods. The controller must
+own the exact pane; each thumbnail must own one pane-contained element with a
+valid slide ID. This handles the observed `Ba()` accessor being renamed while
+`Ba` is reused as the pending SVG fragment. Ambiguous slide-node ownership is
+rejected. Attached handlers that fail validation report capability diagnostics;
+`CONTROLLER_MISSING` is reserved for a missing pane-owned scroll handler.
 Build-specific operations live in verified adapters: `w8/lb/oQa` for the legacy
-build and `L8/kb/IQa` for the current build. Unknown or ambiguous adapters are
+build, `L8/kb/IQa` and `a9/jb/PQa`, plus the structurally verified fallback. Unknown or ambiguous adapters are
 rejected before mutation; discovery never probes arbitrary methods. A fully
 rendered deck skips range expansion and redraw. Otherwise it temporarily overrides that controller's `getOffset`
 method to supply an expanded **internal render range**. It restores the exact
