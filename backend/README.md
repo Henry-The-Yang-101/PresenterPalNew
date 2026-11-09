@@ -207,7 +207,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 
 | Server type | Payload / behavior |
 | --- | --- |
-| `connection.ready` | `sessionId`, `role`, `state`; desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1`, `notes.v1`, `pointer.v1` |
+| `connection.ready` | `sessionId`, `role`, `state`; desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1`, `notes.v1`, `pointer.v1`, `pen.v1` |
 | `pairing.requested` | Desktop only: `sessionId`, `requestId`, `deviceLabel`, `matchingPhrase` |
 | `pairing.approved` | Both participants: `sessionId`, `requestId`, `state: "approved"` |
 | `pairing.rejected` | Desktop and affected pending phone: `sessionId`, `requestId`; pending socket closes |
@@ -216,6 +216,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 | `heartbeat.ack` | `sessionId` |
 | `slide.next`, `slide.previous` | Approved phone → paired desktop only: `sessionId` |
 | `pointer.update` | Approved phone → paired desktop only: `sessionId`, `x`, `y`, `color`. Perishable; see [Pointer updates](#pointer-updates) |
+| `pen.update`, `pen.stop`, `pen.erase` | Approved phone → paired desktop on the current slide. See [Pen commands](#pen-commands). |
 | `presentation.start`, `presentation.stop` | Approved phone only: server-derived lifecycle event with `sessionId`, `instanceId`, `seq`, `deckId`; followed by `presentation.state` |
 | `notes.update` | Desktop → approved phone: `sessionId`, `deckId`, `notes` (`slideId`, `text` per slide, saved order). Latest is replayed when the phone connects |
 | `command.error` | Sending phone only: `sessionId`, `error`, `reason`; socket stays open |
@@ -248,7 +249,7 @@ After desktop approval, send either of these on the phone's existing socket:
 
 These commands have no payload. `ClientProtocol.kt` is the explicit application
 allowlist: it accepts `authenticate`, `heartbeat`, `slide.next`, `slide.previous`,
-phone `pointer.update`, and desktop `presentation.state`
+phone `pointer.update` and `pen.*`, and desktop `presentation.state`
 and validates each message's shape/version before dispatch. Ktor handles WebSocket
 transport; it does not define Presenter Pal's message types or permissions.
 The earlier `slides.next` and `slides.prev` names remain accepted as aliases;
@@ -278,6 +279,27 @@ its outbound queue is full, `SessionStore.relayPointer` drops the update silentl
 instead of returning `desktop_offline`/`desktop_busy` or closing the desktop's queue.
 Authorization is the same as for slide commands.
 
+### Pen commands
+
+On a backend advertising `pen.v1`, the desktop can include `penSupported: true`
+in a presenting state with a slide ID. The phone uses that observation to send:
+
+```json
+{"v":1,"type":"pen.update","payload":{"instanceId":"run","slideId":"slide","x":0.5,"y":0.5,"strokeId":"stroke-1"}}
+{"v":1,"type":"pen.stop","payload":{"instanceId":"run","slideId":"slide"}}
+{"v":1,"type":"pen.erase","payload":{"instanceId":"run","slideId":"slide"}}
+```
+
+An update without a stroke ID moves the cursor with the pen lifted. Use a fresh
+stroke ID for each press. Coordinates are fractions of the visible slide and
+the desktop receives the same fields with `sessionId` added. Commands are
+transient and only forwarded for the current pen-capable slideshow and slide.
+Dropped movement is superseded by the next sample. A lost stop falls back to the
+desktop timeout. Erase failures at the relay return `command.error` with
+`stale_pen_target` or `pen_unavailable`.
+
+### Slide navigation commands
+
 `SessionStore.relaySlide` rechecks the active socket, credential, approval, and
 session lifetime for every command. Only the approved phone can send slide
 commands; pending phones receive `pairing_pending` and desktop senders receive
@@ -299,7 +321,6 @@ temporary delivery failures leave the phone's authenticated socket open.
 Commands are best effort, ordered on each active socket, and never saved or
 replayed after reconnect. Enqueueing does not prove that Slides executed the
 command; there is no execution acknowledgement or automatic command retry.
-Pointer, notes, and other presentation commands are still unsupported.
 
 ### Presentation state and static previews
 

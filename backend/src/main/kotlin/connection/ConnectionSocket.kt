@@ -65,6 +65,16 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
                             rejectConnection(failure.error, failure.message)
                             break
                         }
+                        is ClientCommand.Pen -> try { store.relayPen(connection, message.command, message.value) }
+                        catch (failure: ConnectionFailure) {
+                            if (failure.error == "stale_pen_target" || failure.error == "pen_unavailable") {
+                                connection.emit("command.error", EventPayload(sessionId = connection.sessionId,
+                                    error = failure.error, reason = failure.message))
+                            } else {
+                                rejectConnection(failure.error, failure.message)
+                                break
+                            }
+                        }
                         is ClientCommand.Present -> try { store.publishPresentation(connection, message.state) }
                         catch (failure: ConnectionFailure) {
                             rejectConnection(failure.error, failure.message)

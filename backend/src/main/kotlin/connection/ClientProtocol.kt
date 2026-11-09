@@ -25,6 +25,7 @@ sealed interface ClientCommand {
     data class Present(val state: PresentationState) : ClientCommand
     data class Notes(val value: NotesUpdate) : ClientCommand
     data class Pointer(val value: PointerUpdate) : ClientCommand
+    data class Pen(val command: PenCommand, val value: PenInput) : ClientCommand
 }
 
 @Serializable
@@ -58,6 +59,10 @@ fun decodeClientCommand(text: String): ClientCommand {
         "previews.ready" -> ClientCommand.PreviewsReady(payload<PreviewReady>(message))
         "notes.update" -> ClientCommand.Notes(payload<NotesUpdate>(message).validate())
         "pointer.update" -> ClientCommand.Pointer(payload<PointerUpdate>(message).validate())
+        "pen.update", "pen.stop", "pen.erase" -> {
+            val command = PenCommand.entries.first { it.wireType == message.type }
+            ClientCommand.Pen(command, payload<PenInput>(message).validate(command))
+        }
         "heartbeat" -> {
             if (message.payload != null) invalidMessage("Heartbeat must not contain a payload")
             ClientCommand.Heartbeat
@@ -80,4 +85,4 @@ private fun invalidMessage(reason: String): Nothing = throw ConnectionFailure(40
 
 private inline fun <reified T> payload(message: Envelope): T = try {
     protocolJson.decodeFromJsonElement<T>(message.payload ?: invalidMessage("Missing payload"))
-} catch (_: SerializationException) { invalidMessage("Invalid preview payload") }
+} catch (_: SerializationException) { invalidMessage("Invalid message payload") }

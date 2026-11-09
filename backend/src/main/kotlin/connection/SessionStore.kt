@@ -66,6 +66,7 @@ interface SessionStore {
     fun disconnect(connection: ClientConnection)
     fun relaySlide(connection: ClientConnection, command: SlideCommand, target: SlideTarget? = null)
     fun relayPointer(connection: ClientConnection, update: PointerUpdate)
+    fun relayPen(connection: ClientConnection, command: PenCommand, input: PenInput)
     fun publishPresentation(connection: ClientConnection, state: PresentationState)
     fun publishNotes(connection: ClientConnection, notes: NotesUpdate)
     fun syncPreviews(connection: ClientConnection, command: ClientCommand)
@@ -188,7 +189,8 @@ class InMemorySessionStore(
         val connection = ClientConnection(hash, session.id, credential.role, policy.outboundQueueCapacity)
         session.connections[hash] = connection
         connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
-            capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start", "presentation.stop", "previews.ws.v1", "notes.v1", "pointer.v1") else null,
+            capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start",
+                "presentation.stop", "previews.ws.v1", "notes.v1", "pointer.v1", "pen.v1") else null,
             state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))
         if (credential.role == "desktop") {
             session.requests.values.forEach { connection.emit("pairing.requested", pendingPayload(session, it)) }
@@ -229,6 +231,22 @@ class InMemorySessionStore(
         val session = approvedPhoneSession(connection)
         // Pointer updates are perishable and repeated: with no desktop or a full queue, drop quietly.
         session.connections[session.desktopHash]?.emitDroppable("pointer.update", update.event(session.id))
+    }
+
+    override fun relayPen(connection: ClientConnection, command: PenCommand, input: PenInput): Unit = synchronized(lock) {
+        val session = approvedPhoneSession(connection)
+        val presentation = session.presentation
+        if (presentation?.penSupported != true || presentation.instanceId != input.instanceId ||
+            presentation.slideId != input.slideId) {
+            if (command == PenCommand.ERASE) fail(409, "stale_pen_target", "The slide changed before the ink could be erased.")
+            return@synchronized
+        }
+        val sent = session.connections[session.desktopHash]?.emitDroppable(command.wireType, input.event(session.id))
+        // Movement is superseded by the next sample. A lost stop has a desktop
+        // timeout. Report a failed erase so the presenter can tap again.
+        if (command == PenCommand.ERASE && sent != true) {
+            fail(409, "pen_unavailable", "Could not erase the ink. Try again when the desktop is connected.")
+        }
     }
 
     private fun approvedPhoneSession(connection: ClientConnection): Session {

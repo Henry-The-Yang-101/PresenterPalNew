@@ -71,6 +71,8 @@ data class EventPayload(
     val x: Double? = null,
     val y: Double? = null,
     val color: String? = null,
+    val penSupported: Boolean? = null,
+    val strokeId: String? = null,
 )
 
 class ConnectionFailure(val status: Int, val error: String, override val message: String) : RuntimeException(message)
