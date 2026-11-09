@@ -27,6 +27,7 @@ class PairingControllerTest {
         var heartbeats = 0
         val commands = mutableListOf<PhoneSlideCommand>()
         val pointers = mutableListOf<PointerUpdate>()
+        val penCommands = mutableListOf<Pair<PenCommand, PenInput>>()
         fun emit(type: String, state: String? = null, peerConnected: Boolean? = null, error: String? = null) {
             events.trySend(PhoneEvent(type, PhoneEventPayload(sessionId = "session", role = "phone",
                 state = state, peerConnected = peerConnected, error = error)))
@@ -41,6 +42,7 @@ class PairingControllerTest {
         override suspend fun jump(target: SlideTarget) { jumps += target }
         override suspend fun navigate(command: PhoneSlideCommand) { commands += command }
         override suspend fun pointer(update: PointerUpdate) { pointers += update }
+        override suspend fun pen(command: PenCommand, input: PenInput) { penCommands += command to input }
         override suspend fun close() { closed = true; events.close() }
     }
 
@@ -67,6 +69,42 @@ class PairingControllerTest {
     private fun TestScope.controller(backend: Backend, store: MemoryStore = MemoryStore()) =
         PairingController(backgroundScope, backend, store, now = { testScheduler.currentTime },
             stopwatchMarkNow = testScheduler.timeSource::markNow)
+
+    @Test
+    fun `pen commands require the observed pen capable slide and stop after a disconnect`() = runTest {
+        val backend = Backend()
+        val controller = controller(backend)
+        controller.setForeground(true)
+        controller.pair("0042", "Phone")
+        runCurrent()
+        val socket = backend.sockets.last()
+        socket.emit("pairing.approved")
+        socket.emit("peer.status", peerConnected = true)
+        val target = PenTarget("run", "slide")
+        val state = PhoneEventPayload(sessionId = "session", instanceId = "run", seq = 1,
+            mode = "presenting", deckId = "deck", slideId = "slide")
+        socket.events.send(PhoneEvent("presentation.state", state))
+        runCurrent()
+        controller.movePen(target, 0.5, 0.5, null)
+        assertTrue(socket.penCommands.isEmpty())
+
+        socket.events.send(PhoneEvent("presentation.state", state.copy(seq = 2, penSupported = true)))
+        runCurrent()
+        assertEquals(target, controller.state.value.penTarget)
+        controller.movePen(target, 0.5, 0.5, "stroke")
+        controller.erasePen(target)
+        controller.stopPen(target)
+        runCurrent()
+        assertEquals(listOf(PenCommand.UPDATE, PenCommand.ERASE, PenCommand.STOP), socket.penCommands.map { it.first })
+
+        socket.events.send(PhoneEvent("presentation.state", state.copy(seq = 3, slideId = "next", penSupported = true)))
+        runCurrent()
+        controller.erasePen(target)
+        socket.emit("peer.status", peerConnected = false)
+        runCurrent()
+        assertNull(controller.state.value.penTarget)
+        assertEquals(3, socket.penCommands.size)
+    }
 
     @Test
     fun `stopwatch waits for slideshow then pauses on exit and resumes without losing partial seconds`() = runTest {

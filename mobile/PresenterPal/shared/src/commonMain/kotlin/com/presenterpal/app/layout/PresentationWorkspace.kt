@@ -26,6 +26,7 @@ import com.composables.icons.lucide.*
 import com.presenterpal.app.ui.AccentGreen
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.ui.GlassPanel
+import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.allWidgets
 import kotlinx.coroutines.launch
@@ -127,7 +128,13 @@ fun PresentationWorkspace(
                                         }
                                     }
                                     // Identity changes dispose the old widget's local UI state.
-                                    key(layout.id, index, widget.id) { widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth()) }
+                                    key(layout.id, index, widget.id) {
+                                        val pen = LocalPenControls.current
+                                        CompositionLocalProvider(LocalPenControls provides
+                                            if (editingLayout || state.choosingLayout) pen.copy(target = null) else pen) {
+                                            widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth())
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -1,0 +1,13 @@
+package com.presenterpal.app.widgets.core
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.presenterpal.app.pairing.PenTarget
+
+data class PenControls(
+    val target: PenTarget? = null,
+    val move: suspend (PenTarget, Double, Double, String?) -> Unit = { _, _, _, _ -> },
+    val erase: (PenTarget) -> Unit = {},
+    val stop: (PenTarget) -> Unit = {},
+)
+
+val LocalPenControls = staticCompositionLocalOf { PenControls() }

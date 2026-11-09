@@ -3,13 +3,20 @@ package com.presenterpal.app.widgets.laser
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
@@ -28,10 +35,19 @@ object LaserPointerWidget : PresenterWidget {
 
     // TODO: move into the shared session once the desktop connection exists.
     private val state = FlashlightState()
+    private var penOwner by mutableStateOf<Any?>(null)
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
-        PointerBroadcast(state)
+        val instance = remember { Any() }
+        DisposableEffect(instance) {
+            onDispose { if (penOwner === instance) penOwner = null }
+        }
+        if (penOwner === instance) {
+            PenWidget(onLaser = { penOwner = null }, modifier = modifier)
+            return
+        }
+        if (penOwner == null) PointerBroadcast(state)
         Box(modifier) {
             val fill = Modifier.fillMaxSize()
             when (size) {
@@ -40,6 +56,9 @@ object LaserPointerWidget : PresenterWidget {
                 WidgetSize.QUARTER -> LaserQuarter(state, fill)
             }
             OrientationReadout(state.isOn, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+            TextButton(onClick = { penOwner = instance }, modifier = Modifier.align(Alignment.TopStart)) {
+                Text("Pen", color = GlassInk)
+            }
         }
     }
 }

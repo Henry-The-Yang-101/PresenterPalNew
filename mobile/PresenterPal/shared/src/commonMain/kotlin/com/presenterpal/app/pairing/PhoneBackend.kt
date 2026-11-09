@@ -42,6 +42,7 @@ data class PhoneEventPayload(
     val slideId: String? = null, val nextSlideId: String? = null,
     val slideNumber: Int? = null, val slideCount: Int? = null,
     val notes: List<SlideNotes>? = null,
+    val penSupported: Boolean? = null,
 )
 
 @Serializable
@@ -70,6 +71,21 @@ data class PointerUpdate(val x: Double, val y: Double, val color: String)
 @Serializable
 private data class PointerMessage(val payload: PointerUpdate, val type: String = "pointer.update", val v: Int = 1)
 
+data class PenTarget(val instanceId: String, val slideId: String)
+
+enum class PenCommand(val wireType: String) {
+    UPDATE("pen.update"), STOP("pen.stop"), ERASE("pen.erase"),
+}
+
+@Serializable
+data class PenInput(
+    val instanceId: String, val slideId: String,
+    val x: Double? = null, val y: Double? = null, val strokeId: String? = null,
+)
+
+@Serializable
+private data class PenMessage(val type: String, val payload: PenInput, val v: Int = 1)
+
 interface CredentialStore {
     fun read(): String?
     fun write(value: String): Boolean
@@ -84,6 +100,7 @@ interface PhoneSocket {
     suspend fun navigate(command: PhoneSlideCommand)
     suspend fun jump(target: SlideTarget)
     suspend fun pointer(update: PointerUpdate)
+    suspend fun pen(command: PenCommand, input: PenInput)
     suspend fun close()
 }
 
@@ -174,6 +191,9 @@ class KtorPhoneBackend(private val baseUrl: String = BACKEND_URL) : PhoneBackend
             }
             override suspend fun pointer(update: PointerUpdate) {
                 session.send(Frame.Text(pairingJson.encodeToString(PointerMessage(update))))
+            }
+            override suspend fun pen(command: PenCommand, input: PenInput) {
+                session.send(Frame.Text(pairingJson.encodeToString(PenMessage(command.wireType, input))))
             }
             override suspend fun close() { previews.disconnected(); session.close(); session.cancel() }
         }

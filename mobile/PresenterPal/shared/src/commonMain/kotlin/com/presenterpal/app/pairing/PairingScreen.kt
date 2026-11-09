@@ -31,8 +31,10 @@ import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.ui.GlassPanel
 import com.presenterpal.app.ui.glassBackdrop
 import com.presenterpal.app.ui.toHex
+import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.LocalSlideControls
+import com.presenterpal.app.widgets.core.PenControls
 import com.presenterpal.app.widgets.core.PointerControls
 import com.presenterpal.app.widgets.core.SlideControls
 import com.presenterpal.app.widgets.pacingtimer.LocalStopwatchControls
@@ -74,10 +76,15 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
         enabled = slideControls.enabled && state.presentationStarted,
         send = { x, y, color -> controller.pointer(PointerUpdate(x.toDouble(), y.toDouble(), color.toHex())) },
     )
+    val penControls = PenControls(
+        target = state.penTarget.takeIf { pointerControls.enabled },
+        move = controller::movePen, erase = controller::erasePen, stop = controller::stopPen,
+    )
 
     if (state.presentationOpen) {
         Column(Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding()) {
             CompositionLocalProvider(LocalSlideControls provides slideControls, LocalPointerControls provides pointerControls,
+                LocalPenControls provides penControls,
                 LocalSlidePreviews provides SlidePreviews(previewDeck, state.presentationStarted, state.observedSlide),
                 LocalStopwatchControls provides StopwatchControls(state.stopwatch, controller::resetStopwatch),
                 LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.presentationStarted, state.observedSlide)) {
