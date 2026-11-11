@@ -60,11 +60,11 @@ test('pointer updates go only to the active player and are never replayed', () =
 
 test('pen commands target only the matching slide in the current run', () => {
   const h = harness();
-  h.c.observe(h.player, { ...state, penSupported: true });
+  h.c.observe(h.player, { ...state, penSupported: true, penColorSupported: true });
   const { instanceId, slideId } = h.c.latest;
   h.c.pen('pen.erase', { instanceId: 'old-run', slideId });
   h.c.pen('pen.erase', { instanceId, slideId: 'old-slide' });
   assert.deepEqual(h.commands, []);
-  h.c.pen('pen.update', { instanceId, slideId, x: 0.5, y: 0.5, strokeId: 'one' });
-  assert.deepEqual(h.commands, [{ type: 'pen.update', slideId, x: 0.5, y: 0.5, strokeId: 'one' }]);
+  h.c.pen('pen.update', { instanceId, slideId, x: 0.5, y: 0.5, strokeId: 'one', color: '#4A4AFF' });
+  assert.deepEqual(h.commands, [{ type: 'pen.update', slideId, x: 0.5, y: 0.5, strokeId: 'one', color: '#4A4AFF' }]);
 });

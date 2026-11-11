@@ -211,7 +211,11 @@ export class PresenterConnection {
 
   sendPresentation(state) {
     if (!this.canPresent() || !this.socket || this.socket.bufferedAmount > 65_536) return false;
-    const payload = this.capabilities.includes("pen.v1") ? state : { ...state, penSupported: undefined };
+    const supportsPen = this.capabilities.includes("pen.v1");
+    const payload = { ...state,
+      penSupported: supportsPen ? state.penSupported : undefined,
+      penColorSupported: supportsPen && this.capabilities.includes("pen.color.v1") ? state.penColorSupported : undefined,
+    };
     try { this.socket.send(JSON.stringify({ v: 1, type: "presentation.state", payload })); return true; }
     catch { return false; }
   }

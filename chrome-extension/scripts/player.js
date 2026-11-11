@@ -15,7 +15,7 @@
   function observed(state, force = false, presentation) {
     if (!state || (!isTop && state.mode !== "presenting")) return;
     pen?.observe(presentation);
-    if (pen && presentation) state = { ...state, penSupported: true };
+    if (pen && presentation) state = { ...state, penSupported: true, penColorSupported: true };
     const signature = JSON.stringify(state);
     if (signature !== last || force || (state.mode === "presenting" && Date.now() - lastRefresh >= 30_000)) {
       lastRefresh = Date.now();

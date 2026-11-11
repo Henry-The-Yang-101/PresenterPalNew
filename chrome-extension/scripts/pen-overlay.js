@@ -1,6 +1,7 @@
 (() => {
   const SVG = "http://www.w3.org/2000/svg";
   const DEFAULT_COLOR = "#EA4D47";
+  const COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
   const POINTS_PER_PATH = 256;
 
   function makeOverlay(document) {
@@ -59,7 +60,7 @@
       if (overlay && overlay.root.parentNode !== presentation.surface) presentation.surface.appendChild(overlay.root);
     }
 
-    function draw(id, point) {
+    function draw(id, point, color) {
       const previous = stroke?.id === id ? stroke : undefined;
       if (previous?.last === point) return;
       // Split long holds into paths so each update rewrites only a bounded
@@ -67,13 +68,14 @@
       if (!previous || previous.count === POINTS_PER_PATH) {
         const path = document.createElementNS(SVG, "path");
         path.setAttribute("fill", "none");
-        path.setAttribute("stroke", DEFAULT_COLOR);
+        const inkColor = previous?.color ?? color;
+        path.setAttribute("stroke", inkColor);
         path.setAttribute("stroke-width", "4");
         path.setAttribute("stroke-linecap", "round");
         path.setAttribute("stroke-linejoin", "round");
         path.setAttribute("vector-effect", "non-scaling-stroke");
         const start = previous?.last ?? point;
-        stroke = { id, path, last: start, commands: `M ${start} l 0 0`, count: 1 };
+        stroke = { id, path, color: inkColor, last: start, commands: `M ${start} l 0 0`, count: 1 };
         overlay.ink.appendChild(path);
         drawings.set(slideId, overlay);
       }
@@ -106,7 +108,9 @@
       overlay.cursor.hidden = false;
       overlay.cursor.style.left = `${x * 100}%`;
       overlay.cursor.style.top = `${y * 100}%`;
-      if (strokeId) draw(strokeId, `${x.toFixed(5)} ${y.toFixed(5)}`);
+      const color = typeof message.color === "string" && COLOR_PATTERN.test(message.color) ? message.color : DEFAULT_COLOR;
+      overlay.cursor.style.backgroundColor = color;
+      if (strokeId) draw(strokeId, `${x.toFixed(5)} ${y.toFixed(5)}`, color);
       else stroke = undefined;
       timers.clearTimeout(timer);
       timer = timers.setTimeout(stop, timeout);

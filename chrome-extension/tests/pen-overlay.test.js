@@ -98,3 +98,13 @@ test('a timed-out hold cannot join old ink to the next position', () => {
     'M 0.90000 0.90000 l 0 0',
   ]);
 });
+
+test('a new color changes the cursor and preserves the color of existing strokes', () => {
+  const h = harness();
+  h.handle('pen.update', { x: 0.25, y: 0.75, strokeId: 'blue', color: '#4A4AFF' });
+  h.handle('pen.update', { x: 0.5, y: 0.5, color: '#92FF5A' });
+  assert.equal(h.surface.children[0].children[1].style.backgroundColor, '#92FF5A');
+  h.handle('pen.update', { x: 0.5, y: 0.5, strokeId: 'green', color: '#92FF5A' });
+  h.handle('pen.update', { x: 0.75, y: 0.25, strokeId: 'default', color: 'invalid' });
+  assert.deepEqual(h.ink().children.map(path => path.getAttribute('stroke')), ['#4A4AFF', '#92FF5A', '#EA4D47']);
+});
