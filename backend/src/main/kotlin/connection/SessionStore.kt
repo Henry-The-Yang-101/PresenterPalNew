@@ -47,6 +47,10 @@ class ClientConnection internal constructor(
         return queued
     }
 
+    // Keep pen updates ordered with erase and stop. A dropped sample leaves the socket open.
+    internal fun emitDroppable(type: String, payload: EventPayload): Boolean =
+        events.trySend(ConnectionEvent(type, payload)).isSuccess
+
     // Pointer positions arrive many times a second and only the newest matters, so they get their
     // own queue that keeps just the latest. A burst can never fill `events`, where a full queue
     // closes the connection and slide commands and lifecycle messages wait.
