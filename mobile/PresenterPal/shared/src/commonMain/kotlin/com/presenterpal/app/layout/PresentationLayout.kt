@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.listSaver
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
+import com.presenterpal.app.widgets.core.allWidgets
 
 /** Vertical proportions; a three-quarter slot uses the existing HALF widget rendering. */
 data class LayoutSlot(val quarters: Int) {
@@ -65,6 +66,13 @@ class PresentationLayoutState {
     fun clearCurrent() {
         val layout = selectedLayout ?: return
         assignments = assignments - layout.id
+    }
+
+    fun availableWidgets(slot: Int, widgets: List<PresenterWidget> = allWidgets): List<PresenterWidget> {
+        val layout = selectedLayout ?: return emptyList()
+        if (slot !in layout.slots.indices) return emptyList()
+        val otherAssigned = widgetsFor(layout).filterIndexed { index, id -> index != slot && id != null }.toSet()
+        return widgets.filter { it.id !in otherAssigned && layout.slots[slot].widgetSize in it.supportedSizes }
     }
 
     companion object {
