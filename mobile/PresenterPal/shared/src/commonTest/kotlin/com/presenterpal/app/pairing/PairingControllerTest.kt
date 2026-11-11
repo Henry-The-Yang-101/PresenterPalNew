@@ -91,19 +91,28 @@ class PairingControllerTest {
         socket.events.send(PhoneEvent("presentation.state", state.copy(seq = 2, penSupported = true)))
         runCurrent()
         assertEquals(target, controller.state.value.penTarget)
-        controller.movePen(target, 0.5, 0.5, "stroke")
+        controller.movePen(target, 0.5, 0.5, "stroke", "#4A4AFF")
         controller.erasePen(target)
         controller.stopPen(target)
         runCurrent()
         assertEquals(listOf(PenCommand.UPDATE, PenCommand.ERASE, PenCommand.STOP), socket.penCommands.map { it.first })
+        assertNull(socket.penCommands.first().second.color)
 
-        socket.events.send(PhoneEvent("presentation.state", state.copy(seq = 3, slideId = "next", penSupported = true)))
+        socket.events.send(PhoneEvent("presentation.state",
+            state.copy(seq = 3, penSupported = true, penColorSupported = true)))
+        runCurrent()
+        val colorTarget = target.copy(colorSupported = true)
+        assertEquals(colorTarget, controller.state.value.penTarget)
+        controller.movePen(colorTarget, 0.5, 0.5, "blue-stroke", "#4A4AFF")
+        assertEquals("#4A4AFF", socket.penCommands.last().second.color)
+
+        socket.events.send(PhoneEvent("presentation.state", state.copy(seq = 4, slideId = "next", penSupported = true)))
         runCurrent()
         controller.erasePen(target)
         socket.emit("peer.status", peerConnected = false)
         runCurrent()
         assertNull(controller.state.value.penTarget)
-        assertEquals(3, socket.penCommands.size)
+        assertEquals(4, socket.penCommands.size)
     }
 
     @Test

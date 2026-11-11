@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Crosshair
 import com.composables.icons.lucide.Eraser
 import com.composables.icons.lucide.Lucide
-import com.presenterpal.app.ui.AccentRed
+import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.X
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
@@ -50,14 +51,21 @@ import kotlin.uuid.Uuid
 private val PenSpan = AngularSpan(yaw = 50.0, pitch = 30.0)
 
 @Composable
-internal fun PenWidget(modeSwitch: @Composable () -> Unit, modifier: Modifier = Modifier) {
+internal fun PenWidget(
+    modeSwitch: @Composable () -> Unit,
+    color: FlashlightColor,
+    onColorChange: (FlashlightColor) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val pen = LocalPenControls.current
     val target = pen.target
     val controls by rememberUpdatedState(pen)
+    val penColor by rememberUpdatedState(if (target?.colorSupported == true) color else FlashlightColor.RED)
     val orientation = rememberOrientation(target != null)
     val tracker = remember(target?.instanceId) { PointerTracker(span = PenSpan) }
     val throttle = remember(target) { PointerThrottle(keepAliveMillis = PointerRepeatMillis) }
     var strokeId by remember(target) { mutableStateOf<String?>(null) }
+    var pickerOpen by remember(target) { mutableStateOf(false) }
     fun reading() = orientation.value?.takeIf { it.yaw.isFinite() && it.pitch.isFinite() }
 
     if (target != null) {
@@ -65,14 +73,17 @@ internal fun PenWidget(modeSwitch: @Composable () -> Unit, modifier: Modifier = 
         LaunchedEffect(target) {
             val clock = TimeSource.Monotonic.markNow()
             var sentStroke: String? = null
+            var sentColor: FlashlightColor? = null
             // One sender, so a slow socket cannot build up coroutines of stale points.
             while (true) {
                 val position = reading()?.let(tracker::position) ?: PointerPosition.Center
                 val stroke = strokeId
-                if (stroke != sentStroke) throttle.reset()
+                val colorToSend = penColor
+                if (stroke != sentStroke || colorToSend != sentColor) throttle.reset()
                 if (throttle.shouldSend(position, clock.elapsedNow().inWholeMilliseconds)) {
                     sentStroke = stroke
-                    controls.move(target, position.x.toDouble(), position.y.toDouble(), stroke)
+                    sentColor = colorToSend
+                    controls.move(target, position.x.toDouble(), position.y.toDouble(), stroke, colorToSend.color)
                 }
                 delay(PointerPollMillis)
             }
@@ -105,7 +116,22 @@ internal fun PenWidget(modeSwitch: @Composable () -> Unit, modifier: Modifier = 
                     strokeId = null
                     target?.let(pen.erase)
                 }) { Icon(Lucide.Eraser, null, Modifier.size(22.dp), tint = GlassInk) }
+                if (target?.colorSupported == true) {
+                    RoundIconButton(if (pickerOpen) "Close pen colors" else "Choose pen color", onClick = {
+                        strokeId = null
+                        pickerOpen = !pickerOpen
+                    }) { Icon(if (pickerOpen) Lucide.X else Lucide.Palette, null, Modifier.size(22.dp), tint = GlassInk) }
+                }
             }
+        }
+        if (pickerOpen) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                ColorSwatchRow(penColor, {
+                    onColorChange(it)
+                    pickerOpen = false
+                }, diameter = 48.dp)
+            }
+            return@Column
         }
         val writing = strokeId != null
         val label = when {
@@ -125,7 +151,7 @@ internal fun PenWidget(modeSwitch: @Composable () -> Unit, modifier: Modifier = 
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Pen(writing, target != null, AccentRed, Modifier.fillMaxHeight(0.78f))
+                Pen(writing, target != null, penColor.color, Modifier.fillMaxHeight(0.78f))
             }
             Text(label, color = GlassInk.copy(alpha = 0.7f))
         }

@@ -104,8 +104,9 @@ class PairingController(
         }
     }
 
-    suspend fun movePen(target: PenTarget, x: Double, y: Double, strokeId: String?) {
-        sendPen(PenCommand.UPDATE, target, PenInput(target.instanceId, target.slideId, x, y, strokeId))
+    suspend fun movePen(target: PenTarget, x: Double, y: Double, strokeId: String?, color: String? = null) {
+        sendPen(PenCommand.UPDATE, target, PenInput(target.instanceId, target.slideId, x, y, strokeId,
+            color = color.takeIf { target.colorSupported }))
     }
 
     fun stopPen(target: PenTarget) {
@@ -344,7 +345,7 @@ class PairingController(
             } else null,
             penTarget = payload.slideId?.takeIf {
                 isState && mode == "presenting" && desktopConnected && payload.penSupported == true && ids.matches(it)
-            }?.let { PenTarget(instance, it) }) }
+            }?.let { PenTarget(instance, it, colorSupported = payload.penColorSupported == true) }) }
     }
 
     private fun approve() {

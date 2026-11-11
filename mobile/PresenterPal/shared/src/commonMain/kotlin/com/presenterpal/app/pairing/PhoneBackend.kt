@@ -43,6 +43,7 @@ data class PhoneEventPayload(
     val slideNumber: Int? = null, val slideCount: Int? = null,
     val notes: List<SlideNotes>? = null,
     val penSupported: Boolean? = null,
+    val penColorSupported: Boolean? = null,
 )
 
 @Serializable
@@ -71,7 +72,7 @@ data class PointerUpdate(val x: Double, val y: Double, val color: String)
 @Serializable
 private data class PointerMessage(val payload: PointerUpdate, val type: String = "pointer.update", val v: Int = 1)
 
-data class PenTarget(val instanceId: String, val slideId: String)
+data class PenTarget(val instanceId: String, val slideId: String, val colorSupported: Boolean = false)
 
 enum class PenCommand(val wireType: String) {
     UPDATE("pen.update"), STOP("pen.stop"), ERASE("pen.erase"),
@@ -81,6 +82,7 @@ enum class PenCommand(val wireType: String) {
 data class PenInput(
     val instanceId: String, val slideId: String,
     val x: Double? = null, val y: Double? = null, val strokeId: String? = null,
+    val color: String? = null,
 )
 
 @Serializable

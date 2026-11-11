@@ -51,6 +51,7 @@ object LaserPointerWidget : PresenterWidget {
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
         val instance = remember { Any() }
+        var penColor by remember { mutableStateOf(FlashlightColor.RED) }
         DisposableEffect(instance) {
             onDispose { if (penOwner === instance) penOwner = null }
         }
@@ -61,7 +62,10 @@ object LaserPointerWidget : PresenterWidget {
             else if (penOwner === instance) penOwner = null
         }
         if (penSelected) {
-            PenWidget(modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) }, modifier = modifier)
+            PenWidget(
+                modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) },
+                color = penColor, onColorChange = { penColor = it }, modifier = modifier,
+            )
             return
         }
         val orientation = rememberOrientation(state.isOn)
