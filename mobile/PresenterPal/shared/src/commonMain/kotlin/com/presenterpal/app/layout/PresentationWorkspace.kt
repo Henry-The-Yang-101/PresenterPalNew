@@ -91,9 +91,11 @@ fun PresentationWorkspace(
                     if (!state.choosingLayout) placeable.placeRelative(0, 0)
                 }
             }) {
-                Text(if (editingLayout) "Editing · ${layout.name}" else layout.name,
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    color = MutedInk, style = MaterialTheme.typography.labelLarge)
+                if (editingLayout) {
+                    Text("Editing · ${layout.name}",
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        color = MutedInk, style = MaterialTheme.typography.labelLarge)
+                }
                 Column(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     layout.slots.forEachIndexed { index, slot ->
