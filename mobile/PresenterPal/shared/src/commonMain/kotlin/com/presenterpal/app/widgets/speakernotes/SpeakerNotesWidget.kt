@@ -21,7 +21,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.StickyNote
 import com.presenterpal.app.notes.LocalSpeakerNotes
+import com.presenterpal.app.ui.AccentYellow
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
 import com.presenterpal.app.widgets.core.LocalSlideControls
@@ -29,6 +32,8 @@ import com.presenterpal.app.widgets.core.LocalSlideControls
 object SpeakerNotesWidget : PresenterWidget {
     override val id = "speaker-notes"
     override val displayName = "Speaker Notes"
+    override val icon = Lucide.StickyNote
+    override val accent = AccentYellow
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {

@@ -19,6 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Crosshair
+import com.composables.icons.lucide.Lucide
+import com.presenterpal.app.ui.AccentRed
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
@@ -43,6 +46,8 @@ const val PointerPollMillis = 33L
 object LaserPointerWidget : PresenterWidget {
     override val id = "laser-pointer"
     override val displayName = "Laser Pointer"
+    override val icon = Lucide.Crosshair
+    override val accent = AccentRed
 
     // TODO: move into the shared session once the desktop connection exists.
     private val state = FlashlightState()

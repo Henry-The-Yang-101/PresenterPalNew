@@ -218,6 +218,23 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
 }
 
 @Composable
+private fun WidgetCard(widget: PresenterWidget, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(modifier.clip(shape).background(Color.White.copy(alpha = .06f))
+        .then(if (selected) Modifier.border(1.5.dp, AccentGreen, shape) else Modifier)
+        .clickable(role = Role.Button, onClick = onClick)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(widget.accent.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+                Icon(widget.icon, null, Modifier.size(24.dp), tint = widget.accent)
+            }
+            Text(widget.displayName, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (selected) Icon(Lucide.Check, "Selected", Modifier.align(Alignment.TopEnd).padding(7.dp).size(15.dp), tint = AccentGreen)
+    }
+}
+
+@Composable
 private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: String?,
     onSelect: (PresenterWidget) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, containerColor = DialogSurface,
@@ -225,11 +242,11 @@ private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: S
         title = { Text("Widget for slot ${slot + 1}") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                widgets.forEach { widget ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .06f))
-                        .clickable(role = Role.Button, onClick = { onSelect(widget) }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(widget.displayName, Modifier.weight(1f))
-                        if (widget.id == currentId) Icon(Lucide.Check, "Selected", Modifier.size(18.dp), tint = AccentGreen)
+                // Rows of two: a lazy grid cannot sit inside this scrolling column.
+                widgets.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { widget -> WidgetCard(widget, widget.id == currentId, Modifier.weight(1f)) { onSelect(widget) } }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
                 if (widgets.isEmpty()) Text("No available widgets for this slot.", color = MutedInk)
