@@ -32,7 +32,11 @@ function harness(path = '/presentation/d/deck/edit') {
     setTimeout(fn) { tasks.set(++taskId, fn); return taskId; },
     clearTimeout(id) { tasks.delete(id); },
   };
-  const adapter = { read: doc => doc.state, navigate(doc, command) { navigations.push([doc, command]); return 'dispatched'; } };
+  const adapter = {
+    read: doc => doc.state,
+    readPresentation: doc => doc.state && { state: doc.state, surface: doc.documentElement },
+    navigate(doc, command) { navigations.push([doc, command]); return 'dispatched'; },
+  };
   const context = vm.createContext({});
   vm.runInContext(readFileSync(new URL('../scripts/slides-observer.js', import.meta.url), 'utf8'), context);
   const monitor = context.PresenterSlidesObserver.create({ document, location: document.location, adapter, timers, Observer,

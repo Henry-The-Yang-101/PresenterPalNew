@@ -3,11 +3,11 @@
 (() => {
   const idPattern = /^[A-Za-z0-9_.-]{1,160}$/;
   const deckPath = pathname => pathname.match(/^(\/presentation\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]+))\//);
-  function read(document, location) {
+  function readPresentation(document, location) {
     const deck = deckPath(location.pathname);
     if (!deck) return null;
     const option = document.querySelector('.punch-viewer-navbar-page [role="option"][aria-selected="true"]');
-    if (!option) return { mode: "idle", deckId: deck[2] };
+    if (!option) return { state: { mode: "idle", deckId: deck[2] } };
     const slideNumber = Number(option.getAttribute("aria-posinset"));
     const slideCount = Number(option.getAttribute("aria-setsize"));
     if (!Number.isInteger(slideNumber) || slideNumber < 1 || !Number.isInteger(slideCount) || slideCount < slideNumber) return null;
@@ -19,12 +19,14 @@
       const position = label.match(/^Slide (\d+) of (\d+)(?::|$)/);
       return !position || (Number(position[1]) === slideNumber && Number(position[2]) === slideCount);
     });
-    const ids = [...new Set(candidates.flatMap(wrapper => [...wrapper.querySelectorAll('svg > g[id]')]
-      .map(group => group.id).filter(id => idPattern.test(id))))];
+    const slides = candidates.flatMap(surface => [...surface.querySelectorAll('svg > g[id]')]
+      .map(group => ({ surface, slideId: group.id })).filter(slide => idPattern.test(slide.slideId)));
     // Defer ambiguous snapshots instead of pairing a new slide number with an old ID.
-    if (ids.length !== 1) return null;
-    return { mode: "presenting", deckId: deck[2], slideId: ids[0], slideNumber, slideCount };
+    if (!slides.length || slides.some(slide => slide.slideId !== slides[0].slideId)) return null;
+    const { surface, slideId } = slides[0];
+    return { state: { mode: "presenting", deckId: deck[2], slideId, slideNumber, slideCount }, surface };
   }
+  function read(document, location) { return readPresentation(document, location)?.state ?? null; }
   function navigate(document, command, target) {
     if (command === "slide.goto") {
       const current = read(document, document.location);
@@ -54,23 +56,6 @@
     const Event = document.defaultView?.MouseEvent ?? MouseEvent;
     for (const type of ["mousedown", "mouseup", "click"]) button.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, view: document.defaultView, button: 0 }));
   }
-  function unique(root, selector) {
-    const matches = root.querySelectorAll(selector);
-    return matches.length === 1 ? matches[0] : null;
-  }
-  function readPen(document) {
-    const viewer = unique(document, '.sketchyViewerContainer');
-    const slide = viewer && unique(viewer, ':scope > .sketchyViewerContent');
-    const toolbar = unique(document, '.punch-viewer-navbar-pen-menu-button[role="button"]');
-    // The two options use the same icon. Google disables and hides the
-    // inapplicable action. Match the live action without generated IDs or labels.
-    const toggle = unique(document, '.punch-viewer-navbar-menu [role="menuitem"]:has(.docs-icon-ink-pen-filled-22):not([aria-hidden="true"], [aria-disabled="true"])');
-    const erase = unique(document, '.punch-viewer-navbar-eraser-menu [role="menuitem"]:has(.docs-icon-delete-sweep-22)');
-    const hidden = toolbar?.getAttribute("aria-hidden");
-    if (!slide || !toggle || !erase || !["true", "false"].includes(hidden) ||
-        !viewer.querySelector('.punch-slide-markup-surface') || !document.defaultView?.PointerEvent) return null;
-    return { document, viewer, slide, toggle, erase, toolbar, active: hidden === "false" };
-  }
   function exportUrl(location, slideId) {
     const deck = deckPath(location.pathname);
     if (!deck || !idPattern.test(slideId)) throw new Error("Invalid slide");
@@ -81,5 +66,5 @@
     if (account) url.searchParams.set("authuser", account);
     return url.href;
   }
-  globalThis.PresenterSlides = { read, navigate, exportUrl, idPattern, readPen, activate };
+  globalThis.PresenterSlides = { read, readPresentation, navigate, exportUrl, idPattern };
 })();

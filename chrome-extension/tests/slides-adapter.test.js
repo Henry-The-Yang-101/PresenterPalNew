@@ -17,8 +17,9 @@ function doc(number, wrappers) {
   }))};
 }
 test('active-slide identity agrees with navbar during overlapping slide transitions',()=>{
-  const value=adapter.read(doc(3,[['old',2],['current',3]]),location);
-  assert.equal(value.slideId,'current'); assert.equal(value.slideNumber,3);
+  const current = adapter.readPresentation(doc(3,[['old',2],['current',3]]),location);
+  assert.equal(current.state.slideId,'current'); assert.equal(current.state.slideNumber,3);
+  assert.equal(current.surface.querySelectorAll('svg > g[id]')[0].id, 'current');
   assert.equal(adapter.read(doc(3,[['a',3],['b',3]]),location),null);
   assert.equal(adapter.read(doc(3,[['old',2]]),location),null);
 });
