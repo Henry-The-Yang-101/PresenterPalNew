@@ -72,6 +72,7 @@ data class EventPayload(
     val y: Double? = null,
     val color: String? = null,
     val penSupported: Boolean? = null,
+    val penColorSupported: Boolean? = null,
     val strokeId: String? = null,
 )
 

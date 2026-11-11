@@ -207,7 +207,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 
 | Server type | Payload / behavior |
 | --- | --- |
-| `connection.ready` | `sessionId`, `role`, `state`; desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1`, `notes.v1`, `pointer.v1`, `pen.v1` |
+| `connection.ready` | `sessionId`, `role`, `state`. Desktop capabilities include `presentation.state`, `presentation.start`, `presentation.stop`, `previews.ws.v1`, `notes.v1`, `pointer.v1`, `pen.v1`, `pen.color.v1`. |
 | `pairing.requested` | Desktop only: `sessionId`, `requestId`, `deviceLabel`, `matchingPhrase` |
 | `pairing.approved` | Both participants: `sessionId`, `requestId`, `state: "approved"` |
 | `pairing.rejected` | Desktop and affected pending phone: `sessionId`, `requestId`; pending socket closes |
@@ -300,6 +300,11 @@ transient and only forwarded for the current pen-capable slideshow and slide.
 Dropped movement is superseded by the next sample. A lost stop falls back to the
 desktop timeout. Erase failures at the relay return `command.error` with
 `stale_pen_target` or `pen_unavailable`.
+
+When the backend advertises `pen.color.v1`, a color-capable desktop also sets
+`penColorSupported: true` in the presenting state. The phone can then add a
+`color` in `#RRGGBB` format to each `pen.update`. An omitted color uses the
+desktop's default ink color.
 
 ### Slide navigation commands
 
