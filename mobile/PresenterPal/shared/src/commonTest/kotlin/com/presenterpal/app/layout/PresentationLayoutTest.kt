@@ -53,4 +53,31 @@ class PresentationLayoutTest {
         assertTrue(restored.choosingLayout)
         presentationLayouts.forEach { assertEquals(state.widgetsFor(it), restored.widgetsFor(it)) }
     }
+
+    @Test fun availableWidgetsExcludesChoicesInOtherSlotsAndRestoresOnUnassign() {
+        val state = PresentationLayoutState()
+        val split = presentationLayouts[1]
+        state.select(split)
+
+        assertEquals(allWidgets, state.availableWidgets(0))
+        assertEquals(allWidgets, state.availableWidgets(1))
+
+        val chosen = allWidgets[0]
+        state.assign(0, chosen)
+        assertFalse(chosen in state.availableWidgets(1))
+        assertEquals(allWidgets - chosen, state.availableWidgets(1))
+        assertTrue(chosen in state.availableWidgets(0))
+
+        val second = allWidgets[1]
+        state.assign(1, second)
+        assertFalse(second in state.availableWidgets(0))
+        assertFalse(chosen in state.availableWidgets(1))
+
+        state.assign(0, null)
+        assertTrue(chosen in state.availableWidgets(1))
+
+        state.clearCurrent()
+        assertEquals(allWidgets, state.availableWidgets(0))
+        assertEquals(allWidgets, state.availableWidgets(1))
+    }
 }

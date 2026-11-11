@@ -155,7 +155,7 @@ fun PresentationWorkspace(
     )
 
     editingSlot?.let { index ->
-        if (layout != null) WidgetPicker(index, widgets.filter { layout.slots[index].widgetSize in it.supportedSizes },
+        if (layout != null) WidgetPicker(index, state.availableWidgets(index, widgets),
             assignments[index], onSelect = { state.assign(index, it); editingSlot = null },
             onDismiss = { editingSlot = null })
     }
@@ -230,7 +230,7 @@ private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: S
                         if (widget.id == currentId) Icon(Lucide.Check, "Selected", Modifier.size(18.dp), tint = AccentGreen)
                     }
                 }
-                if (widgets.isEmpty()) Text("No widgets support this slot size.", color = MutedInk)
+                if (widgets.isEmpty()) Text("No available widgets for this slot.", color = MutedInk)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = GlassInk) } },
