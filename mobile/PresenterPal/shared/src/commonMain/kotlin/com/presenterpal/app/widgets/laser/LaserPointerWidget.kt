@@ -1,10 +1,12 @@
 package com.presenterpal.app.widgets.laser
 
-import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -17,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
@@ -53,22 +54,29 @@ object LaserPointerWidget : PresenterWidget {
         DisposableEffect(instance) {
             onDispose { if (penOwner === instance) penOwner = null }
         }
-        if (penOwner === instance) {
-            PenWidget(onLaser = { penOwner = null }, modifier = modifier)
+        val penSelected = penOwner === instance
+        val thumbPosition by animateFloatAsState(if (penSelected) 1f else 0f, tween(160))
+        val selectMode: (Boolean) -> Unit = { pen ->
+            if (pen) penOwner = instance
+            else if (penOwner === instance) penOwner = null
+        }
+        if (penSelected) {
+            PenWidget(modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) }, modifier = modifier)
             return
         }
         val orientation = rememberOrientation(state.isOn)
         if (penOwner == null) PointerBroadcast(state, orientation)
-        Box(modifier) {
-            val fill = Modifier.fillMaxSize()
+        Column(modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 4.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                PointerModeSwitch(false, thumbPosition, selectMode)
+                OrientationReadout(orientation, state.isOn, Modifier.padding(start = 12.dp))
+            }
+            val fill = Modifier.weight(1f).fillMaxWidth()
             when (size) {
                 WidgetSize.FULL -> LaserFull(state, fill)
                 WidgetSize.HALF -> LaserHalf(state, fill)
                 WidgetSize.QUARTER -> LaserQuarter(state, fill)
-            }
-            OrientationReadout(orientation, state.isOn, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
-            TextButton(onClick = { penOwner = instance }, modifier = Modifier.align(Alignment.TopStart)) {
-                Text("Pen", color = GlassInk)
             }
         }
     }

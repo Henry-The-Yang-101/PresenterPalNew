@@ -11,9 +11,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +31,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Crosshair
+import com.composables.icons.lucide.Eraser
+import com.composables.icons.lucide.Lucide
 import com.presenterpal.app.ui.AccentRed
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.widgets.core.LocalPenControls
@@ -47,7 +50,7 @@ import kotlin.uuid.Uuid
 private val PenSpan = AngularSpan(yaw = 50.0, pitch = 30.0)
 
 @Composable
-internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PenWidget(modeSwitch: @Composable () -> Unit, modifier: Modifier = Modifier) {
     val pen = LocalPenControls.current
     val target = pen.target
     val controls by rememberUpdatedState(pen)
@@ -76,9 +79,6 @@ internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    val toolColors = ButtonDefaults.textButtonColors(
-        contentColor = GlassInk, disabledContentColor = GlassInk.copy(alpha = 0.38f),
-    )
     val pressToDraw = if (target == null) Modifier else Modifier.pointerInput(target) {
         awaitEachGesture {
             awaitFirstDown().consume()
@@ -91,18 +91,21 @@ internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
-    Column(modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onLaser, colors = toolColors) { Text("Laser") }
-            TextButton(enabled = target != null, colors = toolColors, onClick = {
-                strokeId = null
-                target?.let(pen.erase)
-            }) { Text("Erase all") }
-            TextButton(enabled = target != null, colors = toolColors, onClick = {
-                strokeId = null
-                tracker.recenter(reading())
-                throttle.reset()
-            }) { Text("Recalibrate") }
+    Column(modifier.fillMaxSize().padding(horizontal = 8.dp).padding(top = 4.dp, bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            modeSwitch()
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RoundIconButton("Recalibrate", enabled = target != null, onClick = {
+                    strokeId = null
+                    tracker.recenter(reading())
+                    throttle.reset()
+                }) { Icon(Lucide.Crosshair, null, Modifier.size(22.dp), tint = GlassInk) }
+                RoundIconButton("Erase all", enabled = target != null, onClick = {
+                    strokeId = null
+                    target?.let(pen.erase)
+                }) { Icon(Lucide.Eraser, null, Modifier.size(22.dp), tint = GlassInk) }
+            }
         }
         val writing = strokeId != null
         val label = when {
