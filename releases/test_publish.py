@@ -11,6 +11,12 @@ import publish
 
 
 class PublishTests(unittest.TestCase):
+    def test_project_token_accepts_a_period(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env_file = Path(directory) / ".env"
+            env_file.write_text('GITLAB_PROJECT_ACCESS_TOKEN="glpat-example.suffix"\n')
+            self.assertEqual(publish.project_token(env_file), "glpat-example.suffix")
+
     def test_uploads_all_assets_before_creating_the_tag_and_release(self):
         paths = []
         token = "test-project-token"

@@ -25,6 +25,9 @@ to the project's Generic Package Registry. It then publishes `v0.4.1` on the
 Local copies go under `build/releases/`. The backend JAR can be run with
 `java -jar presenter-pal-backend-0.4.1.jar`.
 
+If the token is in a different checkout, pass its file path with
+`--env-file /path/to/checkout/.env`.
+
 Run `python3 releases/publish.py 0.4.1 --build-only` for a local build that skips
 GitLab and the token. Verify the downloads from their directory with
 `shasum -a 256 -c SHA256SUMS` on macOS or `sha256sum -c SHA256SUMS` on Linux.

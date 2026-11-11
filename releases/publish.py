@@ -45,7 +45,7 @@ def project_token(path):
             value = value.strip()
             if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
                 value = value[1:-1]
-            if re.fullmatch(r"[A-Za-z0-9_-]+", value):
+            if re.fullmatch(r"[A-Za-z0-9_.-]+", value):
                 return value
             break
     raise RuntimeError(f"Set {TOKEN_NAME} to a valid project access token in {path}")
@@ -179,6 +179,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", type=release_version, help="release version, for example 0.4.1")
     parser.add_argument("--build-only", action="store_true", help="build artifacts without contacting GitLab")
+    parser.add_argument("--env-file", type=Path, default=ROOT / ".env",
+                        help="token file (defaults to .env at the root of this checkout)")
     args = parser.parse_args()
     version = args.version
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
@@ -186,7 +188,7 @@ def main():
     release_url = f"{PROJECT_URL}/-/releases/{tag}"
     gitlab = None
     if not args.build_only:
-        gitlab = GitLab(project_token(ROOT / ".env"))
+        gitlab = GitLab(project_token(args.env_file))
         if gitlab.existing_release(tag, sha):
             print(f"Already published: {release_url}")
             return
