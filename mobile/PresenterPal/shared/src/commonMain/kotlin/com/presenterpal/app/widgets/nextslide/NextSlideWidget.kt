@@ -23,9 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.SkipForward
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreview
 import com.presenterpal.app.previews.SlidePreviewCard
+import com.presenterpal.app.ui.AccentGreen
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
@@ -33,6 +36,8 @@ import com.presenterpal.app.widgets.core.WidgetSize
 object NextSlideWidget : PresenterWidget {
     override val id = "next-slide"
     override val displayName = "Next Slide"
+    override val icon = Lucide.SkipForward
+    override val accent = AccentGreen
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {

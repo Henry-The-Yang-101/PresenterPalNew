@@ -18,8 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Presentation
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreview
 import com.presenterpal.app.previews.SlidePreviewCard
@@ -30,6 +33,9 @@ import com.presenterpal.app.widgets.core.WidgetSize
 object CurrentSlideWidget : PresenterWidget {
     override val id = "current-slide"
     override val displayName = "Current Slide"
+    override val icon = Lucide.Presentation
+    // AccentBlue is too dark to read as an icon on the picker's dark dialog.
+    override val accent = Color(0xFF8C8CFF)
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
