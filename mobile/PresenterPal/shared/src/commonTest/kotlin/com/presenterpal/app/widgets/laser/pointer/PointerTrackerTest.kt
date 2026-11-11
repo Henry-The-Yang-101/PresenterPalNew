@@ -61,4 +61,17 @@ class PointerTrackerTest {
         val moved = Orientation(start.yaw + 15.0, start.pitch - 4.0)
         assertAt(0.5f, 0.5f, PointerTracker().position(moved))
     }
+
+    @Test
+    fun `recalibrating the pen clears smoothing and anchors the current aim`() {
+        val tracker = PointerTracker(span = AngularSpan(yaw = 50.0, pitch = 30.0))
+        tracker.position(start)
+        val moved = Orientation(start.yaw + 25.0, start.pitch - 15.0)
+        assertAt(0.7f, 0.7f, tracker.position(moved))
+        tracker.recenter(moved)
+        assertAt(0.5f, 0.5f, tracker.position(moved))
+        assertAt(0.3f, 0.3f, tracker.position(start))
+        tracker.recenter(null)
+        assertAt(0.5f, 0.5f, tracker.position(start))
+    }
 }

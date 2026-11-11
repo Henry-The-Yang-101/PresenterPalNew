@@ -25,19 +25,16 @@ import com.presenterpal.app.ui.AccentRed
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
-import com.presenterpal.app.widgets.laser.orientation.Orientation
 import com.presenterpal.app.widgets.laser.orientation.rememberOrientation
-import com.presenterpal.app.widgets.laser.orientation.wrapDegrees
+import com.presenterpal.app.widgets.laser.pointer.AngularSpan
+import com.presenterpal.app.widgets.laser.pointer.PointerPosition
+import com.presenterpal.app.widgets.laser.pointer.PointerThrottle
+import com.presenterpal.app.widgets.laser.pointer.PointerTracker
 import kotlinx.coroutines.delay
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
-// The phone aims across 50° horizontally and 30° vertically, centered at calibration.
-internal fun penPosition(center: Orientation?, current: Orientation?): Pair<Double, Double> {
-    if (center == null || current == null) return 0.5 to 0.5
-    val x = 0.5 + wrapDegrees(current.yaw - center.yaw) / 50
-    val y = 0.5 - (current.pitch - center.pitch) / 30
-    return x.coerceIn(0.0, 1.0) to y.coerceIn(0.0, 1.0)
-}
+private val PenSpan = AngularSpan(yaw = 50.0, pitch = 30.0)
 
 @Composable
 internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
@@ -45,20 +42,26 @@ internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
     val target = pen.target
     val controls by rememberUpdatedState(pen)
     val orientation = rememberOrientation(target != null)
-    var center by remember(target?.instanceId) { mutableStateOf<Orientation?>(null) }
+    val tracker = remember(target?.instanceId) { PointerTracker(span = PenSpan) }
+    val throttle = remember(target) { PointerThrottle(keepAliveMillis = PointerRepeatMillis) }
     var strokeId by remember(target) { mutableStateOf<String?>(null) }
     fun reading() = orientation.value?.takeIf { it.yaw.isFinite() && it.pitch.isFinite() }
 
     if (target != null) {
         DisposableEffect(target) { onDispose { controls.stop(target) } }
         LaunchedEffect(target) {
+            val clock = TimeSource.Monotonic.markNow()
+            var sentStroke: String? = null
             // One sender, so a slow socket cannot build up coroutines of stale points.
             while (true) {
-                val current = reading()
-                if (center == null) center = current
-                val (x, y) = penPosition(center, current)
-                controls.move(target, x, y, strokeId)
-                delay(40)
+                val position = reading()?.let(tracker::position) ?: PointerPosition.Center
+                val stroke = strokeId
+                if (stroke != sentStroke) throttle.reset()
+                if (throttle.shouldSend(position, clock.elapsedNow().inWholeMilliseconds)) {
+                    sentStroke = stroke
+                    controls.move(target, position.x.toDouble(), position.y.toDouble(), stroke)
+                }
+                delay(PointerPollMillis)
             }
         }
     }
@@ -75,7 +78,8 @@ internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
             }) { Text("Erase all") }
             TextButton(enabled = target != null, colors = toolColors, onClick = {
                 strokeId = null
-                center = reading()
+                tracker.recenter(reading())
+                throttle.reset()
             }) { Text("Recalibrate") }
         }
         val writing = strokeId != null
