@@ -53,4 +53,19 @@ class ClientProtocolTest {
             assertFailsWith<ConnectionFailure> { decodeClientCommand(invalid) }
         }
     }
+
+    @Test
+    fun `pen messages require a slide target and only updates carry position and stroke`() {
+        val target = """"instanceId":"run","slideId":"slide""""
+        val update = """{"v":1,"type":"pen.update","payload":{$target,"x":0.5,"y":0.25,"strokeId":"stroke-1"}}"""
+        assertEquals(ClientCommand.Pen(PenCommand.UPDATE, PenInput("run", "slide", 0.5, 0.25, "stroke-1")),
+            decodeClientCommand(update))
+        assertEquals(ClientCommand.Pen(PenCommand.ERASE, PenInput("run", "slide")),
+            decodeClientCommand("""{"v":1,"type":"pen.erase","payload":{$target}}"""))
+        for (invalid in listOf(update.replace("pen.update", "pen.stop"), update.replace("0.25", "1.25"),
+            update.replace("stroke-1", "../stroke"), update.replace("\"slideId\":", "\"sessionId\":"),
+            """{"v":1,"type":"pen.update","payload":{$target}}""")) {
+            assertFailsWith<ConnectionFailure> { decodeClientCommand(invalid) }
+        }
+    }
 }

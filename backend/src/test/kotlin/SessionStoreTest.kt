@@ -225,4 +225,34 @@ class SessionStoreTest {
         store.relayPointer(phone, update) // Dropped quietly: the next update supersedes it.
         store.close()
     }
+
+    @Test
+    fun `pen commands are scoped to the approved phone and the current pen capable slide`() {
+        val store = InMemorySessionStore(testConnectionConfig().session)
+        val session = store.create()
+        val desktop = store.connect(session.desktopToken)
+        val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
+        val phone = store.connect(pending.phoneToken)
+        val target = PenInput("run", "slide")
+        val point = target.copy(x = 0.5, y = 0.25, strokeId = "stroke-1")
+        assertEquals("pairing_pending", assertFailsWith<ConnectionFailure> { store.relayPen(phone, PenCommand.UPDATE, point) }.error)
+        store.decide(session.desktopToken, session.sessionId, pending.requestId, true)
+        assertEquals("forbidden", assertFailsWith<ConnectionFailure> { store.relayPen(desktop, PenCommand.ERASE, target) }.error)
+        while (desktop.events.tryReceive().isSuccess) { /* Drain pairing events. */ }
+        store.relayPen(phone, PenCommand.UPDATE, point)
+        assertTrue(desktop.events.tryReceive().isFailure)
+        val state = PresentationState("run", 1, "presenting", "deck", slideId = "slide", penSupported = true)
+        store.publishPresentation(desktop, state)
+        store.relayPen(phone, PenCommand.UPDATE, point)
+        assertEquals(ConnectionEvent("pen.update", point.event(session.sessionId)), desktop.events.tryReceive().getOrThrow())
+        store.relayPen(phone, PenCommand.ERASE, target)
+        store.relayPen(phone, PenCommand.STOP, target)
+        assertEquals("pen.erase", desktop.events.tryReceive().getOrThrow().type)
+        assertEquals("pen.stop", desktop.events.tryReceive().getOrThrow().type)
+        store.publishPresentation(desktop, state.copy(seq = 2, slideId = "next"))
+        store.relayPen(phone, PenCommand.UPDATE, point)
+        assertEquals("stale_pen_target", assertFailsWith<ConnectionFailure> { store.relayPen(phone, PenCommand.ERASE, target) }.error)
+        assertTrue(desktop.events.tryReceive().isFailure)
+        store.close()
+    }
 }

@@ -46,6 +46,7 @@ async function getConnection(tabId) {
       }
     },
     onPointer: update => { presentations.get(tabId)?.pointer(update); },
+    onPen: (type, input) => { presentations.get(tabId)?.pen(type, input); },
     save: stored => stored ? chrome.storage.session.set({ [key(tabId)]: stored })
       : chrome.storage.session.remove(key(tabId)),
     publish: state => {

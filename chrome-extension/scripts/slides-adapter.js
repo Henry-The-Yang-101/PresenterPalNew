@@ -54,6 +54,23 @@
     const Event = document.defaultView?.MouseEvent ?? MouseEvent;
     for (const type of ["mousedown", "mouseup", "click"]) button.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, view: document.defaultView, button: 0 }));
   }
+  function unique(root, selector) {
+    const matches = root.querySelectorAll(selector);
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function readPen(document) {
+    const viewer = unique(document, '.sketchyViewerContainer');
+    const slide = viewer && unique(viewer, ':scope > .sketchyViewerContent');
+    const toolbar = unique(document, '.punch-viewer-navbar-pen-menu-button[role="button"]');
+    // The two options use the same icon. Google disables and hides the
+    // inapplicable action. Match the live action without generated IDs or labels.
+    const toggle = unique(document, '.punch-viewer-navbar-menu [role="menuitem"]:has(.docs-icon-ink-pen-filled-22):not([aria-hidden="true"], [aria-disabled="true"])');
+    const erase = unique(document, '.punch-viewer-navbar-eraser-menu [role="menuitem"]:has(.docs-icon-delete-sweep-22)');
+    const hidden = toolbar?.getAttribute("aria-hidden");
+    if (!slide || !toggle || !erase || !["true", "false"].includes(hidden) ||
+        !viewer.querySelector('.punch-slide-markup-surface') || !document.defaultView?.PointerEvent) return null;
+    return { document, viewer, slide, toggle, erase, toolbar, active: hidden === "false" };
+  }
   function exportUrl(location, slideId) {
     const deck = deckPath(location.pathname);
     if (!deck || !idPattern.test(slideId)) throw new Error("Invalid slide");
@@ -64,5 +81,5 @@
     if (account) url.searchParams.set("authuser", account);
     return url.href;
   }
-  globalThis.PresenterSlides = { read, navigate, exportUrl, idPattern };
+  globalThis.PresenterSlides = { read, navigate, exportUrl, idPattern, readPen, activate };
 })();

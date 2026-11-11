@@ -11,8 +11,11 @@
   const previews = globalThis.PresenterSvgPreviews?.create(send);
   const editor = globalThis.PresenterEditor?.create(send);
   const pointer = globalThis.PresenterPointerOverlay?.create({ document });
-  function observed(state, force = false) {
+  const pen = globalThis.PresenterSlidesPen?.create({ adapter });
+  function observed(state, force = false, viewer) {
     if (!state || (!isTop && state.mode !== "presenting")) return;
+    pen?.observe(viewer, state);
+    if (pen && viewer && adapter.readPen(viewer)) state = { ...state, penSupported: true };
     const signature = JSON.stringify(state);
     if (signature !== last || force || (state.mode === "presenting" && Date.now() - lastRefresh >= 30_000)) {
       lastRefresh = Date.now();
@@ -30,19 +33,20 @@
         editor?.handle(message);
         if (message.type === "sync") observer.sample(true);
         if (message.type === "pointer") pointer?.show(message);
+        if (["pen.update", "pen.stop", "pen.erase"].includes(message.type)) pen?.handle(message, observer.currentPresentation());
         if (message.type === "navigate") {
           const result = observer.navigate(message.command, message.target);
           send({ type: "navigation", result });
           observer.sample(true); // Boundary/animation commands may retain the same slide.
         }
       });
-      port.onDisconnect.addListener(() => { previews?.stop(); pointer?.hide(); port = null; if (!stopped) reconnect = setTimeout(connect, 1000); });
+      port.onDisconnect.addListener(() => { previews?.stop(); pointer?.hide(); pen?.stop(); port = null; if (!stopped) reconnect = setTimeout(connect, 1000); });
       editor?.scan(true);
       observer.sample(true);
     } catch { stop(); } // Invalidated extension context: user must refresh this tab.
   }
   function stop() {
-    stopped = true; previews?.stop(); pointer?.stop(); observer.stop(); clearInterval(poll); clearTimeout(reconnect); port?.disconnect(); editor?.stop();
+    stopped = true; previews?.stop(); pointer?.stop(); pen?.stop(); observer.stop(); clearInterval(poll); clearTimeout(reconnect); port?.disconnect(); editor?.stop();
   }
   // Mutations can be continuous during media/animations. Poll also detects SPA
   // transitions and provides a bounded fallback without observing every keypress.

@@ -24,6 +24,7 @@ data class PairingState(
     val storageWarning: String = "",
     val busy: Boolean = false,
     val hasCredential: Boolean = false,
+    val penTarget: PenTarget? = null,
 )
 
 /** Owns one phone pair. Calls run on the UI dispatcher; socket tasks never log tokens. */
@@ -103,6 +104,29 @@ class PairingController(
         }
     }
 
+    suspend fun movePen(target: PenTarget, x: Double, y: Double, strokeId: String?) {
+        sendPen(PenCommand.UPDATE, target, PenInput(target.instanceId, target.slideId, x, y, strokeId))
+    }
+
+    fun stopPen(target: PenTarget) {
+        connectionScope?.launch { sendPen(PenCommand.STOP, target, PenInput(target.instanceId, target.slideId)) }
+    }
+
+    fun erasePen(target: PenTarget) {
+        connectionScope?.launch { sendPen(PenCommand.ERASE, target, PenInput(target.instanceId, target.slideId)) }
+    }
+
+    private suspend fun sendPen(command: PenCommand, target: PenTarget, input: PenInput) {
+        val socket = activeSocket ?: return
+        val id = generation
+        if (!canSend(socket, id) || state.value.penTarget != target) return
+        try { socket.pen(command, input) }
+        catch (error: CancellationException) { throw error }
+        catch (_: Exception) {
+            if (command == PenCommand.ERASE && id == generation) update { copy(message = "Could not erase the ink. Tap Erase all to try again.") }
+        }
+    }
+
     init {
         val saved = runCatching { store.read() }.getOrNull()
         if (saved != null) {
@@ -116,7 +140,10 @@ class PairingController(
     private fun update(change: PairingState.() -> PairingState) {
         val next = state.value.change()
         // Apply every lifecycle transition here, even when Compose is not rendering a widget.
-        mutableState.value = next.copy(stopwatch = next.stopwatch.followSlideshow(next.presentationStarted, stopwatchMarkNow))
+        mutableState.value = next.copy(
+            stopwatch = next.stopwatch.followSlideshow(next.presentationStarted, stopwatchMarkNow),
+            penTarget = next.penTarget.takeIf { next.presentationStarted && next.observedSlide != null },
+        )
     }
 
     fun resetStopwatch() { update { copy(stopwatch = stopwatch.reset(stopwatchMarkNow)) } }
@@ -270,6 +297,8 @@ class PairingController(
                 "desktop_offline" -> "Desktop disconnected. The slide command was not delivered."
                 "stale_slide" -> "That slide is no longer in the current deck. Wait for previews to refresh."
                 "desktop_busy" -> "Desktop could not receive the slide command. Try again when it reconnects."
+                "stale_pen_target" -> "The slide changed before the ink could be erased."
+                "pen_unavailable" -> "Could not erase the ink. Try again when the desktop is connected."
                 else -> "The slide command could not be delivered."
             }) }
             "notes.update" -> if (payload.deckId != null && payload.notes != null) deckNotes.value = DeckNotes(payload.deckId, payload.notes)
@@ -312,7 +341,10 @@ class PairingController(
         update { copy(presentationStarted = mode == "presenting" && desktopConnected,
             observedSlide = if (mode == "presenting" && desktopConnected) {
                 if (isState) ObservedSlide(payload.deckId!!, payload.slideId, payload.nextSlideId) else null
-            } else null) }
+            } else null,
+            penTarget = payload.slideId?.takeIf {
+                isState && mode == "presenting" && desktopConnected && payload.penSupported == true && ids.matches(it)
+            }?.let { PenTarget(instance, it) }) }
     }
 
     private fun approve() {

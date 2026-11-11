@@ -7,8 +7,8 @@ const RECONNECT_GRACE_MS = 300_000;
 export class PresenterConnection {
   constructor({ fetch = globalThis.fetch.bind(globalThis), WebSocket = globalThis.WebSocket,
     save = async () => {}, publish = () => {}, onSlide = () => {}, onPointer = () => {}, now = Date.now,
-    timers = globalThis, onPreview = () => {}, onSync = () => {}, backendUrl = BACKEND_URL } = {}) {
-    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, onPointer, now, timers, onPreview, onSync, backendUrl });
+    timers = globalThis, onPreview = () => {}, onPen = () => {}, onSync = () => {}, backendUrl = BACKEND_URL } = {}) {
+    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, onPointer, now, timers, onPreview, onPen, onSync, backendUrl });
     this.capabilities = [];
     this.state = { status: "idle", approved: false, peerConnected: false, requests: [], error: "" };
     this.session = null;
@@ -178,6 +178,13 @@ export class PresenterConnection {
             this.onPointer({ x: payload.x, y: payload.y, color: payload.color });
           }
           break;
+        case "pen.update":
+        case "pen.stop":
+        case "pen.erase":
+          if (payload.sessionId === this.session.sessionId && this.canPresent() && this.capabilities.includes("pen.v1")) {
+            this.onPen(event.type, payload);
+          }
+          break;
         case "session.ended": this.finish("Session ended. Create a new code to pair again."); break;
         case "connection.error": this.finish("Connection was rejected. Create a new code to pair again."); break;
       }
@@ -204,7 +211,8 @@ export class PresenterConnection {
 
   sendPresentation(state) {
     if (!this.canPresent() || !this.socket || this.socket.bufferedAmount > 65_536) return false;
-    try { this.socket.send(JSON.stringify({ v: 1, type: "presentation.state", payload: state })); return true; }
+    const payload = this.capabilities.includes("pen.v1") ? state : { ...state, penSupported: undefined };
+    try { this.socket.send(JSON.stringify({ v: 1, type: "presentation.state", payload })); return true; }
     catch { return false; }
   }
 
