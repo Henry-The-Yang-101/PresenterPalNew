@@ -1,6 +1,5 @@
 package com.presenterpal.app.widgets.laser
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -8,10 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,8 +24,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -114,16 +111,20 @@ internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
             writing -> "Drawing"
             else -> "Hold to draw"
         }
-        Box(
-            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                .background(if (writing) AccentRed else GlassInk)
+        Column(
+            Modifier.weight(1f).fillMaxWidth()
                 .then(pressToDraw)
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
                     if (target == null) disabled()
                     else stateDescription = if (writing) "Drawing" else "Pen lifted"
                 },
-            contentAlignment = Alignment.Center,
-        ) { Text(label, color = Color.Black) }
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Pen(writing, target != null, AccentRed, Modifier.fillMaxHeight(0.78f))
+            }
+            Text(label, color = GlassInk.copy(alpha = 0.7f))
+        }
     }
 }
