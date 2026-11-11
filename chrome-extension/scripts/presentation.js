@@ -44,18 +44,20 @@ export class PresentationCoordinator {
     try { this.active.postMessage({ type: "pointer", ...update }); return true; }
     catch { this.disconnect(this.active); return false; }
   }
-  pen(type, { instanceId, slideId, x, y, strokeId }) {
+  pen(type, { instanceId, slideId, x, y, strokeId, color }) {
     if (!this.active || !this.latest.penSupported || instanceId !== this.latest.instanceId || slideId !== this.latest.slideId) return;
-    try { this.active.postMessage({ type, slideId, x, y, strokeId }); }
+    try { this.active.postMessage({ type, slideId, x, y, strokeId, color }); }
     catch { this.disconnect(this.active); }
   }
 }
 export function validState(state) {
   const id = value => typeof value === "string" && /^[A-Za-z0-9_.-]{1,160}$/.test(value);
   return state && id(state.deckId) && ["idle", "presenting"].includes(state.mode) &&
-    (state.mode === "idle" ? state.slideId === undefined && state.slideNumber === undefined && state.slideCount === undefined && state.penSupported === undefined :
+    (state.mode === "idle" ? state.slideId === undefined && state.slideNumber === undefined && state.slideCount === undefined &&
+      state.penSupported === undefined && state.penColorSupported === undefined :
       id(state.slideId) && Number.isInteger(state.slideNumber) && state.slideNumber > 0 &&
       Number.isInteger(state.slideCount) && state.slideCount >= state.slideNumber && state.slideCount <= 100_000 &&
-      (state.penSupported === undefined || typeof state.penSupported === "boolean")) &&
-    Object.keys(state).every(key => ["deckId", "mode", "slideId", "slideNumber", "slideCount", "penSupported"].includes(key));
+      (state.penSupported === undefined || typeof state.penSupported === "boolean") &&
+      (state.penColorSupported === undefined || (state.penSupported === true && typeof state.penColorSupported === "boolean"))) &&
+    Object.keys(state).every(key => ["deckId", "mode", "slideId", "slideNumber", "slideCount", "penSupported", "penColorSupported"].includes(key));
 }

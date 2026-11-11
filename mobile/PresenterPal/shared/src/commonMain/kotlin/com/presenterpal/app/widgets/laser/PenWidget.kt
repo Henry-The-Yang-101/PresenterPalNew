@@ -1,15 +1,19 @@
 package com.presenterpal.app.widgets.laser
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -18,81 +22,138 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import com.presenterpal.app.ui.AccentRed
+import com.composables.icons.lucide.Crosshair
+import com.composables.icons.lucide.Eraser
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.X
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
-import com.presenterpal.app.widgets.laser.orientation.Orientation
 import com.presenterpal.app.widgets.laser.orientation.rememberOrientation
-import com.presenterpal.app.widgets.laser.orientation.wrapDegrees
+import com.presenterpal.app.widgets.laser.pointer.AngularSpan
+import com.presenterpal.app.widgets.laser.pointer.PointerPosition
+import com.presenterpal.app.widgets.laser.pointer.PointerThrottle
+import com.presenterpal.app.widgets.laser.pointer.PointerTracker
 import kotlinx.coroutines.delay
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
-// The phone aims across 50° horizontally and 30° vertically, centered at calibration.
-internal fun penPosition(center: Orientation?, current: Orientation?): Pair<Double, Double> {
-    if (center == null || current == null) return 0.5 to 0.5
-    val x = 0.5 + wrapDegrees(current.yaw - center.yaw) / 50
-    val y = 0.5 - (current.pitch - center.pitch) / 30
-    return x.coerceIn(0.0, 1.0) to y.coerceIn(0.0, 1.0)
-}
+private val PenSpan = AngularSpan(yaw = 50.0, pitch = 30.0)
 
 @Composable
-internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
+internal fun PenWidget(
+    modeSwitch: @Composable () -> Unit,
+    color: FlashlightColor,
+    onColorChange: (FlashlightColor) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val pen = LocalPenControls.current
     val target = pen.target
     val controls by rememberUpdatedState(pen)
+    val penColor by rememberUpdatedState(if (target?.colorSupported == true) color else FlashlightColor.RED)
     val orientation = rememberOrientation(target != null)
-    var center by remember(target?.instanceId) { mutableStateOf<Orientation?>(null) }
+    val tracker = remember(target?.instanceId) { PointerTracker(span = PenSpan) }
+    val throttle = remember(target) { PointerThrottle(keepAliveMillis = PointerRepeatMillis) }
     var strokeId by remember(target) { mutableStateOf<String?>(null) }
+    var pickerOpen by remember(target) { mutableStateOf(false) }
     fun reading() = orientation.value?.takeIf { it.yaw.isFinite() && it.pitch.isFinite() }
 
     if (target != null) {
         DisposableEffect(target) { onDispose { controls.stop(target) } }
         LaunchedEffect(target) {
+            val clock = TimeSource.Monotonic.markNow()
+            var sentStroke: String? = null
+            var sentColor: FlashlightColor? = null
             // One sender, so a slow socket cannot build up coroutines of stale points.
             while (true) {
-                val current = reading()
-                if (center == null) center = current
-                val (x, y) = penPosition(center, current)
-                controls.move(target, x, y, strokeId)
-                delay(40)
+                val position = reading()?.let(tracker::position) ?: PointerPosition.Center
+                val stroke = strokeId
+                val colorToSend = penColor
+                if (stroke != sentStroke || colorToSend != sentColor) throttle.reset()
+                if (throttle.shouldSend(position, clock.elapsedNow().inWholeMilliseconds)) {
+                    sentStroke = stroke
+                    sentColor = colorToSend
+                    controls.move(target, position.x.toDouble(), position.y.toDouble(), stroke, colorToSend.color)
+                }
+                delay(PointerPollMillis)
             }
         }
     }
 
-    val toolColors = ButtonDefaults.textButtonColors(
-        contentColor = GlassInk, disabledContentColor = GlassInk.copy(alpha = 0.38f),
-    )
-    Column(modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onLaser, colors = toolColors) { Text("Laser") }
-            TextButton(enabled = target != null, colors = toolColors, onClick = {
-                strokeId = null
-                target?.let(pen.erase)
-            }) { Text("Erase all") }
-            TextButton(enabled = target != null, colors = toolColors, onClick = {
-                strokeId = null
-                center = reading()
-            }) { Text("Recalibrate") }
+    val pressToDraw = if (target == null) Modifier else Modifier.pointerInput(target) {
+        awaitEachGesture {
+            awaitFirstDown().consume()
+            val stroke = Uuid.random().toString()
+            strokeId = stroke
+            try {
+                waitForUpOrCancellation()?.consume()
+            } finally {
+                if (strokeId == stroke) strokeId = null
+            }
+        }
+    }
+    Column(modifier.fillMaxSize().padding(horizontal = 8.dp).padding(top = 4.dp, bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            modeSwitch()
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RoundIconButton("Recalibrate", enabled = target != null, onClick = {
+                    strokeId = null
+                    tracker.recenter(reading())
+                    throttle.reset()
+                }) { Icon(Lucide.Crosshair, null, Modifier.size(22.dp), tint = GlassInk) }
+                RoundIconButton("Erase all", enabled = target != null, onClick = {
+                    strokeId = null
+                    target?.let(pen.erase)
+                }) { Icon(Lucide.Eraser, null, Modifier.size(22.dp), tint = GlassInk) }
+                if (target?.colorSupported == true) {
+                    RoundIconButton(if (pickerOpen) "Close pen colors" else "Choose pen color", onClick = {
+                        strokeId = null
+                        pickerOpen = !pickerOpen
+                    }) { Icon(if (pickerOpen) Lucide.X else Lucide.Palette, null, Modifier.size(22.dp), tint = GlassInk) }
+                }
+            }
+        }
+        if (pickerOpen) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                ColorSwatchRow(penColor, {
+                    onColorChange(it)
+                    pickerOpen = false
+                }, diameter = 48.dp)
+            }
+            return@Column
         }
         val writing = strokeId != null
         val label = when {
             target == null && !LocalPointerControls.current.enabled -> "Start the slideshow to use the pen"
             target == null -> "Pen unavailable"
-            writing -> "Stop writing"
-            else -> "Start writing"
+            writing -> "Drawing"
+            else -> "Hold to draw"
         }
-        Button(
-            onClick = { strokeId = if (writing) null else Uuid.random().toString() },
-            enabled = target != null,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (writing) AccentRed else GlassInk,
-                contentColor = Color.Black,
-            ),
-        ) { Text(label) }
+        Column(
+            Modifier.weight(1f).fillMaxWidth()
+                .then(pressToDraw)
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    if (target == null) disabled()
+                    else stateDescription = if (writing) "Drawing" else "Pen lifted"
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Pen(writing, target != null, penColor.color, Modifier.fillMaxHeight(0.78f))
+            }
+            Text(label, color = GlassInk.copy(alpha = 0.7f))
+        }
     }
 }

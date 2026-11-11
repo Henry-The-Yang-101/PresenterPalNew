@@ -62,7 +62,7 @@
         "scripts/editor.js",
         "scripts/svg-previews.js",
         "scripts/pointer-overlay.js",
-        "scripts/slides-pen.js",
+        "scripts/pen-overlay.js",
         "scripts/player.js"
       ],
       "all_frames": true,

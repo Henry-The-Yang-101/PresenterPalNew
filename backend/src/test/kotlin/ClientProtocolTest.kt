@@ -55,15 +55,20 @@ class ClientProtocolTest {
     }
 
     @Test
-    fun `pen messages require a slide target and only updates carry position and stroke`() {
+    fun `pen messages require a slide target and only updates carry position stroke and color`() {
         val target = """"instanceId":"run","slideId":"slide""""
         val update = """{"v":1,"type":"pen.update","payload":{$target,"x":0.5,"y":0.25,"strokeId":"stroke-1"}}"""
         assertEquals(ClientCommand.Pen(PenCommand.UPDATE, PenInput("run", "slide", 0.5, 0.25, "stroke-1")),
             decodeClientCommand(update))
+        val colored = update.replace("\"stroke-1\"", "\"stroke-1\",\"color\":\"#4A4AFF\"")
+        assertEquals(ClientCommand.Pen(PenCommand.UPDATE, PenInput("run", "slide", 0.5, 0.25, "stroke-1", "#4A4AFF")),
+            decodeClientCommand(colored))
         assertEquals(ClientCommand.Pen(PenCommand.ERASE, PenInput("run", "slide")),
             decodeClientCommand("""{"v":1,"type":"pen.erase","payload":{$target}}"""))
         for (invalid in listOf(update.replace("pen.update", "pen.stop"), update.replace("0.25", "1.25"),
             update.replace("stroke-1", "../stroke"), update.replace("\"slideId\":", "\"sessionId\":"),
+            colored.replace("#4A4AFF", "blue"), colored.replace("#4A4AFF", "#4A4AFF80"),
+            """{"v":1,"type":"pen.erase","payload":{$target,"color":"#4A4AFF"}}""",
             """{"v":1,"type":"pen.update","payload":{$target}}""")) {
             assertFailsWith<ConnectionFailure> { decodeClientCommand(invalid) }
         }

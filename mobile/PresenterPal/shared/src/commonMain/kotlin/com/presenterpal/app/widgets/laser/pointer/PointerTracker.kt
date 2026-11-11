@@ -35,6 +35,13 @@ class PointerTracker(
     private var shownX = 0.5
     private var shownY = 0.5
 
+    /** Center the pointer at the current aim and discard any remaining motion from the old anchor. */
+    fun recenter(current: Orientation?) {
+        anchor = current
+        shownX = 0.5
+        shownY = 0.5
+    }
+
     fun position(current: Orientation): PointerPosition {
         val origin = anchor
         if (origin == null) {

@@ -84,12 +84,14 @@ larger area, preserving the shared widget-size contract.
 
 ### Laser Pointer and Pen
 
-During a paired slideshow, tap **Pen** on the Laser Pointer widget. Aim the top
-of your phone at the screen to move Google Slides' red cursor. Tap **Start
-writing** and **Stop writing** to lower and lift the pen. **Recalibrate** lifts
+During a paired slideshow, select **Pen** on the Laser Pointer widget's
+**Laser / Pen** switch. Aim the top of your phone at the screen to move the
+cursor. Hold the upright pen to write and release it to lift the pen. The
+palette changes the cursor and the color of the next stroke. **Recalibrate** lifts
 the pen and uses the phone's current aim as the center of the slide. **Erase all**
 clears the ink on the current slide. Tap **Laser** to return to the laser controls.
-Pen mode requires a pen-capable slideshow in the paired Chrome tab.
+Pen mode requires a pen-capable slideshow in the paired Chrome tab. The palette
+appears when the extension and backend support pen colors.
 
 ### Slideshow stopwatch
 

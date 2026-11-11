@@ -15,10 +15,10 @@
       }
       return element.getClientRects().length > 0;
     }
-    function publish(state, force, current) {
+    function publish(state, force, presentation) {
       if (!state) return;
       last = state;
-      onState(state, force, current);
+      onState(state, force, presentation);
     }
     function unbindViewer() {
       viewerObserver?.disconnect();
@@ -59,10 +59,9 @@
       timers.clearTimeout(pending); pending = undefined;
       const current = target();
       if (isEditor && !frame) return publish(idle(), force);
-      if (!current) return;
-      const state = adapter.read(current, current.location);
       // A loading frame or transient incomplete slide is not a stop event.
-      if (state?.mode === 'presenting') publish(state, force, current);
+      const presentation = readCurrent(current);
+      if (presentation) publish(presentation.state, force, presentation);
     }
     function schedule() {
       // A bounded throttle avoids starvation during continuous animations.
@@ -80,11 +79,11 @@
     document.addEventListener('keydown', input, true);
     document.addEventListener('click', input, true);
     document.addEventListener('fullscreenchange', schedule);
-    function currentPresentation() {
-      const current = target();
-      const state = current && adapter.read(current, current.location);
-      return state?.mode === 'presenting' ? { document: current, state } : null;
+    function readCurrent(current) {
+      const presentation = current && adapter.readPresentation(current, current.location);
+      return presentation?.state.mode === 'presenting' ? { document: current, ...presentation } : null;
     }
+    const currentPresentation = () => readCurrent(target());
     return {
       sample,
       currentPresentation,

@@ -28,14 +28,14 @@ The earlier `slides.next` and `slides.prev` names remain understood.
 See [slide navigation](../docs/SLIDE_NAVIGATION.md) for the native control mechanism,
 animation semantics, and live phone-to-Presenter-view verification.
 
-The Laser Pointer widget's Pen mode drives the audience slideshow's own pen.
-The player locates the native toggle and Erase all actions by their menu roles
-and icons, checks the pen toolbar's enabled state, and sends pointer gestures
-to the viewer over the visible slide rectangle. Google renders the red cursor
-and keeps ink on its slide. Erase all clears the current slide's ink. A slide
-change or loss of phone updates lifts the pen and hides the cursor. The desktop
-advertises Pen only after it finds the controls and the backend supports
-[`pen.v1`](../backend/README.md#pen-commands).
+The Laser Pointer widget's Pen mode draws into a Presenter Pal overlay attached
+to the current slide. The overlay scales with the slide and lets desktop input
+pass through. Ink stays on its slide for the current slideshow. Erase all
+clears Presenter Pal ink on the current slide. A slide change or loss of phone
+updates lifts the pen and hides the cursor. The desktop advertises Pen while
+observing a slide and connected to a backend that supports
+[`pen.v1`](../backend/README.md#pen-commands). Color choices are available
+when the backend also advertises `pen.color.v1`.
 
 The background service worker owns one session per Slides tab and sends an
 application heartbeat every 20 seconds. Closing the dialog keeps the connection

@@ -180,15 +180,19 @@ test("state publication requires a capable authenticated backend and never persi
   const h = harness(); await h.connection.start(); const socket = h.sockets[0]; socket.open();
   const state = { instanceId: 'run', seq: 1, mode: 'presenting', deckId: 'deck', slideId: 'slide' };
   const penState = { ...state, penSupported: true };
+  const colorState = { ...penState, penColorSupported: true };
   assert.equal(h.connection.sendPresentation(state), false);
   socket.event('connection.ready', {role:'desktop',state:'approved'});
   assert.equal(h.connection.sendPresentation(state), false); // Old backend stays connected.
   h.connection.capabilities = ['presentation.state','previews.ws.v1'];
-  assert.equal(h.connection.sendPresentation(penState), true);
+  assert.equal(h.connection.sendPresentation(colorState), true);
   assert.deepEqual(socket.sent.at(-1), {v:1,type:'presentation.state',payload:state});
   h.connection.capabilities.push('pen.v1');
-  assert.equal(h.connection.sendPresentation(penState), true);
+  assert.equal(h.connection.sendPresentation(colorState), true);
   assert.deepEqual(socket.sent.at(-1), {v:1,type:'presentation.state',payload:penState});
+  h.connection.capabilities.push('pen.color.v1');
+  assert.equal(h.connection.sendPresentation(colorState), true);
+  assert.deepEqual(socket.sent.at(-1), {v:1,type:'presentation.state',payload:colorState});
   h.connection.update({preview:'data:image/png;base64,test'});
   await h.connection.writes;
   assert.ok(!JSON.stringify(h.saves).includes('data:image'));

@@ -78,7 +78,7 @@ fun Modifier.flashlightToggle(state: FlashlightState): Modifier = this.toggleabl
 )
 
 /** Polygon through [points] with each corner rounded by the matching radius. */
-private fun roundedPolygon(points: List<Offset>, radii: List<Float>): Path {
+internal fun roundedPolygon(points: List<Offset>, radii: List<Float>): Path {
     val path = Path()
     val n = points.size
     for (i in 0 until n) {

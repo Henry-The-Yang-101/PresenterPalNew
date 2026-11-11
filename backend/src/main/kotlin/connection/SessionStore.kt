@@ -47,6 +47,10 @@ class ClientConnection internal constructor(
         return queued
     }
 
+    // Keep pen updates ordered with erase and stop. A dropped sample leaves the socket open.
+    internal fun emitDroppable(type: String, payload: EventPayload): Boolean =
+        events.trySend(ConnectionEvent(type, payload)).isSuccess
+
     // Pointer positions arrive many times a second and only the newest matters, so they get their
     // own queue that keeps just the latest. A burst can never fill `events`, where a full queue
     // closes the connection and slide commands and lifecycle messages wait.
@@ -194,7 +198,7 @@ class InMemorySessionStore(
         session.connections[hash] = connection
         connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
             capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start",
-                "presentation.stop", "previews.ws.v1", "notes.v1", "pointer.v1", "pen.v1") else null,
+                "presentation.stop", "previews.ws.v1", "notes.v1", "pointer.v1", "pen.v1", "pen.color.v1") else null,
             state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))
         if (credential.role == "desktop") {
             session.requests.values.forEach { connection.emit("pairing.requested", pendingPayload(session, it)) }
@@ -245,7 +249,9 @@ class InMemorySessionStore(
             if (command == PenCommand.ERASE) fail(409, "stale_pen_target", "The slide changed before the ink could be erased.")
             return@synchronized
         }
-        val sent = session.connections[session.desktopHash]?.emitDroppable(command.wireType, input.event(session.id))
+        val payload = input.event(session.id)
+        val sent = session.connections[session.desktopHash]?.emitDroppable(command.wireType,
+            if (presentation.penColorSupported == true) payload else payload.copy(color = null))
         // Movement is superseded by the next sample. A lost stop has a desktop
         // timeout. Report a failed erase so the presenter can tap again.
         if (command == PenCommand.ERASE && sent != true) {
