@@ -1,10 +1,21 @@
-# Automatic extension releases
+# GitLab CI
 
-`.gitlab-ci.yml` creates a release after a branch push that changes the Chrome
-extension or CI workflow. Mobile and backend changes do not trigger releases.
-It runs on every branch, not just `main`. Merge-request, schedule, manual, and tag
-pipelines are excluded; the release tag cannot trigger a loop. GitLab treats the
-first push of a new branch as changed, so it also gets an initial release.
+| Branch push changes | Jobs and outputs |
+| --- | --- |
+| `chrome-extension/` or `ci/` | Run the Python and extension tests, then build a ZIP and checksums. Publish those same files as a GitLab release. |
+| `backend/` | Run the Java 21 Gradle tests and build `backend-all.jar`, the fat JAR used by the deployment script. GitLab shows the JUnit results in the pipeline’s Tests tab. |
+| `.gitlab-ci.yml` | Run both builds and the extension release job. |
+
+Download the ZIP and JAR from their build jobs under **Build → Pipelines**. Both
+job artifacts have a one-week expiry, subject to GitLab keeping artifacts from
+the latest successful pipeline for each branch. Production deployment is a
+separate step documented in [the backend deployment guide](../backend/deploy/README.md).
+
+Use **Build → Pipelines → New pipeline** and select a branch to run both builds
+and verify a new runner. This runs the two build jobs only. On the first push
+of a new branch, GitLab considers all path filters matched.
+
+## Automatic extension releases
 
 Every release contains:
 
@@ -17,8 +28,8 @@ For example, manifest version `0.4.0` and project pipeline number 123 produce
 The packaged manifest gets this version without changing source files. Retries
 reuse the release number and resume cleanup for an already published release.
 
-The job runs extension regression tests before packaging. It uploads the ZIP and
-checksums to the GitLab Generic Package Registry, then creates the release and tag
+The release job checks the ZIP against its checksum, uploads both files to the
+GitLab Generic Package Registry, then creates the release and tag
 at the exact commit SHA. Downloads have persistent registry URLs rather than
 expiring job-artifact links. Extract the ZIP, open `chrome://extensions`, enable
 Developer mode, then use **Load unpacked** to select the extracted directory.
@@ -48,27 +59,32 @@ may reclaim physical storage asynchronously. Historical binaries committed under
 `releases/` are separate Git history; this job does not rewrite that history.
 
 
-## Runner setup and cost controls
+## Set up the project runner
 
-The job requests only `presenterpal-owned-extension`. Assign this tag to an
-**existing owned Linux or Mac project runner**, using the shell executor with
-Python 3, Node 22+, npm and Git installed. There are no iOS, Xcode, Java or Apple
-Silicon requirements. The runner must be online when jobs run.
+On November 11, 2026, the project had no assigned project or group runner and
+its sole instance runner was stale. The previous `release` job waited for
+`presenterpal-owned-extension` and timed out before starting. The new jobs use
+`presenterpal-owned-ci` so they can be enabled without starting any queued jobs
+from the old configuration.
 
-1. Open [Settings → CI/CD → Runners](https://git.uwaterloo.ca/h74yang/cs346project/-/settings/ci_cd). Create a project runner tagged `presenterpal-owned-extension`, disable **Run untagged jobs**, and lock it to this project. Only trusted members should be able to push branches because shell jobs execute repository code on the runner.
-2. Install GitLab Runner from its official distribution, run `gitlab-runner register --url https://git.uwaterloo.ca`, enter the runner token interactively, and choose `shell`. Keep tokens out of commits/logs. Configure concurrency as 1 and start the runner using `gitlab-runner run` or the platform service setup.
-3. Enable the Package Registry if disabled. Push the workflow and check **Build → Pipelines**, then **Deploy → Releases**. Download the ZIP and checksum file into one directory and verify with `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. Project access is required for authenticated downloads.
-
-With no matching owned runner, jobs stay pending. This configuration does not
-provision cloud machines, buy compute minutes, or request paid hosted runners.
-Do not assign this tag to a paid runner. The job has a 10-minute timeout and
-releases are serialized. Files are uploaded only to the campus Package Registry,
-without duplicated CI artifacts; successful releases automatically prune old packages. The owned
-machine still uses power/network, and campus storage quotas and policies apply.
-
-When checked on October 30, 2026, this project had no assigned project runner and
-its sole instance runner was stale (last contact in August 2020). Removing the
-iOS build therefore does not, by itself, supply an available runner.
+1. Use an owned Linux host or VM with Docker Engine running. Keep the runner on
+   a separate machine or VM from the production backend. Node, Python, and the
+   Java 21 JDK come from the job images.
+2. In [Settings → CI/CD → Runners](https://git.uwaterloo.ca/h74yang/cs346project/-/runners),
+   create a project runner tagged `presenterpal-owned-ci`. Clear **Run untagged**,
+   lock it to this project, and leave **Protected** off so feature branches can
+   run. Use the runner authentication token shown by GitLab during registration.
+3. Install GitLab Runner from its official distribution on that host. Run
+   `sudo gitlab-runner register --url https://git.uwaterloo.ca`, enter the token
+   at the prompt, choose `docker`, and use `node:22-bookworm-slim` as the fallback
+   image. The jobs select their own images. Keep the Docker executor unprivileged
+   and leave the host Docker socket out of job volumes. Start the runner service
+   and confirm GitLab shows it online with the new tag.
+4. Push the workflow and start a pipeline from the GitLab UI to verify both
+   builds. Download the ZIP and `SHA256SUMS`, then run `sha256sum -c SHA256SUMS`
+   in the extracted artifact directory on Linux or `shasum -a 256 -c SHA256SUMS`
+   on macOS. A later qualifying push also exercises publication. Check **Deploy →
+   Releases** and confirm the package links work for a project member.
 
 See [runner setup](https://docs.gitlab.com/runner/register/),
 [Generic Packages](https://docs.gitlab.com/user/packages/generic_packages/), and

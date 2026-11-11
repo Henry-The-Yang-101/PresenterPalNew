@@ -3,6 +3,7 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -32,6 +33,37 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn("scripts/connection.js", names)
                 self.assertFalse(any("node_modules" in name or "test" in name or name.endswith(".mjs") for name in names))
         self.assertEqual((release.ROOT / "chrome-extension/manifest.json").read_bytes(), original)
+
+    @patch.dict(os.environ, {"CI_PIPELINE_IID": "123", "CI_COMMIT_SHA": "abc"})
+    def test_publish_only_uses_the_build_artifact_and_rejects_bad_checksums(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / "chrome-extension/manifest.json"
+            manifest.parent.mkdir()
+            manifest.write_text('{"version": "0.4.0"}')
+            extension = root / "build/releases/0.4.123/presenter-pal-extension-0.4.123.zip"
+            extension.parent.mkdir(parents=True)
+            extension.write_bytes(b"built zip")
+            checksums = extension.with_name("SHA256SUMS")
+            checksums.write_text("bad checksum\n")
+
+            with (
+                patch.object(release, "ROOT", root),
+                patch.object(sys, "argv", ["release.py", "--publish-only"]),
+                patch.object(release, "GitLab") as gitlab,
+                patch.object(release, "run") as build,
+            ):
+                api = gitlab.return_value
+                api.existing_release.return_value = False
+                with self.assertRaisesRegex(RuntimeError, "does not match SHA256SUMS"):
+                    release.main()
+                api.publish.assert_not_called()
+
+                checksums.write_text(release.checksum_line(extension))
+                release.main()
+                build.assert_not_called()
+                api.publish.assert_called_once_with("0.4.123", "abc", (extension, checksums))
+                api.prune.assert_called_once_with("v0.4.123")
 
     @patch.dict(os.environ, {
         "CI_API_V4_URL": "https://gitlab.invalid/api/v4", "CI_PROJECT_ID": "42",

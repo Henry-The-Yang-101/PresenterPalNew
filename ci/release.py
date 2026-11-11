@@ -51,6 +51,10 @@ def package_extension(destination, version):
             raise RuntimeError("A manifest resource is missing from the extension ZIP")
 
 
+def checksum_line(extension):
+    return f"{hashlib.sha256(extension.read_bytes()).hexdigest()}  {extension.name}\n"
+
+
 class GitLab:
     def __init__(self):
         self.base = f'{os.environ["CI_API_V4_URL"]}/projects/{os.environ["CI_PROJECT_ID"]}'
@@ -168,28 +172,39 @@ class GitLab:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--build-only", action="store_true", help="Build locally without publishing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--build-only", action="store_true", help="Build without publishing")
+    mode.add_argument("--publish-only", action="store_true", help="Publish the ZIP built by this pipeline")
     parser.add_argument("--pipeline-iid", help="Local build number (with --build-only)")
     args = parser.parse_args()
     manifest = json.loads((ROOT / "chrome-extension/manifest.json").read_text())
     version = release_version(manifest, args.pipeline_iid or os.environ["CI_PIPELINE_IID"])
     api = None if args.build_only else GitLab()
-    sha = os.environ.get("CI_COMMIT_SHA") or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    if api and api.existing_release(f"v{version}", sha):
-        api.prune(f"v{version}")
-        return
-    for command in ("node", "npm"):
-        if not shutil.which(command):
-            raise RuntimeError(f"Required tool missing: {command}")
+    if api:
+        sha = os.environ.get("CI_COMMIT_SHA") or subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip()
+        if api.existing_release(f"v{version}", sha):
+            api.prune(f"v{version}")
+            return
     output = ROOT / "build/releases" / version
-    output.mkdir(parents=True, exist_ok=True)
-    run("npm", "ci", cwd=ROOT / "chrome-extension")
-    run("npm", "test", cwd=ROOT / "chrome-extension")
     extension = output / f"presenter-pal-extension-{version}.zip"
-    package_extension(extension, version)
     checksums = output / "SHA256SUMS"
-    checksums.write_text("".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in (extension,)))
-    print(f"Built {version} in {output}")
+    if args.publish_only:
+        if not extension.is_file() or not checksums.is_file():
+            raise RuntimeError("Expected extension ZIP and SHA256SUMS from extension_zip")
+        if checksums.read_text() != checksum_line(extension):
+            raise RuntimeError("Extension ZIP does not match SHA256SUMS")
+    else:
+        for command in ("node", "npm"):
+            if not shutil.which(command):
+                raise RuntimeError(f"Required tool missing: {command}")
+        output.mkdir(parents=True, exist_ok=True)
+        run("npm", "ci", cwd=ROOT / "chrome-extension")
+        run("npm", "test", cwd=ROOT / "chrome-extension")
+        package_extension(extension, version)
+        checksums.write_text(checksum_line(extension))
+        print(f"Built {version} in {output}")
     if api:
         api.publish(version, sha, (extension, checksums))
         api.prune(f"v{version}")

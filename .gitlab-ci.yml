@@ -1,23 +1,73 @@
-# Register this tag ONLY on an owned Linux or Mac project runner.
-# Jobs stay pending without that runner; there is no hosted-runner fallback.
+# Assign this tag to the project's owned Docker runner. See ci/README.md.
+default:
+  tags: [presenterpal-owned-ci]
+
+variables:
+  GIT_STRATEGY: clone
+
 workflow:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" && $CI_COMMIT_BRANCH'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH'
+
+stages: [build, release]
+
+extension_zip:
+  stage: build
+  image: node:22-bookworm-slim
+  timeout: 10 minutes
+  interruptible: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - &extension_push
+      if: '$CI_PIPELINE_SOURCE == "push"'
       changes:
         - chrome-extension/**/*
         - .gitlab-ci.yml
         - ci/**/*
-    - when: never
+  before_script:
+    - apt-get update
+    - apt-get install -y --no-install-recommends python3
+  script:
+    - python3 -m unittest discover -s ci -p "test_*.py"
+    - python3 ci/release.py --build-only
+  artifacts:
+    name: "presenter-pal-extension-$CI_PIPELINE_IID"
+    paths:
+      - build/releases/*/presenter-pal-extension-*.zip
+      - build/releases/*/SHA256SUMS
+    expire_in: 1 week
 
-stages: [release]
+backend_jar:
+  stage: build
+  image: eclipse-temurin:21-jdk-jammy
+  timeout: 20 minutes
+  interruptible: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_PIPELINE_SOURCE == "push"'
+      changes:
+        - backend/**/*
+        - .gitlab-ci.yml
+  script:
+    - cd backend
+    - bash ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process -Pkotlin.incremental=false test shadowJar --console=plain
+    - test -s build/libs/backend-all.jar
+  artifacts:
+    name: "presenter-pal-backend-$CI_PIPELINE_IID"
+    paths:
+      - backend/build/libs/backend-all.jar
+    reports:
+      junit: backend/build/test-results/test/TEST-*.xml
+    expire_in: 1 week
 
 release:
   stage: release
-  tags: [presenterpal-owned-extension]
+  image: python:3.13-slim-bookworm
   timeout: 10 minutes
   resource_group: presenterpal-releases
-  variables:
-    GIT_STRATEGY: clone
+  needs: [extension_zip]
+  rules:
+    - *extension_push
   script:
-    - python3 -m unittest discover -s ci -p "test_*.py"
-    - python3 ci/release.py
+    - python3 ci/release.py --publish-only
