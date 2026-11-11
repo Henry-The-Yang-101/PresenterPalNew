@@ -1,12 +1,17 @@
 package com.presenterpal.app.widgets.laser
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -18,8 +23,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.presenterpal.app.ui.AccentRed
 import com.presenterpal.app.ui.GlassInk
@@ -69,6 +82,18 @@ internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
     val toolColors = ButtonDefaults.textButtonColors(
         contentColor = GlassInk, disabledContentColor = GlassInk.copy(alpha = 0.38f),
     )
+    val pressToDraw = if (target == null) Modifier else Modifier.pointerInput(target) {
+        awaitEachGesture {
+            awaitFirstDown().consume()
+            val stroke = Uuid.random().toString()
+            strokeId = stroke
+            try {
+                waitForUpOrCancellation()?.consume()
+            } finally {
+                if (strokeId == stroke) strokeId = null
+            }
+        }
+    }
     Column(modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onLaser, colors = toolColors) { Text("Laser") }
@@ -86,17 +111,19 @@ internal fun PenWidget(onLaser: () -> Unit, modifier: Modifier = Modifier) {
         val label = when {
             target == null && !LocalPointerControls.current.enabled -> "Start the slideshow to use the pen"
             target == null -> "Pen unavailable"
-            writing -> "Stop writing"
-            else -> "Start writing"
+            writing -> "Drawing"
+            else -> "Hold to draw"
         }
-        Button(
-            onClick = { strokeId = if (writing) null else Uuid.random().toString() },
-            enabled = target != null,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (writing) AccentRed else GlassInk,
-                contentColor = Color.Black,
-            ),
-        ) { Text(label) }
+        Box(
+            Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .background(if (writing) AccentRed else GlassInk)
+                .then(pressToDraw)
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    if (target == null) disabled()
+                    else stateDescription = if (writing) "Drawing" else "Pen lifted"
+                },
+            contentAlignment = Alignment.Center,
+        ) { Text(label, color = Color.Black) }
     }
 }
