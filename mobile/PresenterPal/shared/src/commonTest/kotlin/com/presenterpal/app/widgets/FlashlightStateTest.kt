@@ -9,6 +9,7 @@ import com.presenterpal.app.widgets.laser.FlashlightColor
 import com.presenterpal.app.widgets.laser.FlashlightState
 import com.presenterpal.app.widgets.laser.MaxDotSize
 import com.presenterpal.app.widgets.laser.MinDotSize
+import com.presenterpal.app.widgets.laser.sizePercent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -101,6 +102,13 @@ class FlashlightStateTest {
         state.toggle()
         state.toggle()
         assertEquals(0.8f, state.level)
+    }
+
+    @Test
+    fun sizePercentRoundsAndClamps() {
+        assertEquals(0, sizePercent(0f))
+        assertEquals(38, sizePercent(0.375f))
+        assertEquals(100, sizePercent(2f))
     }
 
     @Test
