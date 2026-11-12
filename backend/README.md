@@ -215,7 +215,7 @@ property ordering is irrelevant. Optional payload fields are omitted when absent
 | `peer.status` | Approved participant availability: `sessionId`, `peerConnected`; desktop initially receives `false` |
 | `heartbeat.ack` | `sessionId` |
 | `slide.next`, `slide.previous` | Approved phone → paired desktop only: `sessionId` |
-| `pointer.update` | Approved phone → paired desktop only: `sessionId`, `x`, `y`, `color`. Perishable; see [Pointer updates](#pointer-updates) |
+| `pointer.update` | Approved phone → paired desktop only: `sessionId`, `x`, `y`, `color`, `size`. Perishable; see [Pointer updates](#pointer-updates) |
 | `pen.update`, `pen.stop`, `pen.erase` | Approved phone → paired desktop on the current slide. See [Pen commands](#pen-commands). |
 | `presentation.start`, `presentation.stop` | Approved phone only: server-derived lifecycle event with `sessionId`, `instanceId`, `seq`, `deckId`; followed by `presentation.state` |
 | `notes.update` | Desktop → approved phone: `sessionId`, `deckId`, `notes` (`slideId`, `text` per slide, saved order). Latest is replayed when the phone connects |
@@ -263,11 +263,12 @@ authentication, and extra payloads on slide commands are rejected with
 While the phone's laser is on, it repeats this on its existing socket (every 200 ms):
 
 ```json
-{"v":1,"type":"pointer.update","payload":{"x":0.5,"y":0.5,"color":"#EA4D47"}}
+{"v":1,"type":"pointer.update","payload":{"x":0.5,"y":0.5,"color":"#EA4D47","size":22}}
 ```
 
 `x` and `y` are fractions of the slide in `[0, 1]` (`0,0` is the top-left corner) and
-`color` is `#RRGGBB`; anything else, or extra fields, is rejected like any other
+`color` is `#RRGGBB`. `size` is the dot's diameter in CSS pixels, an integer from 8 to 64;
+it is optional and defaults to 22 for phones that predate the size control. Anything else, or extra fields, is rejected like any other
 malformed message. The desktop receives the same payload with `sessionId` added.
 
 There is no "off" message. The desktop hides the dot after 500 ms without an update,
