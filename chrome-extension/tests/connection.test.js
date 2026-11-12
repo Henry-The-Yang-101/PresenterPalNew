@@ -216,7 +216,7 @@ test("preview metadata and bytes use the authenticated WebSocket without HTTP up
 
 test("pointer updates need an approved active pair and are never stored", async () => {
   const h = harness(); await h.connection.start(); const socket = h.sockets[0];
-  const dot = { x: 0.5, y: 0.25, color: "#EA4D47" };
+  const dot = { x: 0.5, y: 0.25, color: "#EA4D47", size: 30 };
   socket.event("pointer.update", dot);
   socket.event("connection.ready", { role: "desktop", state: "waiting" });
   socket.event("pointer.update", dot);

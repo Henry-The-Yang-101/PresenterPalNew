@@ -66,9 +66,23 @@ test('out-of-range positions, bad colours and junk are ignored', () => {
   const create = h.document.createElement;
   h.document.createElement = () => (created = create());
   for (const bad of [null, {}, { ...update, x: 1.1 }, { ...update, y: -0.1 }, { ...update, x: NaN },
-    { ...update, color: 'red' }, { ...update, color: 'url(javascript:alert(1))' }]) {
+    { ...update, color: 'red' }, { ...update, color: 'url(javascript:alert(1))' },
+    { ...update, size: 7 }, { ...update, size: 65 }, { ...update, size: 22.5 }, { ...update, size: '30px' }]) {
     h.overlay.show(bad);
     assert.equal(h.valid(bad), false);
   }
   assert.equal(created, null);
+});
+
+test('dot size follows the update and defaults when the phone omits it', () => {
+  const h = harness(); let created = null;
+  const create = h.document.createElement;
+  h.document.createElement = () => (created = create());
+  h.overlay.show(update);
+  assert.equal(created.style.width, '22px'); assert.equal(created.style.height, '22px');
+  h.overlay.show({ ...update, size: 48 });
+  assert.equal(created.style.width, '48px'); assert.equal(created.style.height, '48px');
+  assert.match(created.style.boxShadow, /^0 0 48px 16px /);
+  h.overlay.show({ ...update, size: 8 });
+  assert.equal(created.style.width, '8px');
 });

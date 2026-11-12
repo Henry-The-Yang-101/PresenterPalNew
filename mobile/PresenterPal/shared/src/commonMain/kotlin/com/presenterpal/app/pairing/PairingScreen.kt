@@ -74,7 +74,7 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
     BindVolumeButtons(volumeButtons, slideControls)
     val pointerControls = PointerControls(
         enabled = slideControls.enabled && state.presentationStarted,
-        send = { x, y, color -> controller.pointer(PointerUpdate(x.toDouble(), y.toDouble(), color.toHex())) },
+        send = { x, y, color, size -> controller.pointer(PointerUpdate(x.toDouble(), y.toDouble(), color.toHex(), size)) },
     )
     val penControls = PenControls(
         target = state.penTarget.takeIf { pointerControls.enabled },

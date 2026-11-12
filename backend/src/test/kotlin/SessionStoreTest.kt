@@ -201,6 +201,9 @@ class SessionStoreTest {
         assertEquals("pointer.update", event.type)
         assertEquals(session.sessionId, event.payload.sessionId)
         assertEquals(Triple(0.5, 0.5, "#EA4D47"), Triple(event.payload.x, event.payload.y, event.payload.color))
+        assertEquals(DefaultDotSize, event.payload.size)
+        store.relayPointer(phone, PointerUpdate(0.5, 0.5, "#EA4D47", 48))
+        assertEquals(48, desktop.pointer.tryReceive().getOrThrow().payload.size)
         repeat(1_000) { store.relayPointer(phone, PointerUpdate(it / 1_000.0, 0.5, "#EA4D47")) } // Flood.
         assertEquals(0.999, desktop.pointer.tryReceive().getOrThrow().payload.x)
         assertTrue(desktop.pointer.tryReceive().isFailure) // Only the newest was kept.

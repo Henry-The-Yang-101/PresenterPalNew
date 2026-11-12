@@ -317,7 +317,7 @@ class PairingControllerTest {
     @Test
     fun `pointer updates follow the same gates as slide commands and are never replayed`() = runTest {
         val backend = Backend(); val controller = controller(backend)
-        val update = PointerUpdate(0.5, 0.5, "#EA4D47")
+        val update = PointerUpdate(0.5, 0.5, "#EA4D47", 22)
         controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
         val socket = backend.sockets.last()
         controller.pointer(update); runCurrent()
