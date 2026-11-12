@@ -69,14 +69,57 @@ def package_extension(source, destination, version):
             raise RuntimeError("The extension ZIP is corrupt or missing a manifest resource")
 
 
-def build_assets(sha, version, output):
+def java_environment():
+    environment = os.environ.copy()
+    if sys.platform == "darwin" and not environment.get("JAVA_HOME"):
+        environment["JAVA_HOME"] = subprocess.check_output(
+            ["/usr/libexec/java_home", "-v", "21"], text=True
+        ).strip()
+    return environment
+
+
+def package_ios_simulator(app, destination):
+    """Zip the .app bundle without AppleDouble (._*) files; macOS adds them for extended attributes otherwise."""
+    subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", str(app), str(destination)], check=True)
+    with zipfile.ZipFile(destination) as archive:
+        names = archive.namelist()
+        if archive.testzip() or f"{app.name}/Info.plist" not in names or any("/._" in name for name in names):
+            raise RuntimeError("The iOS simulator ZIP is corrupt or missing Info.plist")
+
+
+def build_ios_simulator(source, destination, version, environment):
+    """Build the Debug app for the iOS Simulator from the archived source. Needs macOS and Xcode."""
+    if not shutil.which("xcodebuild"):
+        raise RuntimeError("xcodebuild was not found. Build on a Mac with Xcode, or pass --skip-ios")
+    mobile = source / "mobile/PresenterPal"
+    # local.properties is ignored by Git, so the archive has none; Gradle needs the Android SDK location.
+    local_properties = ROOT / "mobile/PresenterPal/local.properties"
+    if local_properties.exists():
+        shutil.copyfile(local_properties, mobile / "local.properties")
+    elif not environment.get("ANDROID_HOME"):
+        raise RuntimeError("Set ANDROID_HOME or create mobile/PresenterPal/local.properties with sdk.dir, "
+                           "or pass --skip-ios")
+    derived = source / "ios-build"
+    subprocess.run([
+        "xcodebuild", "-project", str(mobile / "iosApp/iosApp.xcodeproj"), "-scheme", "iosApp",
+        "-configuration", "Debug", "-sdk", "iphonesimulator", "-destination", "generic/platform=iOS Simulator",
+        "-derivedDataPath", str(derived), "CODE_SIGNING_ALLOWED=NO", f"MARKETING_VERSION={version}", "build",
+    ], cwd=mobile, env=environment, check=True)
+    package_ios_simulator(derived / "Build/Products/Debug-iphonesimulator/PresenterPal.app", destination)
+
+
+def build_assets(sha, version, output, include_ios=True):
+    if include_ios and not shutil.which("xcodebuild"):
+        # Fail before the long extension and backend builds, not after them.
+        raise RuntimeError("xcodebuild was not found. Build on a Mac with Xcode, or pass --skip-ios")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         staging = Path(temporary)
         source = staging / "source"
         source.mkdir()
         with tempfile.TemporaryFile() as snapshot:
-            subprocess.run(["git", "archive", sha, "chrome-extension", "backend"],
+            paths = ["chrome-extension", "backend"] + (["mobile/PresenterPal"] if include_ios else [])
+            subprocess.run(["git", "archive", sha, *paths],
                            cwd=ROOT, stdout=snapshot, check=True)
             snapshot.seek(0)
             with tarfile.open(fileobj=snapshot) as archive:
@@ -87,11 +130,7 @@ def build_assets(sha, version, output):
         subprocess.run(["npm", "test"], cwd=extension_source, check=True)
 
         backend = source / "backend"
-        environment = os.environ.copy()
-        if sys.platform == "darwin" and not environment.get("JAVA_HOME"):
-            environment["JAVA_HOME"] = subprocess.check_output(
-                ["/usr/libexec/java_home", "-v", "21"], text=True
-            ).strip()
+        environment = java_environment()
         subprocess.run([
             "bash", "./gradlew", "--no-daemon", "-Pkotlin.compiler.execution.strategy=in-process",
             "-Pkotlin.incremental=false", "test", "shadowJar", "--console=plain",
@@ -106,12 +145,32 @@ def build_assets(sha, version, output):
         with zipfile.ZipFile(jar) as archive:
             if "application.yaml" not in archive.namelist() or archive.testzip():
                 raise RuntimeError("The backend JAR is corrupt or missing application.yaml")
+        files = [extension, jar]
+        if include_ios:
+            ios = assets / f"presenter-pal-ios-simulator-{version}.zip"
+            build_ios_simulator(source, ios, version, environment)
+            files.append(ios)
         (assets / "SHA256SUMS").write_text("".join(
-            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
-            for path in (extension, jar)
+            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in files
         ))
         assets.rename(output)
-    return [output / name for name in (extension.name, jar.name, "SHA256SUMS")]
+    return [output / name for name in [*(path.name for path in files), "SHA256SUMS"]]
+
+
+def release_description(sha, assets):
+    text = (
+        f"Built from commit `{sha}`. Verify the downloads with `SHA256SUMS`.\n\n"
+        "Extract the extension ZIP and select its directory with Chrome's **Load unpacked**. "
+        "The backend JAR runs with Java 21."
+    )
+    if any(asset.name.startswith("presenter-pal-ios-simulator-") for asset in assets):
+        text += (
+            "\n\nThe iOS ZIP is a Debug build for the Simulator on Apple Silicon Macs. Extract it, boot a "
+            "simulator in Xcode, then run `xcrun simctl install booted PresenterPal.app` and "
+            "`xcrun simctl launch booted com.presenterpal.app.PresenterPal`. It is not an IPA and cannot be "
+            "installed on an iPhone."
+        )
+    return text
 
 
 class GitLab:
@@ -164,11 +223,7 @@ class GitLab:
                 raise RuntimeError(f"GitLab created {tag} at an unexpected commit")
         release = self.request("POST", "/releases", {
             "name": f"Presenter Pal {tag}", "tag_name": tag, "ref": sha,
-            "description": (
-                f"Built from commit `{sha}`. Verify the downloads with `SHA256SUMS`.\n\n"
-                "Extract the extension ZIP and select its directory with Chrome's **Load unpacked**. "
-                "The backend JAR runs with Java 21."
-            ),
+            "description": release_description(sha, assets),
             "assets": {"links": links},
         })
         if not release or release["tag_name"] != tag or release["commit"]["id"] != sha:
@@ -179,6 +234,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", type=release_version, help="release version, for example 0.4.1")
     parser.add_argument("--build-only", action="store_true", help="build artifacts without contacting GitLab")
+    parser.add_argument("--skip-ios", action="store_true",
+                        help="leave out the iOS Simulator build (needs macOS with Xcode otherwise)")
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env",
                         help="token file (defaults to .env at the root of this checkout)")
     args = parser.parse_args()
@@ -199,7 +256,7 @@ def main():
     package_version = f"{version}-{uuid4().hex[:12]}"
     output = ROOT / "build/releases" / package_version
     print(f"Building {tag} from committed source at {sha[:12]}", flush=True)
-    assets = build_assets(sha, version, output)
+    assets = build_assets(sha, version, output, include_ios=not args.skip_ios)
     print(f"Artifacts: {output}", flush=True)
     if gitlab:
         gitlab.publish(tag, sha, package_version, assets)

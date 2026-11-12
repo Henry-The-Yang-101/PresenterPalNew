@@ -1,7 +1,10 @@
 # Presenter Pal releases
 
 Run the release script from a checkout of this repository. It needs Python 3.12
-or later, Node.js 22 or later with npm, and a Java 21 JDK.
+or later, Node.js 22 or later with npm, and a Java 21 JDK. The iOS Simulator build also
+needs a Mac with Xcode and the Android SDK (set `ANDROID_HOME` or have
+`mobile/PresenterPal/local.properties` with `sdk.dir`). Pass `--skip-ios` to release
+without it.
 
 1. Create a [project access token](https://git.uwaterloo.ca/h74yang/cs346project/-/settings/access_tokens)
    with the `api` scope and Developer role. The Package Registry must be enabled.
@@ -19,7 +22,8 @@ or later, Node.js 22 or later with npm, and a Java 21 JDK.
    ```
 
 The script builds from the current Git commit, runs the extension and backend
-tests, and uploads the versioned extension ZIP, backend fat JAR, and `SHA256SUMS`
+tests, and uploads the versioned extension ZIP, backend fat JAR, iOS Simulator ZIP
+(`presenter-pal-ios-simulator-0.4.1.zip`), and `SHA256SUMS`
 to the project's Generic Package Registry. It then publishes `v0.4.1` on the
 [GitLab Releases page](https://git.uwaterloo.ca/h74yang/cs346project/-/releases).
 Local copies go under `build/releases/`. The backend JAR can be run with
@@ -36,6 +40,13 @@ Rerunning an already published version for the same commit prints its release
 URL. A version used for another commit is rejected. After an interrupted upload,
 rerun from the same commit with the same version. Each attempt uses a separate
 package version so a partial upload cannot affect a published release.
+
+The iOS ZIP is a Debug build of `PresenterPal.app` for an Apple Silicon iOS Simulator.
+Extract it, boot a simulator in Xcode, then run
+`xcrun simctl install booted PresenterPal.app` and
+`xcrun simctl launch booted com.presenterpal.app.PresenterPal`. It is not an IPA and
+cannot be installed on an iPhone; a device build needs Apple signing in Xcode. The
+Android APK is still built by hand (see below).
 
 ## Historical local builds
 
