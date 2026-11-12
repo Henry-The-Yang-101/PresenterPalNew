@@ -99,18 +99,22 @@ object LaserPointerWidget : PresenterWidget {
 private fun PointerBroadcast(state: FlashlightState, orientation: State<Orientation?>) {
     val pointer = LocalPointerControls.current
     val send by rememberUpdatedState(pointer.send)
-    // A new tracker per use: it anchors on the first reading, and a colour change must not re-anchor it.
+    // A new tracker per use: it anchors on the first reading, and a colour or size change must not re-anchor it.
     val tracker = remember(state.isOn) { PointerTracker() }
     if (state.isOn && pointer.enabled) {
         LaunchedEffect(tracker) {
             val throttle = PointerThrottle(keepAliveMillis = PointerRepeatMillis)
             val clock = TimeSource.Monotonic.markNow()
             var shownColor = state.color
+            var shownSize = state.dotSize
             while (true) {
                 val position = orientation.value?.let(tracker::position) ?: PointerPosition.Center
-                if (state.color != shownColor) { shownColor = state.color; throttle.reset() }
+                // Neither shows in the position, so resend at once rather than wait for the next repeat.
+                if (state.color != shownColor || state.dotSize != shownSize) {
+                    shownColor = state.color; shownSize = state.dotSize; throttle.reset()
+                }
                 if (throttle.shouldSend(position, clock.elapsedNow().inWholeMilliseconds)) {
-                    send(position.x, position.y, shownColor.color)
+                    send(position.x, position.y, shownColor.color, shownSize)
                 }
                 delay(PointerPollMillis)
             }
