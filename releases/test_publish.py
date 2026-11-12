@@ -4,10 +4,17 @@ from email.message import Message
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 from urllib.error import HTTPError
 
 import publish
+
+
+def write_zip(path, names):
+    with zipfile.ZipFile(path, "w") as archive:
+        for name in names:
+            archive.writestr(name, b"x")
 
 
 class PublishTests(unittest.TestCase):
@@ -65,3 +72,63 @@ class PublishTests(unittest.TestCase):
         with patch.object(gitlab, "request", return_value={"commit": {"id": "other"}}):
             with self.assertRaisesRegex(RuntimeError, "already points to another commit"):
                 gitlab.verify_tag("v0.4.1", "a" * 40)
+
+
+class IosSimulatorTests(unittest.TestCase):
+    def package(self, names):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "PresenterPal.app"
+            destination = Path(directory) / "ios.zip"
+            run = lambda command, check: write_zip(destination, names)
+            with patch.object(publish.subprocess, "run", side_effect=run) as ditto:
+                publish.package_ios_simulator(app, destination)
+            return ditto
+
+    def test_packaged_zip_keeps_the_app_folder_and_uses_ditto(self):
+        ditto = self.package(["PresenterPal.app/Info.plist", "PresenterPal.app/PresenterPal"])
+        self.assertEqual(ditto.call_args.args[0][:5], ["ditto", "-c", "-k", "--norsrc", "--keepParent"])
+
+    def test_zip_without_info_plist_or_with_appledouble_files_is_rejected(self):
+        for names in (["PresenterPal.app/PresenterPal"],
+                      ["PresenterPal.app/Info.plist", "PresenterPal.app/._PresenterPal"]):
+            with self.assertRaisesRegex(RuntimeError, "corrupt or missing Info.plist"):
+                self.package(names)
+
+    def test_build_runs_xcodebuild_for_the_simulator_without_signing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            (source / "mobile/PresenterPal").mkdir(parents=True)
+            destination = source / "ios.zip"
+            with patch.object(publish.shutil, "which", return_value="/usr/bin/xcodebuild"), \
+                    patch.object(publish, "ROOT", source), \
+                    patch.object(publish, "package_ios_simulator") as package, \
+                    patch.object(publish.subprocess, "run") as run:
+                publish.build_ios_simulator(source, destination, "0.4.2", {"ANDROID_HOME": "/sdk"})
+            command = run.call_args.args[0]
+            self.assertEqual(command[0], "xcodebuild")
+            for expected in ("iphonesimulator", "CODE_SIGNING_ALLOWED=NO", "MARKETING_VERSION=0.4.2"):
+                self.assertIn(expected, command)
+            package.assert_called_once_with(
+                source / "ios-build/Build/Products/Debug-iphonesimulator/PresenterPal.app", destination)
+
+    def test_build_needs_xcodebuild_and_an_android_sdk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            (source / "mobile/PresenterPal").mkdir(parents=True)
+            with patch.object(publish.shutil, "which", return_value=None):
+                with self.assertRaisesRegex(RuntimeError, "--skip-ios"):
+                    publish.build_ios_simulator(source, source / "ios.zip", "0.4.2", {})
+                with self.assertRaisesRegex(RuntimeError, "--skip-ios"):
+                    publish.build_assets("a" * 40, "0.4.2", source / "out")
+            with patch.object(publish.shutil, "which", return_value="/usr/bin/xcodebuild"), \
+                    patch.object(publish, "ROOT", source):
+                with self.assertRaisesRegex(RuntimeError, "ANDROID_HOME"):
+                    publish.build_ios_simulator(source, source / "ios.zip", "0.4.2", {})
+
+    def test_release_description_explains_the_ios_zip_only_when_it_is_attached(self):
+        sha = "a" * 40
+        plain = publish.release_description(sha, [Path("presenter-pal-extension-0.4.2.zip")])
+        self.assertNotIn("simctl", plain)
+        full = publish.release_description(sha, [Path("presenter-pal-ios-simulator-0.4.2.zip")])
+        self.assertIn("xcrun simctl install booted PresenterPal.app", full)
+        self.assertIn("not an IPA", full)
