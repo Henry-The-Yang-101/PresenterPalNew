@@ -23,14 +23,6 @@ test('active-slide identity agrees with navbar during overlapping slide transiti
   assert.equal(adapter.read(doc(3,[['a',3],['b',3]]),location),null);
   assert.equal(adapter.read(doc(3,[['old',2]]),location),null);
 });
-test('export targets the requested slide and retains the selected Google account',()=>{
-  const url=new URL(adapter.exportUrl(location,'slide-5'));
-  assert.equal(url.pathname,'/presentation/u/1/d/deck-123/export/svg');
-  assert.equal(url.searchParams.get('pageid'),'slide-5');
-  assert.equal(location.searchParams.get('slide'),'id.old');
-  assert.throws(()=>adapter.exportUrl(location,'../other'));
-});
-
 // Model the observed Closure button contract: activation happens on mouseup
 // after mousedown. A click alone does nothing. The player owns build/slide order.
 function nativePlayer() {

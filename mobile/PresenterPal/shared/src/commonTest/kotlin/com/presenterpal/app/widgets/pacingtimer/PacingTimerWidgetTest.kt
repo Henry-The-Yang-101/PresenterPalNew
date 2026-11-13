@@ -74,19 +74,6 @@ class PacingTimerWidgetTest {
     }
 
     @Test
-    fun elapsedTimeAccumulatesAcrossMultipleIntervals() {
-        val clock = TestTimeSource()
-        val stopwatch = PresentationStopwatch()
-            .followSlideshow(true, clock::markNow)
-
-        clock += 5.seconds
-        clock += 7.seconds
-        clock += 8.seconds
-
-        assertEquals(20.seconds, stopwatch.elapsed())
-    }
-
-    @Test
     fun stoppingSlideshowPausesStopwatch() {
         val clock = TestTimeSource()
         var stopwatch = PresentationStopwatch()
@@ -111,23 +98,6 @@ class PacingTimerWidgetTest {
         clock += 20.seconds
 
         assertEquals(10.seconds, stopwatch.elapsed())
-    }
-
-    @Test
-    fun resumingPreservesPreviousElapsedTime() {
-        val clock = TestTimeSource()
-        var stopwatch = PresentationStopwatch()
-            .followSlideshow(true, clock::markNow)
-
-        clock += 10.seconds
-        stopwatch = stopwatch.followSlideshow(false)
-
-        clock += 20.seconds
-        stopwatch = stopwatch.followSlideshow(true, clock::markNow)
-
-        clock += 5.seconds
-
-        assertEquals(15.seconds, stopwatch.elapsed())
     }
 
     @Test

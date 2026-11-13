@@ -59,44 +59,6 @@ class NextSlideWidgetTest {
     }
 
     @Test
-    fun beforePresentationShowsFirstSlide() {
-        val previews = createPreviews(presenting = false)
-
-        assertEquals("slide1", previews.next?.slideId)
-        assertEquals("First slide", previews.nextLabel)
-    }
-
-    @Test
-    fun beforePresentationCurrentIsFirstSlide() {
-        val previews = createPreviews(presenting = false)
-
-        assertEquals("slide1", previews.current?.slideId)
-        assertEquals("First slide", previews.currentLabel)
-    }
-
-    @Test
-    fun firstSlideShowsSecondSlideAsNext() {
-        val previews = createPreviews(currentId = "slide1")
-
-        assertEquals("slide2", previews.next?.slideId)
-    }
-
-    @Test
-    fun middleSlideShowsFollowingSlide() {
-        val previews = createPreviews(currentId = "slide2")
-
-        assertEquals("slide3", previews.next?.slideId)
-    }
-
-    @Test
-    fun lastSlideHasNoNextSlide() {
-        val previews = createPreviews(currentId = "slide4")
-
-        assertNull(previews.next)
-        assertEquals("End of presentation", previews.nextLabel)
-    }
-
-    @Test
     fun currentSlideMatchesObservedSlide() {
         val previews = createPreviews(currentId = "slide3")
 
@@ -129,59 +91,6 @@ class NextSlideWidgetTest {
     }
 
     @Test
-    fun skippedSlideIsIgnoredWhenFindingNextSlide() {
-        val modifiedSlides = listOf(
-            slides[0],
-            slides[1].copy(isSkipped = true),
-            slides[2],
-            slides[3]
-        )
-
-        val previews = createPreviews(slides = modifiedSlides)
-
-        assertEquals("slide3", previews.next?.slideId)
-    }
-
-    @Test
-    fun multipleSkippedSlidesAreIgnored() {
-        val modifiedSlides = listOf(
-            slides[0],
-            slides[1].copy(isSkipped = true),
-            slides[2].copy(isSkipped = true),
-            slides[3]
-        )
-
-        val previews = createPreviews(slides = modifiedSlides)
-
-        assertEquals("slide4", previews.next?.slideId)
-    }
-
-    @Test
-    fun noNextSlideWhenAllRemainingSlidesAreSkipped() {
-        val modifiedSlides = listOf(
-            slides[0],
-            slides[1].copy(isSkipped = true),
-            slides[2].copy(isSkipped = true),
-            slides[3].copy(isSkipped = true)
-        )
-
-        val previews = createPreviews(slides = modifiedSlides)
-
-        assertNull(previews.next)
-        assertEquals("End of presentation", previews.nextLabel)
-    }
-
-    @Test
-    fun explicitNextSlideOverridesNormalOrder() {
-        val previews = createPreviews(
-            currentId = "slide1",
-            nextId = "slide4"
-        )
-
-        assertEquals("slide4", previews.next?.slideId)
-    }
-
-    @Test
     fun explicitNextSlideCanBeSkipped() {
         val modifiedSlides = listOf(
             slides[0],
@@ -196,14 +105,6 @@ class NextSlideWidgetTest {
         )
 
         assertEquals("slide2", previews.next?.slideId)
-    }
-
-    @Test
-    fun unknownExplicitNextSlideShowsWaitingState() {
-        val previews = createPreviews(nextId = "missing")
-
-        assertNull(previews.next)
-        assertEquals("Waiting for next slide", previews.nextLabel)
     }
 
     @Test

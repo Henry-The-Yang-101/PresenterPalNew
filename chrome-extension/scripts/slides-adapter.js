@@ -56,15 +56,5 @@
     const Event = document.defaultView?.MouseEvent ?? MouseEvent;
     for (const type of ["mousedown", "mouseup", "click"]) button.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, view: document.defaultView, button: 0 }));
   }
-  function exportUrl(location, slideId) {
-    const deck = deckPath(location.pathname);
-    if (!deck || !idPattern.test(slideId)) throw new Error("Invalid slide");
-    const url = new URL(`${deck[1]}/export/svg`, location.origin);
-    url.searchParams.set("id", deck[2]);
-    url.searchParams.set("pageid", slideId);
-    const account = new URLSearchParams(location.search).get("authuser");
-    if (account) url.searchParams.set("authuser", account);
-    return url.href;
-  }
-  globalThis.PresenterSlides = { read, readPresentation, navigate, exportUrl, idPattern };
+  globalThis.PresenterSlides = { read, readPresentation, navigate, idPattern };
 })();

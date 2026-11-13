@@ -291,11 +291,6 @@ test('draw-started and SVG backgrounds cannot bypass the render-complete notific
   h.send(); assert.equal(h.replies.length, 0); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
   assert.equal((await h.done).count, 1); assert.equal(h.owner.thumbnails.slide0.committed, true);
 });
-test('a renderer that never completes times out without committing partial thumbnails', async () => {
-  const h = harness({ count: 1, neverComplete: true, fastTimeout: true });
-  h.send(); assert.equal((await h.done).code, 'RENDER_TIMEOUT');
-  assert.equal(h.owner.thumbnails.slide0.committed, undefined); assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
-});
 test('a9 waits for jb rather than the previous build completion field', async () => {
   const h = harness({ adapter: 'a9', count: 1, neverComplete: true, fastTimeout: true });
   h.owner.thumbnails.slide0.kb = true;

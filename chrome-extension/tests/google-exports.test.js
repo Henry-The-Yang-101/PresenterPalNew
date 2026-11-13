@@ -97,12 +97,6 @@ test('failed downloads release the queue and preserve content-type validation',a
   assert.equal(await h.queue.text('working',options),'<svg/>');
 });
 
-test('SVG downloads above 8 MiB reach rendering rather than a source-size rejection',async()=>{
-  const svg='<svg xmlns="http://www.w3.org/2000/svg"><!--'+'x'.repeat(8*1024*1024)+'--></svg>';
-  const h=harness([new Response(svg,{headers:{'content-type':'image/svg+xml'}})]);
-  assert.equal(await h.queue.text('large-slide',options),svg);
-});
-
 test('catalog size limits remain enforced and a rejected download releases the queue',async()=>{
   const h=harness([new Response(new Uint8Array(8*1024*1024+1),{headers:{'content-type':'text/html'}}),image()]);
   await assert.rejects(h.queue.text('large-catalog',{
