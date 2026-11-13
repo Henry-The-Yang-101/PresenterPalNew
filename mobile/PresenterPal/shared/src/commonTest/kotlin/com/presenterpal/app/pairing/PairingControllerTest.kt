@@ -1,5 +1,6 @@
 package com.presenterpal.app.pairing
 
+import com.presenterpal.app.ui.usesDarkTheme
 import com.presenterpal.app.events.VolumeEvent
 import com.presenterpal.app.events.handleVolume
 import com.presenterpal.app.notes.SlideNotes
@@ -215,22 +216,30 @@ class PairingControllerTest {
         val socket = backend.sockets.last()
         socket.presentation("presentation.start"); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
+        assertFalse(controller.state.value.usesDarkTheme)
         socket.emit("pairing.approved"); socket.emit("peer.status", peerConnected = true); runCurrent()
         assertFalse(controller.state.value.presentationStarted) // Being paired is not being in a slideshow.
+        assertFalse(controller.state.value.usesDarkTheme)
         socket.presentation("presentation.start"); runCurrent()
         assertTrue(controller.state.value.presentationStarted)
+        assertTrue(controller.state.value.usesDarkTheme)
         socket.presentation("presentation.state", mode = "presenting"); runCurrent()
         assertTrue(controller.state.value.presentationStarted)
+        assertTrue(controller.state.value.usesDarkTheme)
         socket.presentation("presentation.stop", seq = 2); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
+        assertFalse(controller.state.value.usesDarkTheme)
         socket.presentation("presentation.state", seq = 2, mode = "idle"); runCurrent()
         socket.presentation("presentation.start", seq = 1); runCurrent()
         assertFalse(controller.state.value.presentationStarted) // An older event cannot revive a stopped run.
+        assertFalse(controller.state.value.usesDarkTheme)
         socket.presentation("presentation.start", instance = "run-2"); runCurrent()
         socket.presentation("presentation.stop", instance = "run-1", seq = 99); runCurrent()
         assertTrue(controller.state.value.presentationStarted)
+        assertTrue(controller.state.value.usesDarkTheme)
         socket.presentation("presentation.state", instance = "run-2", seq = 2, mode = "idle"); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
+        assertFalse(controller.state.value.usesDarkTheme)
     }
 
     @Test
@@ -241,19 +250,24 @@ class PairingControllerTest {
         socket.emit("pairing.approved"); socket.emit("peer.status", peerConnected = true)
         socket.presentation("presentation.state", seq = 5, mode = "presenting"); runCurrent()
         assertTrue(controller.state.value.presentationStarted)
+        assertTrue(controller.state.value.usesDarkTheme)
         controller.setForeground(false); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
+        assertFalse(controller.state.value.usesDarkTheme)
         backend.readyState = "approved"
         controller.setForeground(true); runCurrent()
         val resumed = backend.sockets.last()
         resumed.emit("peer.status", peerConnected = true)
         resumed.presentation("presentation.state", seq = 5, mode = "presenting"); runCurrent()
         assertTrue(controller.state.value.presentationStarted) // Replayed snapshot, no new start event.
+        assertTrue(controller.state.value.usesDarkTheme)
         resumed.emit("peer.status", peerConnected = false); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
+        assertFalse(controller.state.value.usesDarkTheme)
         resumed.emit("peer.status", peerConnected = true)
         resumed.presentation("presentation.state", seq = 6, mode = "idle"); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
+        assertFalse(controller.state.value.usesDarkTheme)
     }
 
     @Test

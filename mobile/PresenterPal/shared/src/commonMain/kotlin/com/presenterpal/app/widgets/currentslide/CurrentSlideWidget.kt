@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreview
 import com.presenterpal.app.previews.SlidePreviewCard
-import com.presenterpal.app.ui.GlassInk
+import com.presenterpal.app.ui.PresenterInk
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
 
@@ -38,7 +38,7 @@ object CurrentSlideWidget : PresenterWidget {
         val number = current?.let { previews.deck.slides.indexOf(it) + 1 }
         Column(modifier.fillMaxSize().padding(if (size == WidgetSize.QUARTER) 4.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(previews.currentLabel + (number?.let { " · $it" } ?: ""), color = GlassInk, fontSize = 13.sp)
+            Text(previews.currentLabel + (number?.let { " · $it" } ?: ""), color = PresenterInk, fontSize = 13.sp)
             FittedSlide(current, Modifier.weight(1f).fillMaxWidth(), rotated = size == WidgetSize.FULL,
                 emptyLabel = if (previews.deck.slides.isEmpty()) "Waiting for slide previews"
                     else if (current == null) previews.currentLabel else "Waiting for preview")
@@ -50,7 +50,7 @@ object CurrentSlideWidget : PresenterWidget {
                     }
                 }
             }
-            if (size != WidgetSize.QUARTER) Text(previews.cacheLabel, color = GlassInk, fontSize = 11.sp)
+            if (size != WidgetSize.QUARTER) Text(previews.cacheLabel, color = PresenterInk, fontSize = 11.sp)
         }
     }
 }

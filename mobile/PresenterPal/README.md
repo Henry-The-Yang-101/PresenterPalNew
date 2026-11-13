@@ -78,7 +78,7 @@ persistent preset library across sessions or cold iOS launches.
 
 **Clear layout** in the three-dot menu asks for confirmation before clearing
 the current layout only. Connection and slideshow status stay at the top;
-**End session** is in the same menu. Slots have 8 dp outer spacing and gaps. A
+**End session** is in the same menu. Slots have 6 dp outer spacing and gaps. A
 three-quarter-height slot uses the existing half-size widget rendering in the
 larger area, preserving the shared widget-size contract.
 
@@ -207,3 +207,20 @@ Before a slideshow starts or while disconnected, thumbnails remain view-only.
 The extension resolves the current saved slide order and activates the native
 Google Slides picker, including explicitly selected skipped slides. This requires
 the updated backend's `slide.goto` support and a reloaded extension.
+
+### Appearance
+
+The phone uses the Stage design language: flat neutral surfaces, system sans-serif
+text, 7 dp panel corners, and a beige accent (`#EEB267`) shared by both palettes.
+Light surfaces use a darker related tone for text-only actions so labels remain
+readable. Pointer and pen colors still represent the selected drawing ink.
+
+Appearance follows the authenticated session, never the system theme. Pairing,
+approval, and the connected workspace before the slideshow starts use light mode.
+Dark mode requires an open workspace, an authenticated phone in the presenting
+phase, a connected desktop, and an observed active slideshow. Stop, disconnection,
+backgrounding, and session termination return to light; fresh presentation state
+restores dark after reconnect. A short palette transition preserves the workspace
+and its widget instances. Native system bars follow the same state.
+
+The source audit and verification limits are recorded in [DESIGN_AUDIT.md](DESIGN_AUDIT.md).

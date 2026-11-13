@@ -1,7 +1,16 @@
 package com.presenterpal.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.presenterpal.app.events.VolumeButtonSource
 
+import com.presenterpal.app.ui.PresenterTheme
+import com.presenterpal.app.ui.usesDarkTheme
+import com.presenterpal.app.ui.PanelShape
+import com.presenterpal.app.ui.PresenterInk
+import com.presenterpal.app.pairing.PairingViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import com.presenterpal.app.pairing.CredentialStore
@@ -14,14 +23,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,17 +39,19 @@ import kotlinx.coroutines.delay
 
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.key
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.offset
 
 data class VolumePopupMessage(val id: Long, val event: VolumeEvent, val slot: Int)
 
 @Composable
-fun App(store: CredentialStore, volumeButtons: VolumeButtonSource) {
-    MaterialTheme {
+fun App(store: CredentialStore, volumeButtons: VolumeButtonSource, onAppearanceChanged: (Boolean) -> Unit = {}) {
+    val model = viewModel { PairingViewModel(store) }
+    val state by model.controller.state.collectAsState()
+    val dark = state.usesDarkTheme
+    LaunchedEffect(dark) { onAppearanceChanged(dark) }
+    PresenterTheme(dark) {
         Box(modifier = Modifier.fillMaxSize()) {
-            PairingGate(store, volumeButtons)
+            PairingGate(model, volumeButtons)
 
             val messages = remember { mutableStateListOf<VolumePopupMessage>() }
             var currentSlot by remember { mutableStateOf(0) }
@@ -77,12 +86,12 @@ fun App(store: CredentialStore, volumeButtons: VolumeButtonSource) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant, PanelShape)
                                 .padding(24.dp)
                         ) {
                             Text(
                                 text = if (msg.event == VolumeEvent.UP) "Volume Up" else "Volume Down",
-                                color = Color.White,
+                                color = PresenterInk,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold
                             )

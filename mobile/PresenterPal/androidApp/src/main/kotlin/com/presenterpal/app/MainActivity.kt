@@ -9,7 +9,7 @@ import androidx.compose.ui.tooling.preview.Preview
 
 import android.graphics.Color
 import androidx.activity.SystemBarStyle
-import androidx.compose.material3.MaterialTheme
+import com.presenterpal.app.ui.PresenterTheme
 import com.presenterpal.app.harness.WidgetHarness
 
 import android.view.KeyEvent
@@ -21,14 +21,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
         val credentialStore = AndroidCredentialStore(applicationContext)
 
         setContent {
-            App(credentialStore, volumeButtons)
+            App(credentialStore, volumeButtons, onAppearanceChanged = { dark ->
+                val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                    else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            })
         }
     }
 
@@ -51,5 +55,5 @@ class MainActivity : ComponentActivity() {
 @Preview
 @Composable
 fun AppAndroidPreview() {
-    MaterialTheme { WidgetHarness() }
+    PresenterTheme(dark = false) { WidgetHarness() }
 }

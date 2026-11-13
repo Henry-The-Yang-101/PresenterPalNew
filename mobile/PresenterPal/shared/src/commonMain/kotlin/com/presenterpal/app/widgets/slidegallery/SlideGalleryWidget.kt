@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreviewCard
-import com.presenterpal.app.ui.GlassInk
+import com.presenterpal.app.ui.PresenterInk
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
 
@@ -37,10 +37,10 @@ object SlideGalleryWidget : PresenterWidget {
         val deckId = previews.deck.deckId
         val canJump = controls.enabled && previews.presenting && deckId != null
         Column(modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(previews.cacheLabel, color = GlassInk, fontSize = 12.sp)
+            Text(previews.cacheLabel, color = PresenterInk, fontSize = 12.sp)
             if (previews.deck.slides.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("Open a deck in Google Slides to load previews.", color = GlassInk, fontSize = 13.sp)
+                    Text("Open a deck in Google Slides to load previews.", color = PresenterInk, fontSize = 13.sp)
                 }
             } else {
                 LazyVerticalGrid(
@@ -56,7 +56,7 @@ object SlideGalleryWidget : PresenterWidget {
                         }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             SlidePreviewCard(slide, Modifier.fillMaxWidth().aspectRatio(slide.aspectRatio),
                                 description = "Slide ${index + 1}", selected = slide.slideId == previews.currentSlideId)
-                            Text("${index + 1}", color = GlassInk, fontSize = 11.sp)
+                            Text("${index + 1}", color = PresenterInk, fontSize = 11.sp)
                         }
                     }
                 }

@@ -1,5 +1,6 @@
 package com.presenterpal.app.previews
 
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,9 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.presenterpal.app.ui.PanelShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -42,11 +44,11 @@ fun SlidePreviewCard(
             value = image?.let { withContext(Dispatchers.Default) { it.bytes.decodeToImageBitmap() } }
         }
     }
-    val shape = RoundedCornerShape(8.dp)
+    val shape = PanelShape
     Box(
-        modifier.clip(shape).background(Color.White)
+        modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
             .border(if (selected) 2.dp else 1.dp,
-                if (selected) Color(0xFF2563EB) else Color.LightGray, shape),
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape),
         contentAlignment = Alignment.Center,
     ) {
         val decoded = bitmap
@@ -54,7 +56,7 @@ fun SlidePreviewCard(
             Image(decoded, contentDescription = description, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
             Text(if (image != null) "Loading preview…" else emptyLabel,
-                color = Color.Gray, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
+                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
         }
         if (slide?.isSkipped == true) {
             Text("Skipped", color = Color.White, fontSize = 10.sp,

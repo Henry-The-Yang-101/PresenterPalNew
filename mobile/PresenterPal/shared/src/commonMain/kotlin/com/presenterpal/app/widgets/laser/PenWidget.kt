@@ -1,5 +1,7 @@
 package com.presenterpal.app.widgets.laser
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -17,11 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,7 +36,7 @@ import com.composables.icons.lucide.Eraser
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.X
-import com.presenterpal.app.ui.GlassInk
+import com.presenterpal.app.ui.PresenterInk
 import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.laser.orientation.rememberOrientation
@@ -111,16 +111,16 @@ internal fun PenWidget(
                     strokeId = null
                     tracker.recenter(reading())
                     throttle.reset()
-                }) { Icon(Lucide.Crosshair, null, Modifier.size(22.dp), tint = GlassInk) }
+                }) { Icon(Lucide.Crosshair, null, Modifier.size(22.dp), tint = PresenterInk) }
                 RoundIconButton("Erase all", enabled = target != null, onClick = {
                     strokeId = null
                     target?.let(pen.erase)
-                }) { Icon(Lucide.Eraser, null, Modifier.size(22.dp), tint = GlassInk) }
+                }) { Icon(Lucide.Eraser, null, Modifier.size(22.dp), tint = PresenterInk) }
                 if (target?.colorSupported == true) {
                     RoundIconButton(if (pickerOpen) "Close pen colors" else "Choose pen color", onClick = {
                         strokeId = null
                         pickerOpen = !pickerOpen
-                    }) { Icon(if (pickerOpen) Lucide.X else Lucide.Palette, null, Modifier.size(22.dp), tint = GlassInk) }
+                    }) { Icon(if (pickerOpen) Lucide.X else Lucide.Palette, null, Modifier.size(22.dp), tint = PresenterInk) }
                 }
             }
         }
@@ -153,7 +153,7 @@ internal fun PenWidget(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Pen(writing, target != null, penColor.color, Modifier.fillMaxHeight(0.78f))
             }
-            Text(label, color = GlassInk.copy(alpha = 0.7f))
+            Text(label, color = PresenterInk.copy(alpha = 0.7f))
         }
     }
 }
