@@ -3,6 +3,7 @@ package com.presenterpal.app.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -110,6 +111,8 @@ fun PresenterTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) = TextButton(onClick, modifier, enabled, shape = PanelShape,
-    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.secondary), content = content)
+    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.secondary),
+    contentPadding = contentPadding, content = content)

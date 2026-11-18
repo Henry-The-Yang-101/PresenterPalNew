@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -133,7 +134,7 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
 private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
     onCancel: () -> Unit, onRetry: () -> Unit, onForget: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
-    var showHelp by rememberSaveable { mutableStateOf(false) }
+    var showHelp by rememberSaveable(state.phase) { mutableStateOf(false) }
     var forgetConfirmation by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
@@ -142,6 +143,11 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
     val canSubmit = canPair && code.length == PairingCodeLength
     val waitingForApproval = state.phase == PairingPhase.WAITING_APPROVAL
     val reconnecting = state.phase == PairingPhase.RECONNECTING
+    val helpMessage = when {
+        !state.hasCredential -> "Open Presenter Pal in the Google Slides toolbar on your computer."
+        waitingForApproval -> "Match this phrase with the one in Chrome, then approve your phone there."
+        else -> null
+    }
 
     fun submitCode() {
         if (canSubmit) {
@@ -162,19 +168,26 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                     color = PresenterInk,
                     style = typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.35).sp),
                 )
-                if (!state.hasCredential) {
+                if (helpMessage != null) {
                     IconButton(
                         onClick = {
                             focusManager.clearFocus()
                             showHelp = true
                         },
-                        enabled = canPair,
+                        enabled = !state.busy,
                         modifier = Modifier.semantics { contentDescription = "Pairing help" },
                     ) {
-                        Text(
-                            "?", Modifier.clearAndSetSemantics {},
-                            color = colors.secondary, style = typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        )
+                        Box(
+                            Modifier.size(32.dp).background(colors.secondaryContainer, CircleShape)
+                                .border(1.dp, colors.outline, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "?", Modifier.clearAndSetSemantics {},
+                                color = colors.secondary,
+                                style = typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+                            )
+                        }
                     }
                 }
             }
@@ -192,13 +205,6 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                     fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
                 ),
             )
-            if (waitingForApproval) {
-                Text(
-                    "Match this phrase with the one in Chrome, then approve your phone there.",
-                    Modifier.padding(top = 12.dp).widthIn(max = 272.dp),
-                    color = colors.onSurfaceVariant, style = typography.bodyLarge.copy(letterSpacing = 0.sp),
-                )
-            }
             if (state.hasCredential) {
                 if (waitingForApproval && state.matchingPhrase.isNotEmpty()) {
                     PresenterPanel(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.CenterStart) {
@@ -242,16 +248,18 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                     PresenterTextButton(onClick = onRetry, enabled = !state.busy) { Text("Retry connection") }
                     PresenterTextButton(onClick = { forgetConfirmation = true }, enabled = !state.busy) { Text("Use another code") }
                 } else {
-                    PresenterTextButton(onClick = onCancel, enabled = !state.busy) { Text("Cancel pairing") }
+                    PresenterTextButton(
+                        onClick = onCancel, enabled = !state.busy, contentPadding = PaddingValues(vertical = 8.dp),
+                    ) { Text("Cancel pairing") }
                 }
             }
         }
     }
-    if (showHelp && !state.hasCredential) {
+    if (showHelp && helpMessage != null) {
         AlertDialog(
             onDismissRequest = { showHelp = false },
             title = { Text("Pairing help") },
-            text = { Text("Open Presenter Pal in the Google Slides toolbar on your computer.") },
+            text = { Text(helpMessage) },
             confirmButton = { PresenterTextButton(onClick = { showHelp = false }) { Text("Close") } },
         )
     }
