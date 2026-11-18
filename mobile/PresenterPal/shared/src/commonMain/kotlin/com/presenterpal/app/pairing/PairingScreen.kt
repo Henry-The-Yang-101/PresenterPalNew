@@ -27,6 +27,7 @@ import com.presenterpal.app.notes.LocalSpeakerNotes
 import com.presenterpal.app.notes.SpeakerNotes
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreviews
+import com.presenterpal.app.settings.LocalSettings
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.ui.GlassPanel
 import com.presenterpal.app.ui.glassBackdrop
@@ -103,6 +104,9 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
                             TextButton(onClick = controller::forgetLocally, enabled = !state.busy) { Text("Forget pairing") }
                         }
                         if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = GlassInk,
+                            style = MaterialTheme.typography.bodySmall)
+                        val settingsWarning = LocalSettings.current.storageWarning
+                        if (settingsWarning.isNotEmpty()) Text(settingsWarning, color = GlassInk,
                             style = MaterialTheme.typography.bodySmall)
                     }
                 })

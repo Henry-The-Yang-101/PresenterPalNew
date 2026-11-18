@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.*
+import com.presenterpal.app.settings.LocalSettings
 import com.presenterpal.app.ui.AccentGreen
 import com.presenterpal.app.ui.GlassInk
 import com.presenterpal.app.ui.GlassPanel
@@ -44,7 +45,32 @@ fun PresentationWorkspace(
     status: @Composable () -> Unit,
     widgets: List<PresenterWidget> = allWidgets,
 ) {
-    val state = rememberSaveable(saver = PresentationLayoutState.Saver) { PresentationLayoutState() }
+    val settings = LocalSettings.current
+    // Wait for the off-thread settings load so an existing layout skips LayoutPicker without flashing.
+    if (!settings.loaded) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { status() }
+            }
+            Box(Modifier.weight(1f))
+        }
+        return
+    }
+    val state = rememberSaveable(
+        settings,
+        saver = PresentationLayoutState.saver(
+            onSelectLayout = settings::selectLayout,
+            onAssignSlot = settings::assignSlot,
+            onClearLayout = settings::clearLayout,
+        ),
+    ) {
+        PresentationLayoutState(
+            initial = settings.current.layout,
+            onSelectLayout = settings::selectLayout,
+            onAssignSlot = settings::assignSlot,
+            onClearLayout = settings::clearLayout,
+        )
+    }
     var clearConfirmation by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var editingLayout by rememberSaveable { mutableStateOf(false) }

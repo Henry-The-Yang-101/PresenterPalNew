@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.StickyNote
 import com.presenterpal.app.notes.LocalSpeakerNotes
+import com.presenterpal.app.settings.LocalSettings
+import com.presenterpal.app.settings.MaxSpeakerNotesScale
+import com.presenterpal.app.settings.MinSpeakerNotesScale
 import com.presenterpal.app.ui.AccentYellow
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
@@ -37,7 +40,10 @@ object SpeakerNotesWidget : PresenterWidget {
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
-        val fontSizeMultipliers = remember { mutableStateMapOf<WidgetSize, Float>() }
+        val settings = LocalSettings.current
+        val fontSizeMultipliers = remember(settings) {
+            mutableStateMapOf<WidgetSize, Float>().apply { putAll(settings.current.speakerNotesScale) }
+        }
         val fontSizeMultiplier = fontSizeMultipliers[size] ?: 1f
         val controls = LocalSlideControls.current
         
@@ -82,7 +88,9 @@ object SpeakerNotesWidget : PresenterWidget {
                                     val zoom = event.calculateZoom()
                                     if (zoom != 1f) {
                                         val currentZoom = fontSizeMultipliers[size] ?: 1f
-                                        fontSizeMultipliers[size] = (currentZoom * zoom).coerceIn(0.5f, 4f)
+                                        val updated = (currentZoom * zoom).coerceIn(MinSpeakerNotesScale, MaxSpeakerNotesScale)
+                                        fontSizeMultipliers[size] = updated
+                                        settings.setSpeakerNotesScale(size, updated)
                                         event.changes.forEach { it.consume() }
                                     }
                                 }
