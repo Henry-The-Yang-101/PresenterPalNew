@@ -19,6 +19,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -180,20 +183,31 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
             contentPadding = PaddingValues(horizontal = 54.dp, vertical = 16.dp), pageSpacing = 16.dp) { page ->
             val layout = presentationLayouts[page % count]
             val highlighted = page == pager.currentPage
+            val selection = if (highlighted) {
+                Modifier.clickable(
+                    enabled = !pager.isScrollInProgress,
+                    role = Role.Button,
+                    onClickLabel = "Open layout",
+                    onClick = { state.select(layout) },
+                ).semantics { contentDescription = layout.name }
+            } else Modifier
             Column(Modifier.fillMaxSize().widthIn(max = 420.dp)
                 .clip(PanelShape).background(MaterialTheme.colorScheme.surface)
                 .border(if (highlighted) 2.dp else 1.dp, if (highlighted) PresenterAccent else MaterialTheme.colorScheme.outlineVariant, PanelShape)
+                .then(selection)
                 .padding(12.dp), verticalArrangement = Arrangement.spacedBy(PanelGap)) {
                 layout.slots.forEachIndexed { index, slot ->
                     Box(Modifier.weight(slot.quarters.toFloat()).fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surfaceVariant, PanelShape)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, PanelShape), contentAlignment = Alignment.Center) {
-                        Text("${index + 1}", color = MutedInk, style = MaterialTheme.typography.titleMedium)
+                        Text("${index + 1}", Modifier.clearAndSetSemantics {},
+                            color = MutedInk, style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }, enabled = !pager.isScrollInProgress) {
                 Icon(Lucide.ChevronLeft, "Previous layout", tint = PresenterInk)
             }
@@ -205,11 +219,6 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
             IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, enabled = !pager.isScrollInProgress) {
                 Icon(Lucide.ChevronRight, "Next layout", tint = PresenterInk)
             }
-        }
-        Button(onClick = { state.select(selected) }, shape = PanelShape, enabled = !pager.isScrollInProgress,
-            modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = PresenterAccent, contentColor = MaterialTheme.colorScheme.onPrimary)) {
-            Text("Use this layout", style = MaterialTheme.typography.titleSmall)
         }
     }
 }

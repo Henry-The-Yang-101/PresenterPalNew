@@ -61,7 +61,7 @@ The shared implementation is in `shared/src/commonMain/kotlin/com/presenterpal/a
 After pairing approval, swipe the horizontal filmstrip or use its arrows to cycle
 through eight layouts: full screen, equal halves, half/quarter/quarter,
 quarter/three-quarters, three-quarters/quarter, quarter/half/quarter,
-quarter/quarter/half, and four equal quarters. Tap **Use this layout** to open it.
+quarter/quarter/half, and four equal quarters. Tap the highlighted preview to open it.
 New layouts have empty slots; tap **Add widget** to choose a supported widget.
 Open the three-dot menu and choose **Edit layout** to reveal each widget’s red
 remove button at the top left and replace button at the top right. Tap **Done**
