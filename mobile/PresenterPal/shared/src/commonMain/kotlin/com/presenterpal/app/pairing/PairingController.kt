@@ -285,7 +285,7 @@ class PairingController(
                     credential = current.copy(approved = false)
                     saveCredential()
                     update { copy(phase = PairingPhase.WAITING_APPROVAL, presentationOpen = false,
-                        desktopConnected = false, presentationStarted = false, observedSlide = null, message = "Compare the phrase and approve this phone in Chrome.") }
+                        desktopConnected = false, presentationStarted = false, observedSlide = null, message = "Waiting for approval") }
                 }
             }
             "pairing.approved" -> approve()
