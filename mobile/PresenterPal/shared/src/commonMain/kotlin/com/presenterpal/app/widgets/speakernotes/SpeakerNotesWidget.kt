@@ -4,7 +4,10 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
-import com.presenterpal.app.ui.PanelShape
+import com.presenterpal.app.ui.*
+import com.presenterpal.app.widgets.core.LocalPresentationInteraction
+import androidx.compose.material3.Icon
+import com.composables.icons.lucide.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +35,8 @@ object SpeakerNotesWidget : PresenterWidget {
         val fontSizeMultipliers = remember { mutableStateMapOf<WidgetSize, Float>() }
         val fontSizeMultiplier = fontSizeMultipliers[size] ?: 1f
         val controls = LocalSlideControls.current
+        val feedback = LocalPresenterFeedback.current
+        val interactive = LocalPresentationInteraction.current
         
         val baseFontSize = 18.sp
         val live = LocalSpeakerNotes.current
@@ -96,13 +101,13 @@ object SpeakerNotesWidget : PresenterWidget {
                     )
 
                     Button(
-                        onClick = if (speakerNotes.presenting) controls.previous else ({ browsed = speakerNotes.browse(-1) }),
-                        enabled = if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowsePrevious,
+                        onClick = if (speakerNotes.presenting) controls.previous else ({ feedback.haptic(HapticCue.Selection); browsed = speakerNotes.browse(-1) }),
+                        enabled = interactive && (if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowsePrevious),
                         colors = navButtonColors, shape = PanelShape,
                         contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.width(88.dp).semantics { contentDescription = "Previous slide" }
                     ) {
-                        Text("<", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Icon(Lucide.ChevronLeft, null)
                     }
 
                     Text(
@@ -113,13 +118,13 @@ object SpeakerNotesWidget : PresenterWidget {
                     )
 
                     Button(
-                        onClick = if (speakerNotes.presenting) controls.next else ({ browsed = speakerNotes.browse(1) }),
-                        enabled = if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowseNext,
+                        onClick = if (speakerNotes.presenting) controls.next else ({ feedback.haptic(HapticCue.Selection); browsed = speakerNotes.browse(1) }),
+                        enabled = interactive && (if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowseNext),
                         colors = navButtonColors, shape = PanelShape,
                         contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.width(88.dp).semantics { contentDescription = "Next slide" }
                     ) {
-                        Text(">", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Icon(Lucide.ChevronRight, null)
                     }
                 }
             }

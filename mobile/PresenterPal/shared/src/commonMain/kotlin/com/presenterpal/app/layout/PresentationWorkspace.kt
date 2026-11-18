@@ -1,6 +1,17 @@
 package com.presenterpal.app.layout
 
-import com.presenterpal.app.ui.PresenterTextButton
+import com.presenterpal.app.ui.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.graphicsLayer
+import com.presenterpal.app.events.BindVolumeButtons
+import com.presenterpal.app.events.VolumeButtonSource
+import com.presenterpal.app.widgets.core.LocalSlideControls
+import com.presenterpal.app.widgets.core.LocalPointerControls
+import com.presenterpal.app.widgets.core.LocalPresentationInteraction
+import com.presenterpal.app.widgets.laser.LocalPointerSession
+import com.presenterpal.app.widgets.laser.PointerSession
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +46,7 @@ import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.allWidgets
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.drop
 
 private val MutedInk: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 private val DialogSurface: Color @Composable get() = MaterialTheme.colorScheme.surface
@@ -47,8 +59,11 @@ fun PresentationWorkspace(
     onEndSession: () -> Unit,
     canEndSession: Boolean,
     status: @Composable () -> Unit,
+    volumeButtons: VolumeButtonSource,
     widgets: List<PresenterWidget> = allWidgets,
 ) {
+    val feedback = LocalPresenterFeedback.current
+    val reducedMotion = LocalReducedMotion.current
     val state = rememberSaveable(saver = PresentationLayoutState.Saver) { PresentationLayoutState() }
     var clearConfirmation by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -57,6 +72,26 @@ fun PresentationWorkspace(
     val layout = state.selectedLayout
     val assignments = layout?.let(state::widgetsFor).orEmpty()
 
+    val picker = remember { MutableTransitionState(state.choosingLayout) }
+    picker.targetState = state.choosingLayout
+    val workspaceAlpha by animateFloatAsState(if (state.choosingLayout) 0f else 1f, tween(180), label = "Workspace visibility")
+    val controlsActive = layout != null && !editingLayout && !picker.currentState && !picker.targetState &&
+        editingSlot == null && !menuOpen && !clearConfirmation
+    val slides = LocalSlideControls.current
+    val pointer = LocalPointerControls.current
+    val pen = LocalPenControls.current
+    val session = remember { PointerSession() }
+    val gatedSlides = slides.copy(enabled = slides.enabled && controlsActive)
+    BindVolumeButtons(volumeButtons, gatedSlides)
+    PresenterBackHandler(editingLayout || (state.choosingLayout && layout != null)) {
+        feedback.haptic()
+        if (editingLayout) editingLayout = false else state.closePicker()
+    }
+    CompositionLocalProvider(LocalSlideControls provides gatedSlides,
+        LocalPointerControls provides pointer.copy(enabled = pointer.enabled && controlsActive,
+            unavailableReason = if (!controlsActive) "Controls paused while editing" else pointer.unavailableReason),
+        LocalPenControls provides if (controlsActive) pen else pen.copy(target = null),
+        LocalPresentationInteraction provides controlsActive, LocalPointerSession provides session) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { status() }
@@ -65,35 +100,35 @@ fun PresentationWorkspace(
                     Text("Done", color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.titleSmall)
                 }
             } else Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Lucide.EllipsisVertical, "Layout and session options", tint = PresenterInk) }
+                PresenterIconButton(onClick = { menuOpen = true }) { Icon(Lucide.EllipsisVertical, "Layout and session options", tint = PresenterInk) }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
                     containerColor = DialogSurface, shape = PanelShape) {
                     if (!state.choosingLayout && layout != null) {
                         DropdownMenuItem(text = { Text("Edit layout", color = PresenterInk) },
                             leadingIcon = { Icon(Lucide.Pencil, null, tint = MutedInk) },
-                            onClick = { menuOpen = false; editingLayout = true })
+                            onClick = { feedback.haptic(); menuOpen = false; editingLayout = true })
                         DropdownMenuItem(text = { Text("Change layout", color = PresenterInk) },
                             leadingIcon = { Icon(Lucide.PanelsTopLeft, null, tint = MutedInk) },
-                            onClick = { menuOpen = false; state.showPicker() })
+                            onClick = { feedback.haptic(); menuOpen = false; state.showPicker() })
                         val canClear = assignments.any { it != null }
                         DropdownMenuItem(text = { Text("Clear layout", color = if (canClear) DestructiveInk else MutedInk.copy(alpha = .4f)) },
                             leadingIcon = { Icon(Lucide.Trash2, null, tint = if (canClear) DestructiveInk else MutedInk.copy(alpha = .4f)) },
-                            enabled = canClear, onClick = { menuOpen = false; clearConfirmation = true })
+                            enabled = canClear, onClick = { feedback.haptic(); menuOpen = false; clearConfirmation = true })
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                     DropdownMenuItem(text = { Text("End session", color = if (canEndSession) PresenterInk else MutedInk) },
                         leadingIcon = { Icon(Lucide.LogOut, null, tint = MutedInk) }, enabled = canEndSession,
-                        onClick = { menuOpen = false; onEndSession() })
+                        onClick = { feedback.haptic(); menuOpen = false; onEndSession() })
                 }
             }
         }
         Box(Modifier.weight(1f)) {
             // Keep the current widgets' local UI state alive while browsing the picker.
             // Unplaced content is also excluded from hit testing and accessibility.
-            if (layout != null) Column(Modifier.fillMaxSize().layout { measurable, constraints ->
+            if (layout != null) Column(Modifier.fillMaxSize().graphicsLayer { alpha = workspaceAlpha }.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) {
-                    if (!state.choosingLayout) placeable.placeRelative(0, 0)
+                    if (workspaceAlpha > 0f) placeable.placeRelative(0, 0)
                 }
             }) {
                 Text(if (editingLayout) "Editing · ${layout.name}" else layout.name,
@@ -106,37 +141,33 @@ fun PresentationWorkspace(
                         PresenterPanel(Modifier.weight(slot.quarters.toFloat()).fillMaxWidth()) {
                             if (widget == null) {
                                 Column(Modifier.fillMaxSize().clickable(role = Role.Button,
-                                    onClickLabel = "Choose widget for slot ${index + 1}", onClick = { editingSlot = index }),
+                                    onClickLabel = "Choose widget for slot ${index + 1}", onClick = { feedback.haptic(); editingSlot = index }),
                                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(Lucide.Plus, null, Modifier.size(24.dp), tint = MutedInk)
                                     Spacer(Modifier.height(4.dp))
                                     Text("Add widget", color = PresenterInk, style = MaterialTheme.typography.titleSmall)
                                 }
                             } else {
-                                Column(Modifier.fillMaxSize()) {
-                                    if (editingLayout) {
-                                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(onClick = { state.assign(index, null) }) {
+                                Box(Modifier.fillMaxSize()) {
+                                    // Keep exactly one instance, with fixed bounds, throughout edit-mode transitions.
+                                    key(layout.id, index, widget.id) {
+                                        widget.Content(slot.widgetSize, Modifier.fillMaxSize())
+                                    }
+                                    androidx.compose.animation.AnimatedVisibility(editingLayout, enter = fadeIn(tween(140)), exit = fadeOut(tween(110))) {
+                                        Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = .94f))
+                                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                                            .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            PresenterIconButton(onClick = { state.assign(index, null) }, cue = HapticCue.Warning) {
                                                 Box(Modifier.size(28.dp).background(RemoveRed, CircleShape), contentAlignment = Alignment.Center) {
                                                     Icon(Lucide.Minus, "Remove ${widget.displayName} from slot ${index + 1}", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
                                                 }
                                             }
                                             Text(widget.displayName, Modifier.weight(1f), color = PresenterInk,
-                                                style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                                                style = MaterialTheme.typography.titleSmall, maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                                            IconButton(onClick = { editingSlot = index }) {
-                                                Box(Modifier.size(32.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
-                                                    Icon(Lucide.ArrowLeftRight, "Change widget in slot ${index + 1}", Modifier.size(18.dp), tint = PresenterInk)
-                                                }
+                                            PresenterIconButton(onClick = { editingSlot = index }) {
+                                                Icon(Lucide.ArrowLeftRight, "Change widget in slot ${index + 1}", tint = PresenterInk)
                                             }
-                                        }
-                                    }
-                                    // Identity changes dispose the old widget's local UI state.
-                                    key(layout.id, index, widget.id) {
-                                        val pen = LocalPenControls.current
-                                        CompositionLocalProvider(LocalPenControls provides
-                                            if (editingLayout || state.choosingLayout) pen.copy(target = null) else pen) {
-                                            widget.Content(slot.widgetSize, Modifier.weight(1f).fillMaxWidth())
                                         }
                                     }
                                 }
@@ -145,9 +176,15 @@ fun PresentationWorkspace(
                     }
                 }
             }
-            if (state.choosingLayout) LayoutPicker(state, Modifier.fillMaxSize())
+            androidx.compose.animation.AnimatedVisibility(picker, enter = fadeIn(tween(180)) + if (reducedMotion) EnterTransition.None else
+                slideInVertically(tween(200, easing = LinearOutSlowInEasing)) { it / 32 },
+                exit = fadeOut(tween(140))) {
+                LayoutPicker(state, Modifier.fillMaxSize())
+            }
         }
     }
+
+    } // Gated presentation controls
 
     if (clearConfirmation) AlertDialog(
         onDismissRequest = { clearConfirmation = false }, containerColor = DialogSurface,
@@ -160,13 +197,14 @@ fun PresentationWorkspace(
 
     editingSlot?.let { index ->
         if (layout != null) WidgetPicker(index, widgets.filter { layout.slots[index].widgetSize in it.supportedSizes },
-            assignments[index], onSelect = { state.assign(index, it); editingSlot = null },
+            assignments[index], onSelect = { feedback.haptic(HapticCue.Selection); state.assign(index, it); editingSlot = null },
             onDismiss = { editingSlot = null })
     }
 }
 
 @Composable
 private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
+    val feedback = LocalPresenterFeedback.current
     // A large middle offset permits continuous swiping in either direction, including last -> first.
     val count = presentationLayouts.size
     val start = Int.MAX_VALUE / 2 - (Int.MAX_VALUE / 2 % count)
@@ -174,10 +212,13 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
         pageCount = { Int.MAX_VALUE })
     val scope = rememberCoroutineScope()
     val selected = presentationLayouts[pager.currentPage % count]
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.drop(1).collect { feedback.haptic(HapticCue.Selection) }
+    }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Choose presenting view", Modifier.weight(1f), color = PresenterInk, style = MaterialTheme.typography.headlineSmall)
-            if (state.selectedLayout != null) IconButton(onClick = state::closePicker) { Icon(Lucide.X, "Back to current layout", tint = PresenterInk) }
+            if (state.selectedLayout != null) PresenterIconButton(onClick = state::closePicker) { Icon(Lucide.X, "Back to current layout", tint = PresenterInk) }
         }
         HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 54.dp, vertical = 16.dp), pageSpacing = 16.dp) { page ->
@@ -185,10 +226,10 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
             val highlighted = page == pager.currentPage
             val selection = if (highlighted) {
                 Modifier.clickable(
-                    enabled = !pager.isScrollInProgress,
+                    enabled = state.choosingLayout && !pager.isScrollInProgress,
                     role = Role.Button,
                     onClickLabel = "Open layout",
-                    onClick = { state.select(layout) },
+                    onClick = { feedback.haptic(HapticCue.Selection); state.select(layout) },
                 ).semantics { contentDescription = layout.name }
             } else Modifier
             Column(Modifier.fillMaxSize().widthIn(max = 420.dp)
@@ -208,7 +249,7 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
         }
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }, enabled = !pager.isScrollInProgress) {
+            PresenterIconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }, enabled = !pager.isScrollInProgress) {
                 Icon(Lucide.ChevronLeft, "Previous layout", tint = PresenterInk)
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -216,7 +257,7 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
                 Text("${pager.currentPage % count + 1} of $count · ${selected.slots.size} ${if (selected.slots.size == 1) "slot" else "slots"}",
                     color = MutedInk, style = MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, enabled = !pager.isScrollInProgress) {
+            PresenterIconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, enabled = !pager.isScrollInProgress) {
                 Icon(Lucide.ChevronRight, "Next layout", tint = PresenterInk)
             }
         }

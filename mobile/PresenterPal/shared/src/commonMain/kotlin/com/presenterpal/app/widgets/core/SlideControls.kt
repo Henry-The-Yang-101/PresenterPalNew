@@ -11,3 +11,6 @@ data class SlideControls(
 )
 
 val LocalSlideControls = staticCompositionLocalOf { SlideControls() }
+
+/** False while choosing/editing layouts or while a workspace modal owns input. */
+val LocalPresentationInteraction = staticCompositionLocalOf { true }

@@ -22,7 +22,8 @@ val PanelGap = 6.dp
 
 /** Pairing and a live desktop alone do not imply an active slideshow. */
 val PairingState.usesDarkTheme: Boolean
-    get() = presentationOpen && phase == PairingPhase.PRESENTING && desktopConnected && presentationStarted
+    get() = presentationOpen && ((phase == PairingPhase.PRESENTING && desktopConnected && presentationStarted) ||
+        (connectionInterrupted && lastPresentationStarted))
 
 internal val PresenterLightColors = lightColorScheme(
     primary = PresenterAccent, onPrimary = Color(0xFF2C1C09),
@@ -112,7 +113,11 @@ fun PresenterTextButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding,
+    cue: HapticCue = HapticCue.Light,
     content: @Composable RowScope.() -> Unit,
-) = TextButton(onClick, modifier, enabled, shape = PanelShape,
+) {
+    val feedback = LocalPresenterFeedback.current
+    TextButton({ feedback.haptic(cue); onClick() }, modifier, enabled, shape = PanelShape,
     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.secondary),
     contentPadding = contentPadding, content = content)
+}

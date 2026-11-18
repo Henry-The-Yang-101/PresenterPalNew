@@ -112,7 +112,7 @@ class NextSlideWidgetTest {
         assertNull(previews.current)
         assertNull(previews.next)
         assertEquals(
-            "Waiting for slide previews",
+            "Waiting for slides",
             previews.cacheLabel
         )
     }
@@ -282,7 +282,7 @@ class NextSlideWidgetTest {
 
         assertEquals(0, deck.readyCount)
         assertEquals(4, deck.slides.size)
-        assertEquals("0 of 4 previews cached", previews.cacheLabel)
+        assertEquals("Loading slides · 0 of 4", previews.cacheLabel)
         assertTrue(deck.slides.none { it.image != null })
         assertFalse(deck.slides.isEmpty())
     }

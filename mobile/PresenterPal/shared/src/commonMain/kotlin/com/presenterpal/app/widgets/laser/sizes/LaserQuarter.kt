@@ -1,7 +1,11 @@
 package com.presenterpal.app.widgets.laser.sizes
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import com.presenterpal.app.ui.PresenterBackHandler
+import com.presenterpal.app.ui.LocalPresenterFeedback
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -18,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.dp
 import com.presenterpal.app.widgets.laser.ColorPickerOverlay
@@ -29,17 +32,19 @@ import com.presenterpal.app.widgets.laser.flashlightToggle
 
 /** Quarter slot: a sideways flashlight and a palette button; the picker is compact to fit the short slot. */
 @Composable
-fun LaserQuarter(state: FlashlightState, modifier: Modifier = Modifier) {
+fun LaserQuarter(state: FlashlightState, modifier: Modifier = Modifier, enabled: Boolean = true, onToggle: () -> Unit = state::toggle) {
     var pickerOpen by remember { mutableStateOf(false) }
-    val blur by animateDpAsState(if (pickerOpen) 14.dp else 0.dp)
+    val feedback = LocalPresenterFeedback.current
+    PresenterBackHandler(pickerOpen) { feedback.haptic(); pickerOpen = false }
+    LaunchedEffect(enabled) { if (!enabled) pickerOpen = false }
 
     Box(modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxSize().blur(blur).flashlightToggle(state).padding(start = 24.dp, end = 64.dp),
+            Modifier.fillMaxSize().flashlightToggle(state, enabled, onToggle).padding(start = 24.dp, end = 64.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Flashlight(
-                state.isOn,
+                state.isOn && enabled,
                 state.color.color,
                 horizontal = true,
                 Modifier.fillMaxHeight(0.5f)
@@ -52,11 +57,11 @@ fun LaserQuarter(state: FlashlightState, modifier: Modifier = Modifier) {
 
         AnimatedVisibility(
             pickerOpen,
-            enter = fadeIn() + scaleIn(initialScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)),
-            exit = fadeOut() + scaleOut(targetScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)),
+            enter = fadeIn(tween(140)) + scaleIn(tween(180, easing = LinearOutSlowInEasing), initialScale = 0.95f, transformOrigin = TransformOrigin(1f, 0f)),
+            exit = fadeOut(tween(100)) + scaleOut(tween(144), targetScale = 0.95f, transformOrigin = TransformOrigin(1f, 0f)),
         ) {
             ColorPickerOverlay(
-                state.color, { state.color = it }, { pickerOpen = false },
+                state.color, { state.color = it; pickerOpen = false }, { pickerOpen = false },
                 Modifier.fillMaxSize(),
                 swatchDiameter = 48.dp,
                 contentTopInset = 24.dp,

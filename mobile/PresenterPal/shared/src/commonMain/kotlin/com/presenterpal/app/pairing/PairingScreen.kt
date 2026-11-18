@@ -2,7 +2,11 @@ package com.presenterpal.app.pairing
 
 import com.presenterpal.app.ui.PresenterTextButton
 import com.presenterpal.app.events.VolumeButtonSource
-import com.presenterpal.app.events.BindVolumeButtons
+import com.presenterpal.app.ui.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.text.style.TextOverflow
+import com.composables.icons.lucide.*
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,6 +66,8 @@ expect fun KeepScreenAwake(enabled: Boolean)
 
 @Composable
 fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
+    val feedback = LocalPresenterFeedback.current
+    val reducedMotion = LocalReducedMotion.current
     val controller = model.controller
     val state by controller.state.collectAsState()
     val previewDeck by controller.slidePreviews.collectAsState()
@@ -82,14 +88,14 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
     }
     KeepScreenAwake(state.presentationOpen && visible)
     val slideControls = SlideControls(
-        enabled = interactive && state.presentationOpen && state.phase == PairingPhase.PRESENTING && state.desktopConnected && !state.busy,
-        next = { controller.navigate(PhoneSlideCommand.NEXT) },
-        previous = { controller.navigate(PhoneSlideCommand.PREVIOUS) },
-        jump = controller::jump,
+        enabled = interactive && state.presentationOpen && state.phase == PairingPhase.PRESENTING && state.desktopConnected && !state.busy && !state.awaitingPresentationState,
+        next = { feedback.show("Next slide", ToastKind.Next); controller.navigate(PhoneSlideCommand.NEXT) },
+        previous = { feedback.show("Previous slide", ToastKind.Previous); controller.navigate(PhoneSlideCommand.PREVIOUS) },
+        jump = { deck, slide -> feedback.haptic(); controller.jump(deck, slide) },
     )
-    BindVolumeButtons(volumeButtons, slideControls)
     val pointerControls = PointerControls(
         enabled = slideControls.enabled && state.presentationStarted,
+        unavailableReason = if (state.connectionInterrupted) "Reconnect to use laser" else "Start slideshow to use laser",
         send = { x, y, color -> controller.pointer(PointerUpdate(x.toDouble(), y.toDouble(), color.toHex())) },
     )
     val penControls = PenControls(
@@ -98,36 +104,93 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
         erase = controller::erasePen, stop = controller::stopPen,
     )
 
+    var hadWorkspace by remember { mutableStateOf(false) }
+    var wasInterrupted by remember { mutableStateOf(false) }
+    LaunchedEffect(state.presentationOpen, state.connectionInterrupted, visible) {
+        if (!visible) return@LaunchedEffect
+        when {
+            state.presentationOpen && !hadWorkspace -> feedback.show("Connected to desktop", ToastKind.Success, HapticCue.Success)
+            state.presentationOpen && wasInterrupted && !state.connectionInterrupted -> feedback.show("Connection restored", ToastKind.Success, HapticCue.Success)
+            state.presentationOpen && hadWorkspace && !wasInterrupted && state.connectionInterrupted -> feedback.haptic(HapticCue.Warning)
+            !state.presentationOpen && hadWorkspace -> feedback.clear()
+        }
+        hadWorkspace = state.presentationOpen
+        wasInterrupted = state.connectionInterrupted
+    }
+    LaunchedEffect(state.message) {
+        if (state.presentationOpen && state.message.isNotBlank() && !state.connectionInterrupted) {
+            feedback.show(state.message, ToastKind.Warning, HapticCue.Warning)
+            controller.dismissMessage()
+        }
+    }
+
+    // Only one live workspace is ever composed. Animate its entrance, not its controller lifetime.
     if (state.presentationOpen) {
-        Column(Modifier.fillMaxSize().presenterBackdrop().safeDrawingPadding()) {
-            CompositionLocalProvider(LocalSlideControls provides slideControls, LocalPointerControls provides pointerControls,
-                LocalPenControls provides penControls,
-                LocalSlidePreviews provides SlidePreviews(previewDeck, state.presentationStarted, state.observedSlide),
-                LocalStopwatchControls provides StopwatchControls(state.stopwatch, controller::resetStopwatch),
-                LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.presentationStarted, state.observedSlide)) {
-                PresentationWorkspace(onEndSession = controller::leave, canEndSession = !state.busy, status = {
-                    Column(Modifier.padding(vertical = 8.dp)) {
-                        Text(if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) "Connected to desktop"
-                            else "Connection interrupted", color = PresenterInk, style = MaterialTheme.typography.titleSmall)
-                        if (state.phase == PairingPhase.PRESENTING && state.desktopConnected) {
-                            Text(if (state.presentationStarted) "Slideshow started" else "Slideshow not started",
-                                color = PresenterInk.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (state.message.isNotEmpty()) Text(state.message, color = PresenterInk, style = MaterialTheme.typography.bodySmall)
-                        if (state.phase == PairingPhase.RECONNECTING) {
-                            PresenterTextButton(onClick = controller::reconnect, enabled = !state.busy) { Text("Retry connection") }
-                            PresenterTextButton(onClick = controller::forgetLocally, enabled = !state.busy) { Text("Forget pairing") }
-                        }
-                        if (state.storageWarning.isNotEmpty()) Text(state.storageWarning, color = PresenterInk,
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                })
+        val entrance = remember { MutableTransitionState(false).apply { targetState = true } }
+        AnimatedVisibility(entrance, enter = fadeIn(tween(160)) + if (reducedMotion) EnterTransition.None
+            else slideInVertically(tween(200, easing = LinearOutSlowInEasing)) { it / 24 }) {
+            Column(Modifier.fillMaxSize().presenterBackdrop().safeDrawingPadding()) {
+                CompositionLocalProvider(LocalSlideControls provides slideControls, LocalPointerControls provides pointerControls,
+                    LocalPenControls provides penControls,
+                    LocalSlidePreviews provides SlidePreviews(previewDeck, state.displayPresenting, state.displayObservedSlide, state.connectionInterrupted),
+                    LocalStopwatchControls provides StopwatchControls(state.stopwatch, controller::resetStopwatch),
+                    LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.displayPresenting, state.displayObservedSlide)) {
+                    PresentationWorkspace(onEndSession = controller::leave, canEndSession = !state.busy,
+                        volumeButtons = volumeButtons, status = { ConnectionStatus(state, controller) })
+                }
             }
         }
     } else {
         PairingScreen(state, onPair = { controller.pair(it, "Presenter Pal · ${getPlatform().name}") },
             onCancel = controller::leave, onRetry = controller::reconnect, onForget = controller::forgetLocally)
     }
+
+}
+
+@Composable
+private fun ConnectionStatus(state: PairingState, controller: PairingController) {
+    var details by remember { mutableStateOf(false) }
+    var forget by remember { mutableStateOf(false) }
+    val interrupted = state.connectionInterrupted
+    val title = when {
+        state.busy -> "Ending session…"
+        state.awaitingPresentationState && state.desktopConnected -> "Syncing presentation…"
+        interrupted && state.reconnectAttempting -> "Reconnecting…"
+        interrupted -> "Connection interrupted"
+        else -> "Connected to desktop"
+    }
+    Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(8.dp).background(if (interrupted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary, CircleShape))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            AnimatedContent(title, transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(90)) }, label = "Connection status") {
+                Text(it, color = PresenterInk, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(when {
+                interrupted && state.lastPresentationStarted -> "Last slide retained · controls paused"
+                interrupted -> "Controls paused · tap for details"
+                state.storageWarning.isNotBlank() -> "Pairing not saved · tap for details"
+                state.presentationStarted -> "Slideshow started"
+                else -> "Start your slideshow when ready"
+            }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        PresenterIconButton(onClick = { details = true }) { Icon(Lucide.Info, "Connection details", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    if (details) AlertDialog(onDismissRequest = { details = false }, title = { Text(title) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(state.message.ifBlank { if (interrupted) "Waiting for your desktop. Your layout and last slide are kept here."
+                else "Your phone is paired with the Google Slides extension." })
+            if (state.storageWarning.isNotBlank()) Text(state.storageWarning)
+            if (interrupted) {
+                PresenterTextButton(onClick = { controller.reconnect(); details = false }, enabled = !state.busy) { Text("Retry connection") }
+                PresenterTextButton(onClick = { details = false; forget = true }, enabled = !state.busy) { Text("Forget pairing") }
+            }
+        } }, confirmButton = { PresenterTextButton(onClick = { details = false }) { Text("Close") } })
+    if (forget) AlertDialog(onDismissRequest = { forget = false }, title = { Text("Forget this pairing?") },
+        text = { Text("This removes pairing from this phone. The desktop session may remain until it expires.") },
+        confirmButton = { PresenterTextButton(onClick = { forget = false; controller.forgetLocally() }, cue = HapticCue.Warning) { Text("Forget pairing") } },
+        dismissButton = { PresenterTextButton(onClick = { forget = false }) { Text("Keep pairing") } })
 }
 
 @Composable
@@ -137,6 +200,7 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
     var showHelp by rememberSaveable(state.phase) { mutableStateOf(false) }
     var forgetConfirmation by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val feedback = LocalPresenterFeedback.current
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val canPair = state.phase == PairingPhase.ENTER_CODE && !state.busy
@@ -151,6 +215,7 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
 
     fun submitCode() {
         if (canSubmit) {
+            feedback.haptic()
             focusManager.clearFocus()
             onPair(code)
         }
@@ -161,7 +226,7 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
             .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(vertical = 20.dp)) {
+        Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().animateContentSize(tween(180)).padding(vertical = 20.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Presenter Pal", Modifier.weight(1f),
@@ -169,7 +234,7 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                     style = typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.35).sp),
                 )
                 if (helpMessage != null) {
-                    IconButton(
+                    PresenterIconButton(
                         onClick = {
                             focusManager.clearFocus()
                             showHelp = true
@@ -216,7 +281,7 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                             )
                         }
                     }
-                } else if (state.phase == PairingPhase.CONNECTING || reconnecting) {
+                } else if (state.reconnectAttempting) {
                     CircularProgressIndicator(Modifier.padding(top = 24.dp).size(24.dp), strokeWidth = 2.dp)
                 }
             } else {
@@ -228,6 +293,10 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                         disabledContainerColor = colors.surfaceVariant, disabledContentColor = colors.onSurfaceVariant,
                     ),
                 ) {
+                    if (state.busy) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text(if (state.busy) "Connecting…" else "Connect", fontWeight = FontWeight.SemiBold)
                 }
             }

@@ -253,7 +253,8 @@ class PairingControllerTest {
         assertTrue(controller.state.value.usesDarkTheme)
         controller.setForeground(false); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
-        assertFalse(controller.state.value.usesDarkTheme)
+        assertTrue(controller.state.value.usesDarkTheme) // Keep appearance while the connection is interrupted.
+        assertTrue(controller.state.value.connectionInterrupted)
         backend.readyState = "approved"
         controller.setForeground(true); runCurrent()
         val resumed = backend.sockets.last()
@@ -263,11 +264,16 @@ class PairingControllerTest {
         assertTrue(controller.state.value.usesDarkTheme)
         resumed.emit("peer.status", peerConnected = false); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
-        assertFalse(controller.state.value.usesDarkTheme)
-        resumed.emit("peer.status", peerConnected = true)
+        assertTrue(controller.state.value.usesDarkTheme)
+        assertTrue(controller.state.value.awaitingPresentationState)
+        resumed.emit("peer.status", peerConnected = true); runCurrent()
+        controller.navigate(PhoneSlideCommand.NEXT); runCurrent()
+        assertTrue(resumed.commands.isEmpty()) // Retained visuals do not authorize control.
         resumed.presentation("presentation.state", seq = 6, mode = "idle"); runCurrent()
         assertFalse(controller.state.value.presentationStarted)
         assertFalse(controller.state.value.usesDarkTheme)
+        assertFalse(controller.state.value.connectionInterrupted)
+        assertNull(controller.state.value.lastObservedSlide)
     }
 
     @Test

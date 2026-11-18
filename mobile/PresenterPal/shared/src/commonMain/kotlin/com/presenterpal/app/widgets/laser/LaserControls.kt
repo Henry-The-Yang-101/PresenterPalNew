@@ -42,7 +42,8 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.X
-import com.presenterpal.app.ui.PresenterInk
+import com.presenterpal.app.ui.*
+import com.presenterpal.app.widgets.core.LocalPresentationInteraction
 
 @Composable
 internal fun PointerModeSwitch(penSelected: Boolean, thumbPosition: Float, onSelect: (Boolean) -> Unit) {
@@ -85,13 +86,15 @@ fun ColorSwatch(
     modifier: Modifier = Modifier,
     diameter: Dp = 56.dp,
 ) {
+    val feedback = LocalPresenterFeedback.current
+    val active = LocalPresentationInteraction.current
     Box(
         modifier = modifier
             .size(diameter)
             .clip(CircleShape)
             .background(option.color)
             .semantics { contentDescription = option.label; this.selected = selected }
-            .clickable(role = Role.RadioButton, onClick = onClick),
+            .clickable(enabled = active, role = Role.RadioButton, onClick = { if (!selected) feedback.haptic(HapticCue.Selection); onClick() }),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) Icon(Lucide.Check, contentDescription = null, Modifier.size(diameter * 0.5f), tint = if (option.color.luminance() > 0.179f) Color.Black else Color.White)
@@ -119,17 +122,20 @@ internal fun RoundIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    cue: HapticCue = HapticCue.Light,
     icon: @Composable () -> Unit,
 ) {
+    val feedback = LocalPresenterFeedback.current
+    val active = enabled && LocalPresentationInteraction.current
     Box(
         modifier = modifier
             .size(44.dp)
-            .alpha(if (enabled) 1f else 0.45f)
+            .alpha(if (active) 1f else 0.45f)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
             .semantics { contentDescription = description }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = active, role = Role.Button, onClick = { feedback.haptic(cue); onClick() }),
         contentAlignment = Alignment.Center,
     ) { icon() }
 }

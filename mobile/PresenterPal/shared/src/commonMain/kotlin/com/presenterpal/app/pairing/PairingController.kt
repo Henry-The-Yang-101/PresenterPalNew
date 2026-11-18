@@ -20,12 +20,22 @@ data class PairingState(
     val presentationStarted: Boolean = false,
     val stopwatch: PresentationStopwatch = PresentationStopwatch(),
     val observedSlide: ObservedSlide? = null,
+    // Display-only history. It never authorizes commands or keeps the stopwatch running.
+    val lastObservedSlide: ObservedSlide? = null,
+    val lastPresentationStarted: Boolean = false,
+    val awaitingPresentationState: Boolean = false,
+    val reconnectAttempting: Boolean = false,
     val message: String = "",
     val storageWarning: String = "",
     val busy: Boolean = false,
     val hasCredential: Boolean = false,
     val penTarget: PenTarget? = null,
-)
+) {
+    val connectionInterrupted: Boolean get() = presentationOpen &&
+        (phase != PairingPhase.PRESENTING || !desktopConnected || awaitingPresentationState)
+    val displayObservedSlide: ObservedSlide? get() = observedSlide ?: lastObservedSlide.takeIf { connectionInterrupted }
+    val displayPresenting: Boolean get() = presentationStarted || (connectionInterrupted && lastPresentationStarted)
+}
 
 /** Owns one phone pair. Calls run on the UI dispatcher; socket tasks never log tokens. */
 class PairingController(
@@ -54,7 +64,7 @@ class PairingController(
 
     private fun canSend(socket: PhoneSocket, id: Int) = foreground && id == generation && activeSocket === socket &&
         credential?.approved == true && state.value.phase == PairingPhase.PRESENTING &&
-        state.value.desktopConnected && !state.value.busy
+        state.value.desktopConnected && !state.value.busy && !state.value.awaitingPresentationState
 
     /** Send once on the current approved connection. Never retain taps for a reconnect. */
     fun navigate(command: PhoneSlideCommand) {
@@ -149,6 +159,8 @@ class PairingController(
 
     fun resetStopwatch() { update { copy(stopwatch = stopwatch.reset(stopwatchMarkNow)) } }
 
+    fun dismissMessage() { update { copy(message = "") } }
+
     fun setForeground(active: Boolean) {
         if (active == foreground) return
         foreground = active
@@ -157,6 +169,7 @@ class PairingController(
             task?.cancel()
             update { copy(phase = if (credential != null) PairingPhase.BACKGROUNDED else PairingPhase.ENTER_CODE,
                 desktopConnected = false, presentationStarted = false, observedSlide = null, busy = false,
+                awaitingPresentationState = lastPresentationStarted, reconnectAttempting = false,
                 message = if (credential != null) "Connection paused while the app is in the background." else message) }
         } else if (credential != null) reconnect()
     }
@@ -206,6 +219,7 @@ class PairingController(
             presentationCursor = null
             retiredPresentationInstances.clear()
             update { copy(phase = if (attempt == 0) PairingPhase.CONNECTING else PairingPhase.RECONNECTING,
+                reconnectAttempting = true, awaitingPresentationState = lastPresentationStarted,
                 desktopConnected = false, presentationStarted = false, observedSlide = null,
                 message = if (attempt == 0) "Connecting to your presentation…" else "Reconnecting to your presentation…") }
             var socket: PhoneSocket? = null
@@ -243,6 +257,7 @@ class PairingController(
                     return
                 }
                 update { copy(phase = PairingPhase.RECONNECTING, desktopConnected = false, presentationStarted = false, observedSlide = null,
+                    reconnectAttempting = true, awaitingPresentationState = lastPresentationStarted,
                     message = "Connection lost. Reconnecting…") }
                 if (retryDeadline == null) retryDeadline = now() + reconnectMillis
             } finally {
@@ -250,7 +265,7 @@ class PairingController(
                 withContext(NonCancellable) { withTimeoutOrNull(2_000) { runCatching { socket?.close() } } }
             }
             if (now() >= requireNotNull(retryDeadline)) {
-                update { copy(message = "Could not reconnect. Retry, or pair with a new code.") }
+                update { copy(reconnectAttempting = false, message = "Could not reconnect. Retry, or pair with a new code.") }
                 return
             }
             delay(minOf(1_000L * (1L shl minOf(attempt++, 4)), 10_000L))
@@ -290,6 +305,7 @@ class PairingController(
             }
             "pairing.approved" -> approve()
             "peer.status" -> update { copy(desktopConnected = payload.peerConnected == true,
+                awaitingPresentationState = awaitingPresentationState || (payload.peerConnected != true && lastPresentationStarted),
                 presentationStarted = presentationStarted && payload.peerConnected == true,
                 observedSlide = observedSlide.takeIf { payload.peerConnected == true },
                 message = if (payload.peerConnected == true) "" else "Desktop disconnected. Waiting for it to return…") }
@@ -340,6 +356,10 @@ class PairingController(
         }
         presentationCursor = PresentationCursor(instance, seq, isState)
         update { copy(presentationStarted = mode == "presenting" && desktopConnected,
+            lastPresentationStarted = mode == "presenting" && desktopConnected,
+            awaitingPresentationState = mode == "presenting" && !isState && awaitingPresentationState,
+            lastObservedSlide = if (mode != "presenting") null else if (isState && desktopConnected)
+                ObservedSlide(payload.deckId!!, payload.slideId, payload.nextSlideId) else lastObservedSlide,
             observedSlide = if (mode == "presenting" && desktopConnected) {
                 if (isState) ObservedSlide(payload.deckId!!, payload.slideId, payload.nextSlideId) else null
             } else null,
@@ -351,7 +371,7 @@ class PairingController(
     private fun approve() {
         credential = credential?.copy(approved = true)
         saveCredential()
-        update { copy(phase = PairingPhase.PRESENTING, presentationOpen = true, message = "", busy = false) }
+        update { copy(phase = PairingPhase.PRESENTING, presentationOpen = true, message = "", busy = false, reconnectAttempting = false) }
     }
 
     private fun saveCredential() {

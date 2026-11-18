@@ -39,7 +39,6 @@ fun SlideControls.handleVolume(event: VolumeEvent) {
         VolumeEvent.UP -> next()
         VolumeEvent.DOWN -> previous()
     }
-    VolumeEventBus.sendEvent(event)
 }
 
 @Composable

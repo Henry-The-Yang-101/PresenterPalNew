@@ -20,15 +20,15 @@ import com.presenterpal.app.widgets.laser.flashlightToggle
 
 /** Full slot: big flashlight with the colour swatches always visible underneath. */
 @Composable
-fun LaserFull(state: FlashlightState, modifier: Modifier = Modifier) {
+fun LaserFull(state: FlashlightState, modifier: Modifier = Modifier, enabled: Boolean = true, onToggle: () -> Unit = state::toggle) {
     Column(modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().flashlightToggle(state),
+            Modifier.weight(1f).fillMaxWidth().flashlightToggle(state, enabled, onToggle),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Flashlight(
-                state.isOn,
+                state.isOn && enabled,
                 state.color.color,
                 horizontal = false,
                 Modifier.fillMaxHeight(0.7f)
