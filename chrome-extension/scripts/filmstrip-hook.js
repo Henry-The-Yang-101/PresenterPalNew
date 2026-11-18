@@ -40,7 +40,12 @@
   const noArgs = `(?:function(?:${ident})?|${ident})\\(\\)\\{`;
   const rangeBody = new RegExp(`^${noArgs}${capture('layout')}\\(this\\);${capture('render')}\\(this\\);?\\}$`);
   const rangeWrapper = new RegExp(`^${noArgs}this\\.${capture('attached')}\\(\\)&&\\(${ident}\\(this,!1\\),${ident}\\.prototype\\.${capture('update')}\\.call\\(this\\)\\);?\\}$`);
-  const drawBody = new RegExp(`^${noArgs}var${capture('self')}=this;${ident}\\(this\\);this\\.${capture('notify')}&&${ident}\\(this\\.${capture('manager')},this\\.${capture('emitter')},function\\(\\)\\{return\\k<self>\\.\\k<notify>\\(\\k<self>\\)\\}\\);this\\.${ident}\\.${ident}\\(this\\.${ident}\\);this\\.${capture('started')}=!0;?\\}$`);
+  // Some builds run one more helper before setting the draw-started flag.
+  // Completion still requires the thumbnail's owned event registration.
+  const drawBody = new RegExp(`^${noArgs}var${capture('self')}=this;${ident}\\(this\\);` +
+    `this\\.${capture('notify')}&&${ident}\\(this\\.${capture('manager')},this\\.${capture('emitter')},` +
+    `function\\(\\)\\{return\\k<self>\\.\\k<notify>\\(\\k<self>\\)\\}\\);` +
+    `this\\.${ident}\\.${ident}\\(this\\.${ident}\\);(?:${ident}\\(this\\);)?this\\.${capture('started')}=!0;?\\}$`);
   const completeBody = new RegExp(`^function\\(${capture('event')}\\)\\{${capture('self')}\\.${capture('complete')}=!0;\\k<self>\\.${capture('emitter')}\\.dispatchEvent\\(\\k<event>\\);?\\}$`);
   const data = (object, key) => object && typeof object === 'object' ? Object.getOwnPropertyDescriptor(object, key)?.value : undefined;
   const values = object => object && typeof object === 'object' ? Object.values(Object.getOwnPropertyDescriptors(object)).slice(0, 128).map(d => d.value) : [];
@@ -119,13 +124,18 @@
     if (!updates.length) { checks.add('structural: no range updater linked to the scroll handler'); return []; }
     // At least one visible thumbnail must have Google's real registration.
     // An unregistered off-screen thumbnail cannot establish flag semantics.
+    let hasDrawingShape = false;
     const evidence = thumbs.map(thumb => {
       const drawing = drawingShape(thumb);
       if (!drawing) return;
+      hasDrawingShape = true;
       const flags = completionFlags(thumb, drawing);
       if (flags.length === 1) return { drawing, complete: flags[0] };
     }).find(Boolean);
-    if (!evidence) { checks.add('structural: no owned drawing/completion registration'); return []; }
+    if (!evidence) {
+      checks.add(hasDrawingShape ? 'structural: no owned completion registration' : 'structural: unrecognized thumbnail drawing method or ownership');
+      return [];
+    }
     return updates.flatMap(update => renamedCommit(thumbs, pane, { id: 'filmstrip-structural', update,
       started: evidence.drawing.started, complete: evidence.complete, drawing: evidence.drawing }));
   }

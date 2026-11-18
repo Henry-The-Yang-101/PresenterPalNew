@@ -11,7 +11,7 @@ function harness(options = {}) {
   const done = new Promise(resolve => { reply = resolve; });
   const location = { pathname: '/presentation/d/deck/edit', origin: 'https://docs.google.com', hash: '#slide=id.slide0' };
   function fixture({ count = 12, adapter = 'current', existingCount = 1, complete = false, ownMethod = false,
-    throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123', renamed = false, renamedNodes = false } = {}) {
+    throwDuringExpansion = false, neverComplete = false, completionDelay = 0, geometry = true, mapKey = 'closure_lm_123', renamed = false, renamedNodes = false, drawFinalizer = false } = {}) {
     const structural = adapter === 'structural', started = structural ? 'begun' : 'J';
     const [update, ready, commit] = { legacy: ['w8', 'lb', 'oQa'], current: ['L8', 'kb', 'IQa'], a9: ['a9', 'jb', 'PQa'],
       structural: ['refreshRange', 'finished', 'attachSvg'] }[adapter];
@@ -57,8 +57,9 @@ function harness(options = {}) {
         result.engine = { render() {} }; result.geometry = {};
         const callback = vm.runInNewContext('(function(event){self.finished=!0;self.signal.dispatchEvent(event)})', { self: result });
         const register = () => { result.events.registrations.done = { callback }; };
-        result.drawImage = vm.runInNewContext('(function(){var self=this;begin(this);this.onDraw&&connect(this.events,this.signal,function(){return self.onDraw(self)});this.engine.render(this.geometry);this.begun=!0})',
-          { begin(thumb) { register(); draw.call(thumb); }, connect() {} });
+        const finalizer = drawFinalizer ? 'finishDrawing(this);' : '';
+        result.drawImage = vm.runInNewContext('(function(){var self=this;begin(this);this.onDraw&&connect(this.events,this.signal,function(){return self.onDraw(self)});this.engine.render(this.geometry);' + finalizer + 'this.begun=!0})',
+          { begin(thumb) { register(); draw.call(thumb); }, connect() {}, finishDrawing(thumb) { thumb.finalizedDrawing = true; } });
         if (index === 0 || complete) { register(); result.begun = true; result.finished = !neverComplete; }
       }
       if (renamedNodes) {
@@ -117,6 +118,14 @@ function harness(options = {}) {
   };
 }
 const adapterIds = { legacy: 'filmstrip-w8', current: 'filmstrip-L8', a9: 'filmstrip-a9' };
+test('structural discovery supports a draw finalizer before the draw-started flag', async () => {
+  const h = harness({ adapter: 'structural', drawFinalizer: true, completionDelay: 20 });
+  h.send();
+  const result = await h.done;
+  assert.equal(result.adapter, 'filmstrip-structural-buffered-svg');
+  assert.equal(result.count, 12);
+  assert.ok(Object.values(h.owner.thumbnails).slice(1).every(thumb => thumb.finalizedDrawing && thumb.finished && thumb.committed));
+});
 test('renamed DOM accessors cannot hide an attached controller or its thumbnails', async () => {
   const h = harness({ renamedNodes: true }); h.send();
   const result = await h.done;
