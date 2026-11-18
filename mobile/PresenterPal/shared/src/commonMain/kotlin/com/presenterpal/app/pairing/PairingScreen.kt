@@ -79,7 +79,7 @@ fun PairingGate(store: CredentialStore, volumeButtons: VolumeButtonSource) {
     val penControls = PenControls(
         target = state.penTarget.takeIf { pointerControls.enabled },
         move = { target, x, y, strokeId, color -> controller.movePen(target, x, y, strokeId, color.toHex()) },
-        erase = controller::erasePen, stop = controller::stopPen,
+        erase = controller::erasePen, undo = controller::undoPen, stop = controller::stopPen,
     )
 
     if (state.presentationOpen) {

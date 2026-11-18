@@ -93,9 +93,11 @@ class PairingControllerTest {
         assertEquals(target, controller.state.value.penTarget)
         controller.movePen(target, 0.5, 0.5, "stroke", "#4A4AFF")
         controller.erasePen(target)
+        controller.undoPen(target)
         controller.stopPen(target)
         runCurrent()
-        assertEquals(listOf(PenCommand.UPDATE, PenCommand.ERASE, PenCommand.STOP), socket.penCommands.map { it.first })
+        assertEquals(listOf(PenCommand.UPDATE, PenCommand.ERASE, PenCommand.UNDO, PenCommand.STOP),
+            socket.penCommands.map { it.first })
         assertNull(socket.penCommands.first().second.color)
 
         socket.events.send(PhoneEvent("presentation.state",
@@ -112,7 +114,7 @@ class PairingControllerTest {
         socket.emit("peer.status", peerConnected = false)
         runCurrent()
         assertNull(controller.state.value.penTarget)
-        assertEquals(4, socket.penCommands.size)
+        assertEquals(5, socket.penCommands.size)
     }
 
     @Test

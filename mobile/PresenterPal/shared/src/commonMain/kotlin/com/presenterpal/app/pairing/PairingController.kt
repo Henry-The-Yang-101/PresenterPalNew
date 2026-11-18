@@ -117,6 +117,10 @@ class PairingController(
         connectionScope?.launch { sendPen(PenCommand.ERASE, target, PenInput(target.instanceId, target.slideId)) }
     }
 
+    fun undoPen(target: PenTarget) {
+        connectionScope?.launch { sendPen(PenCommand.UNDO, target, PenInput(target.instanceId, target.slideId)) }
+    }
+
     private suspend fun sendPen(command: PenCommand, target: PenTarget, input: PenInput) {
         val socket = activeSocket ?: return
         val id = generation
@@ -125,6 +129,7 @@ class PairingController(
         catch (error: CancellationException) { throw error }
         catch (_: Exception) {
             if (command == PenCommand.ERASE && id == generation) update { copy(message = "Could not erase the ink. Tap Erase all to try again.") }
+            if (command == PenCommand.UNDO && id == generation) update { copy(message = "Could not undo the ink. Tap Undo to try again.") }
         }
     }
 
@@ -298,8 +303,8 @@ class PairingController(
                 "desktop_offline" -> "Desktop disconnected. The slide command was not delivered."
                 "stale_slide" -> "That slide is no longer in the current deck. Wait for previews to refresh."
                 "desktop_busy" -> "Desktop could not receive the slide command. Try again when it reconnects."
-                "stale_pen_target" -> "The slide changed before the ink could be erased."
-                "pen_unavailable" -> "Could not erase the ink. Try again when the desktop is connected."
+                "stale_pen_target" -> "The slide changed before the pen action could be applied."
+                "pen_unavailable" -> "Could not apply the pen action. Try again when the desktop is connected."
                 else -> "The slide command could not be delivered."
             }) }
             "notes.update" -> if (payload.deckId != null && payload.notes != null) deckNotes.value = DeckNotes(payload.deckId, payload.notes)

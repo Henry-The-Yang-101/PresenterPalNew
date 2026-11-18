@@ -181,6 +181,7 @@ export class PresenterConnection {
         case "pen.update":
         case "pen.stop":
         case "pen.erase":
+        case "pen.undo":
           if (payload.sessionId === this.session.sessionId && this.canPresent() && this.capabilities.includes("pen.v1")) {
             this.onPen(event.type, payload);
           }

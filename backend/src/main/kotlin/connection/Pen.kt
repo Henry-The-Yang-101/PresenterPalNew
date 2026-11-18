@@ -8,6 +8,7 @@ enum class PenCommand(val wireType: String) {
     UPDATE("pen.update"),
     STOP("pen.stop"),
     ERASE("pen.erase"),
+    UNDO("pen.undo"),
 }
 
 @Serializable

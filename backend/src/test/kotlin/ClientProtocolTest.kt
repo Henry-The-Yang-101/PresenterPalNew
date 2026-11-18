@@ -78,10 +78,13 @@ class ClientProtocolTest {
             decodeClientCommand(colored))
         assertEquals(ClientCommand.Pen(PenCommand.ERASE, PenInput("run", "slide")),
             decodeClientCommand("""{"v":1,"type":"pen.erase","payload":{$target}}"""))
+        assertEquals(ClientCommand.Pen(PenCommand.UNDO, PenInput("run", "slide")),
+            decodeClientCommand("""{"v":1,"type":"pen.undo","payload":{$target}}"""))
         for (invalid in listOf(update.replace("pen.update", "pen.stop"), update.replace("0.25", "1.25"),
             update.replace("stroke-1", "../stroke"), update.replace("\"slideId\":", "\"sessionId\":"),
             colored.replace("#4A4AFF", "blue"), colored.replace("#4A4AFF", "#4A4AFF80"),
             """{"v":1,"type":"pen.erase","payload":{$target,"color":"#4A4AFF"}}""",
+            """{"v":1,"type":"pen.undo","payload":{$target,"color":"#4A4AFF"}}""",
             """{"v":1,"type":"pen.update","payload":{$target}}""")) {
             assertFailsWith<ConnectionFailure> { decodeClientCommand(invalid) }
         }

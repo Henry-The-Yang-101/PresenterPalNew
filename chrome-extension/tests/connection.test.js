@@ -11,6 +11,7 @@ function harness(stored) {
   const slides = [];
   const targets = [];
   const pointers = [];
+  const pens = [];
   let time = 1_000;
   let sequence = 0;
   const session = { sessionId: "session", desktopToken: "secret", code: "0042", codeExpiresAt: 601_000, sessionExpiresAt: 14_401_000 };
@@ -37,9 +38,10 @@ function harness(stored) {
     },
     publish: value => snapshots.push(value), save: async value => saves.push(value),
     onSlide: (command, target) => { slides.push(command); if (target) targets.push(target); }, onPointer: update => pointers.push(update),
+    onPen: (type, payload) => pens.push({ type, payload }),
   });
   if (stored) connection.restore({ session, approved: true });
-  return { connection, requests, sockets, scheduled, snapshots, saves, slides, targets, pointers, session, tick: amount => { time += amount; } };
+  return { connection, requests, sockets, scheduled, snapshots, saves, slides, targets, pointers, pens, session, tick: amount => { time += amount; } };
 }
 
 test("slide notifications require an approved active pair and never enter saved state", async () => {
@@ -58,6 +60,16 @@ test("slide notifications require an approved active pair and never enter saved 
   socket.close();
   socket.event("slide.next"); // A closed connection cannot generate a toast.
   assert.equal(h.slides.length, 4);
+  h.connection.finish();
+});
+
+test("pen undo notifications require an approved pen-capable connection", async () => {
+  const h = harness();
+  await h.connection.start();
+  const socket = h.sockets[0];
+  socket.event("connection.ready", { role: "desktop", state: "approved", capabilities: ["presentation.state", "pen.v1"] });
+  socket.event("pen.undo", { instanceId: "run", slideId: "slide" });
+  assert.deepEqual(h.pens, [{ type: "pen.undo", payload: { sessionId: "session", instanceId: "run", slideId: "slide" } }]);
   h.connection.finish();
 });
 

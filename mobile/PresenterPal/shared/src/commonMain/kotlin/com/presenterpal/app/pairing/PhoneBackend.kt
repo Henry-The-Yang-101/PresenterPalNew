@@ -75,7 +75,7 @@ private data class PointerMessage(val payload: PointerUpdate, val type: String =
 data class PenTarget(val instanceId: String, val slideId: String, val colorSupported: Boolean = false)
 
 enum class PenCommand(val wireType: String) {
-    UPDATE("pen.update"), STOP("pen.stop"), ERASE("pen.erase"),
+    UPDATE("pen.update"), STOP("pen.stop"), ERASE("pen.erase"), UNDO("pen.undo"),
 }
 
 @Serializable
