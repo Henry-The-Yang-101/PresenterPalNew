@@ -27,18 +27,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PlatformImeOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.composables.icons.lucide.ChevronDown
-import com.composables.icons.lucide.ChevronRight
-import com.composables.icons.lucide.Lucide
 import com.presenterpal.app.getPlatform
 import com.presenterpal.app.layout.PresentationWorkspace
 import com.presenterpal.app.notes.LocalSpeakerNotes
@@ -136,7 +133,7 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
 private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
     onCancel: () -> Unit, onRetry: () -> Unit, onForget: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
-    var helpExpanded by rememberSaveable { mutableStateOf(false) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     var forgetConfirmation by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
@@ -145,11 +142,6 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
     val canSubmit = canPair && code.length == PairingCodeLength
     val waitingForApproval = state.phase == PairingPhase.WAITING_APPROVAL
     val reconnecting = state.phase == PairingPhase.RECONNECTING
-    val introduction = when {
-        !state.hasCredential -> "Open Presenter Pal in the Google Slides toolbar on your computer."
-        waitingForApproval -> "Match this phrase with the one in Chrome, then approve your phone there."
-        else -> null
-    }
 
     fun submitCode() {
         if (canSubmit) {
@@ -164,28 +156,46 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(vertical = 20.dp)) {
-            Text(
-                "Presenter Pal",
-                color = PresenterInk,
-                style = typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.35).sp),
-            )
-            HorizontalDivider(Modifier.padding(top = 13.dp, bottom = 30.dp), color = colors.outlineVariant)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Presenter Pal", Modifier.weight(1f),
+                    color = PresenterInk,
+                    style = typography.titleSmall.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.35).sp),
+                )
+                if (!state.hasCredential) {
+                    IconButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            showHelp = true
+                        },
+                        enabled = canPair,
+                        modifier = Modifier.semantics { contentDescription = "Pairing help" },
+                    ) {
+                        Text(
+                            "?", Modifier.clearAndSetSemantics {},
+                            color = colors.secondary, style = typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(bottom = 30.dp), color = colors.outlineVariant)
             Text(
                 text = when {
-                    !state.hasCredential -> "Connect to\nyour slides"
-                    waitingForApproval -> "Check your\ncomputer"
-                    reconnecting -> "Reconnect to\nyour slides"
+                    !state.hasCredential -> "Connect to slides"
+                    waitingForApproval -> "Check your computer"
+                    reconnecting -> "Reconnect to your slides"
                     else -> "Connecting"
                 },
                 modifier = Modifier.semantics { heading() },
                 color = PresenterInk,
                 style = typography.headlineLarge.copy(
-                    fontSize = 38.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1.4).sp,
+                    fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
                 ),
             )
-            if (introduction != null) {
+            if (waitingForApproval) {
                 Text(
-                    introduction, Modifier.padding(top = 12.dp).widthIn(max = 272.dp),
+                    "Match this phrase with the one in Chrome, then approve your phone there.",
+                    Modifier.padding(top = 12.dp).widthIn(max = 272.dp),
                     color = colors.onSurfaceVariant, style = typography.bodyLarge.copy(letterSpacing = 0.sp),
                 )
             }
@@ -204,7 +214,7 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                     CircularProgressIndicator(Modifier.padding(top = 24.dp).size(24.dp), strokeWidth = 2.dp)
                 }
             } else {
-                PairingCodeField(code, onCodeChange = { code = it }, enabled = canPair, onSubmit = ::submitCode)
+                PairingCodeField(code, onCodeChange = { code = it }, enabled = canPair)
                 Button(
                     onClick = ::submitCode, shape = PanelShape, enabled = canSubmit,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp),
@@ -226,31 +236,24 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                 Text(state.storageWarning, Modifier.padding(top = 8.dp), color = colors.onSurfaceVariant, style = typography.bodyMedium)
             }
 
-            Spacer(Modifier.height(8.dp))
-            if (reconnecting) {
-                PresenterTextButton(onClick = onRetry, enabled = !state.busy) { Text("Retry connection") }
-                PresenterTextButton(onClick = { forgetConfirmation = true }, enabled = !state.busy) { Text("Use another code") }
-            } else if (state.hasCredential) {
-                PresenterTextButton(onClick = onCancel, enabled = !state.busy) { Text("Cancel pairing") }
-            } else {
-                TextButton(
-                    onClick = { helpExpanded = !helpExpanded },
-                    modifier = Modifier.semantics { stateDescription = if (helpExpanded) "Expanded" else "Collapsed" },
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.secondary),
-                ) {
-                    Icon(if (helpExpanded) Lucide.ChevronDown else Lucide.ChevronRight, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Don’t see Presenter Pal?", fontWeight = FontWeight.SemiBold)
-                }
-                if (helpExpanded) {
-                    Text(
-                        "Install the Presenter Pal extension in Chrome, then reload your Google Slides tab.",
-                        color = colors.onSurfaceVariant, style = typography.bodyMedium,
-                    )
+            if (state.hasCredential) {
+                Spacer(Modifier.height(8.dp))
+                if (reconnecting) {
+                    PresenterTextButton(onClick = onRetry, enabled = !state.busy) { Text("Retry connection") }
+                    PresenterTextButton(onClick = { forgetConfirmation = true }, enabled = !state.busy) { Text("Use another code") }
+                } else {
+                    PresenterTextButton(onClick = onCancel, enabled = !state.busy) { Text("Cancel pairing") }
                 }
             }
         }
+    }
+    if (showHelp && !state.hasCredential) {
+        AlertDialog(
+            onDismissRequest = { showHelp = false },
+            title = { Text("Pairing help") },
+            text = { Text("Open Presenter Pal in the Google Slides toolbar on your computer.") },
+            confirmButton = { PresenterTextButton(onClick = { showHelp = false }) { Text("Close") } },
+        )
     }
     if (forgetConfirmation) AlertDialog(onDismissRequest = { forgetConfirmation = false },
         title = { Text("Forget this pairing?") },
@@ -262,8 +265,13 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
 private const val PairingCodeLength = 4
 
 @Composable
-private fun PairingCodeField(code: String, onCodeChange: (String) -> Unit, enabled: Boolean, onSubmit: () -> Unit) {
+internal expect fun rememberPairingCodeImeOptions(onDismiss: () -> Unit): PlatformImeOptions?
+
+@Composable
+private fun PairingCodeField(code: String, onCodeChange: (String) -> Unit, enabled: Boolean) {
     var focused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val platformImeOptions = rememberPairingCodeImeOptions { focusManager.clearFocus() }
     val colors = MaterialTheme.colorScheme
     val digitStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum", letterSpacing = 0.sp)
     Text(
@@ -279,8 +287,10 @@ private fun PairingCodeField(code: String, onCodeChange: (String) -> Unit, enabl
         singleLine = true,
         textStyle = digitStyle.copy(color = Color.Transparent),
         cursorBrush = SolidColor(Color.Transparent),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onSubmit() }),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number, imeAction = ImeAction.Done, platformImeOptions = platformImeOptions,
+        ),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         decorationBox = { innerTextField ->
             Box(contentAlignment = Alignment.CenterStart) {
                 innerTextField()
