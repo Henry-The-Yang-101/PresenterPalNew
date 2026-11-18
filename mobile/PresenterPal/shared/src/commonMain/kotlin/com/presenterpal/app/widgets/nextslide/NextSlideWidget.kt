@@ -1,8 +1,5 @@
 package com.presenterpal.app.widgets.nextslide
 
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.semantics.Role
-import com.presenterpal.app.widgets.core.LocalSlideControls
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreview
 import com.presenterpal.app.previews.SlidePreviewCard
+import com.presenterpal.app.previews.SlideFilmstrip
 import com.presenterpal.app.ui.PresenterInk
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
@@ -37,9 +33,6 @@ object NextSlideWidget : PresenterWidget {
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
         val previews = LocalSlidePreviews.current
-        val controls = LocalSlideControls.current
-        val deckId = previews.deck.deckId
-        val canJump = controls.enabled && previews.presenting && deckId != null
         val next = previews.next
         val number = next?.let { previews.deck.slides.indexOf(it) + 1 }
         Column(modifier.fillMaxSize().padding(if (size == WidgetSize.QUARTER) 4.dp else 8.dp),
@@ -49,17 +42,9 @@ object NextSlideWidget : PresenterWidget {
                 emptyLabel = if (previews.deck.slides.isEmpty()) "Waiting for slide previews"
                     else if (next == null) previews.nextLabel else "Waiting for preview")
             if (size == WidgetSize.HALF && previews.deck.slides.isNotEmpty()) {
-                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(previews.deck.slides, key = { _, slide -> slide.slideId }) { index, slide ->
-                        SlidePreviewCard(slide, Modifier.width(96.dp).height(54.dp)
-                            .clickable(enabled = canJump, role = Role.Button, onClickLabel = "Go to slide ${index + 1}") {
-                                deckId?.let { controls.jump(it, slide.slideId) }
-                            },
-                            description = "Slide ${index + 1}", selected = slide.slideId == previews.currentSlideId)
-                    }
-                }
+                SlideFilmstrip(previews, Modifier.fillMaxWidth())
             }
-            if (size != WidgetSize.QUARTER) Text(previews.cacheLabel, color = PresenterInk, fontSize = 11.sp)
+            if (size != WidgetSize.QUARTER && previews.cacheLabel.isNotEmpty()) Text(previews.cacheLabel, color = PresenterInk, fontSize = 11.sp)
         }
     }
 }

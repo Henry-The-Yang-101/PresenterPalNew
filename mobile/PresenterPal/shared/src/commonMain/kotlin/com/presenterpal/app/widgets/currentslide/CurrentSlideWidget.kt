@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreview
 import com.presenterpal.app.previews.SlidePreviewCard
+import com.presenterpal.app.previews.SlideFilmstrip
 import com.presenterpal.app.ui.PresenterInk
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
@@ -43,14 +42,9 @@ object CurrentSlideWidget : PresenterWidget {
                 emptyLabel = if (previews.deck.slides.isEmpty()) "Waiting for slide previews"
                     else if (current == null) previews.currentLabel else "Waiting for preview")
             if (size == WidgetSize.HALF && previews.deck.slides.isNotEmpty()) {
-                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(previews.deck.slides, key = { _, slide -> slide.slideId }) { index, slide ->
-                        SlidePreviewCard(slide, Modifier.width(96.dp).height(54.dp),
-                            description = "Slide ${index + 1}", selected = slide.slideId == previews.currentSlideId)
-                    }
-                }
+                SlideFilmstrip(previews, Modifier.fillMaxWidth())
             }
-            if (size != WidgetSize.QUARTER) Text(previews.cacheLabel, color = PresenterInk, fontSize = 11.sp)
+            if (size != WidgetSize.QUARTER && previews.cacheLabel.isNotEmpty()) Text(previews.cacheLabel, color = PresenterInk, fontSize = 11.sp)
         }
     }
 }

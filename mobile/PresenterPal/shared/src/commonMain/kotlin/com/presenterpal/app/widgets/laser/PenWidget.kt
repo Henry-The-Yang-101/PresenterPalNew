@@ -1,6 +1,10 @@
 package com.presenterpal.app.widgets.laser
 
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -35,7 +39,6 @@ import com.composables.icons.lucide.Crosshair
 import com.composables.icons.lucide.Eraser
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
-import com.composables.icons.lucide.X
 import com.presenterpal.app.ui.*
 import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
@@ -56,6 +59,7 @@ internal fun PenWidget(
     color: FlashlightColor,
     onColorChange: (FlashlightColor) -> Unit,
     modifier: Modifier = Modifier,
+    unavailableLabel: String? = null,
 ) {
     val feedback = LocalPresenterFeedback.current
     val pen = LocalPenControls.current
@@ -92,7 +96,7 @@ internal fun PenWidget(
         }
     }
 
-    val pressToDraw = if (target == null) Modifier else Modifier.pointerInput(target) {
+    val pressToDraw = if (target == null || pickerOpen) Modifier else Modifier.pointerInput(target) {
         awaitEachGesture {
             awaitFirstDown().consume()
             val stroke = Uuid.random().toString()
@@ -121,43 +125,42 @@ internal fun PenWidget(
                     target?.let(pen.erase)
                 }) { Icon(Lucide.Eraser, null, Modifier.size(22.dp), tint = PresenterInk) }
                 if (target?.colorSupported == true) {
-                    RoundIconButton(if (pickerOpen) "Close pen colors" else "Choose pen color", onClick = {
+                    RoundIconButton("Choose pen color", onClick = {
                         strokeId = null
                         pickerOpen = !pickerOpen
-                    }) { Icon(if (pickerOpen) Lucide.X else Lucide.Palette, null, Modifier.size(22.dp), tint = PresenterInk) }
+                    }) { Icon(Lucide.Palette, null, Modifier.size(22.dp), tint = PresenterInk) }
                 }
             }
-        }
-        if (pickerOpen) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                ColorSwatchRow(penColor, {
-                    onColorChange(it)
-                    pickerOpen = false
-                }, diameter = 48.dp)
-            }
-            return@Column
         }
         val writing = strokeId != null
         val label = when {
             target == null && !LocalPointerControls.current.enabled -> LocalPointerControls.current.unavailableReason.replace("laser", "pen")
-            target == null -> "Pen unavailable"
+            target == null -> unavailableLabel ?: "Pen unavailable"
             writing -> "Drawing"
             else -> "Hold to draw"
         }
-        Column(
-            Modifier.weight(1f).fillMaxWidth()
-                .then(pressToDraw)
-                .semantics(mergeDescendants = true) {
-                    role = Role.Button
-                    if (target == null) disabled()
-                    else stateDescription = if (writing) "Drawing" else "Pen lifted"
-                },
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Pen(writing, target != null, penColor.color, Modifier.fillMaxHeight(0.78f))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier.fillMaxSize()
+                    .then(pressToDraw)
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        if (target == null) disabled()
+                        else stateDescription = if (writing) "Drawing" else "Pen lifted"
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Pen(writing, target != null, penColor.color, Modifier.fillMaxHeight(0.78f))
+                }
+                Text(label, color = PresenterInk.copy(alpha = 0.7f))
             }
-            Text(label, color = PresenterInk.copy(alpha = 0.7f))
+            androidx.compose.animation.AnimatedVisibility(pickerOpen,
+                enter = fadeIn(tween(140)) + scaleIn(tween(180, easing = LinearOutSlowInEasing), initialScale = .95f, transformOrigin = TransformOrigin(1f, 0f)),
+                exit = fadeOut(tween(100)) + scaleOut(tween(144), targetScale = .95f, transformOrigin = TransformOrigin(1f, 0f))) {
+                ColorPickerOverlay(penColor, { onColorChange(it); pickerOpen = false }, { pickerOpen = false },
+                    Modifier.fillMaxSize(), swatchDiameter = 48.dp, contentTopInset = 24.dp)
+            }
         }
     }
 }

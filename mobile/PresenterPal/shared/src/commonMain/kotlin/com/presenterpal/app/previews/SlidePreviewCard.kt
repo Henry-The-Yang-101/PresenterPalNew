@@ -1,6 +1,15 @@
 package com.presenterpal.app.previews
 
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,26 +46,37 @@ fun SlidePreviewCard(
     description: String = "Slide preview",
     emptyLabel: String = "Waiting for preview",
     selected: Boolean = false,
+    pending: Boolean = false,
 ) {
     val image = slide?.image
+    var failed by remember(image) { mutableStateOf(false) }
     val bitmap by key(image) {
         produceState<ImageBitmap?>(null) {
-            value = image?.let { withContext(Dispatchers.Default) { it.bytes.decodeToImageBitmap() } }
+            value = image?.let { withContext(Dispatchers.Default) {
+                runCatching { it.bytes.decodeToImageBitmap() }.onFailure { failed = true }.getOrNull()
+            } }
         }
     }
     val shape = PanelShape
+    val outline by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        tween(120), label = "Current slide outline")
     Box(
         modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
             .border(if (selected) 2.dp else 1.dp,
-                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape),
+                outline, shape).semantics { if (pending) stateDescription = "Waiting for desktop" },
         contentAlignment = Alignment.Center,
     ) {
-        val decoded = bitmap
-        if (decoded != null) {
-            Image(decoded, contentDescription = description, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-        } else {
-            Text(if (image != null) "Loading preview…" else emptyLabel,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
+        Crossfade(bitmap, animationSpec = tween(130), label = "Slide preview") { decoded ->
+            if (decoded != null) {
+                Image(decoded, contentDescription = description, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(if (failed) "Preview unavailable" else if (image != null) "Loading…" else emptyLabel,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
+            }
+        }
+        if (pending) Box(Modifier.align(Alignment.TopStart).padding(4.dp)
+            .background(MaterialTheme.colorScheme.surface, shape).padding(5.dp)) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.secondary)
         }
         if (slide?.isSkipped == true) {
             Text("Skipped", color = Color.White, fontSize = 10.sp,

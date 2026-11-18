@@ -73,6 +73,7 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
     val previewDeck by controller.slidePreviews.collectAsState()
     val deckNotes by controller.speakerNotes.collectAsState()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var connectionModalOpen by remember { mutableStateOf(false) }
     var interactive by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
     DisposableEffect(lifecycle, controller) {
@@ -92,6 +93,7 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
         next = { feedback.show("Next slide", ToastKind.Next); controller.navigate(PhoneSlideCommand.NEXT) },
         previous = { feedback.show("Previous slide", ToastKind.Previous); controller.navigate(PhoneSlideCommand.PREVIOUS) },
         jump = { deck, slide -> feedback.haptic(); controller.jump(deck, slide) },
+        pendingSlideId = state.pendingSlideId,
     )
     val pointerControls = PointerControls(
         enabled = slideControls.enabled && state.presentationStarted,
@@ -136,7 +138,8 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
                     LocalStopwatchControls provides StopwatchControls(state.stopwatch, controller::resetStopwatch),
                     LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.displayPresenting, state.displayObservedSlide)) {
                     PresentationWorkspace(onEndSession = controller::leave, canEndSession = !state.busy,
-                        volumeButtons = volumeButtons, status = { ConnectionStatus(state, controller) })
+                        volumeButtons = volumeButtons, interactionBlocked = connectionModalOpen,
+                        status = { ConnectionStatus(state, controller) { connectionModalOpen = it } })
                 }
             }
         }
@@ -148,9 +151,13 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
 }
 
 @Composable
-private fun ConnectionStatus(state: PairingState, controller: PairingController) {
+private fun ConnectionStatus(state: PairingState, controller: PairingController, onModalChanged: (Boolean) -> Unit) {
     var details by remember { mutableStateOf(false) }
     var forget by remember { mutableStateOf(false) }
+    DisposableEffect(details, forget) {
+        onModalChanged(details || forget)
+        onDispose { onModalChanged(false) }
+    }
     val interrupted = state.connectionInterrupted
     val title = when {
         state.busy -> "Ending session…"
@@ -257,19 +264,17 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
                 }
             }
             HorizontalDivider(Modifier.padding(bottom = 30.dp), color = colors.outlineVariant)
-            Text(
-                text = when {
-                    !state.hasCredential -> "Connect to slides"
-                    waitingForApproval -> "Check your computer"
-                    reconnecting -> "Reconnect to your slides"
-                    else -> "Connecting"
-                },
-                modifier = Modifier.semantics { heading() },
-                color = PresenterInk,
-                style = typography.headlineLarge.copy(
-                    fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp,
-                ),
-            )
+            val heading = when {
+                !state.hasCredential -> "Connect to slides"
+                waitingForApproval -> "Check your computer"
+                reconnecting -> "Reconnect to your slides"
+                else -> "Connecting"
+            }
+            AnimatedContent(heading, transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) }, label = "Pairing step") { title ->
+                Text(title, modifier = Modifier.semantics { heading() }, color = PresenterInk,
+                    style = typography.headlineLarge.copy(fontSize = 30.sp, lineHeight = 36.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp))
+            }
             if (state.hasCredential) {
                 if (waitingForApproval && state.matchingPhrase.isNotEmpty()) {
                     PresenterPanel(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.CenterStart) {

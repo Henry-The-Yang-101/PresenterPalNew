@@ -71,7 +71,7 @@ object LaserPointerWidget : PresenterWidget {
         }
         val thumbPosition by animateFloatAsState(if (penSelected) 1f else 0f, tween(160), label = "Pointer mode")
         val selectMode: (Boolean) -> Unit = { pen ->
-            if (pen != penSelected) {
+            if (pen != penSelected || (pen && session.penOwner !== instance)) {
                 feedback.haptic(HapticCue.Selection)
                 state.isOn = false
                 session.release(instance)
@@ -92,7 +92,8 @@ object LaserPointerWidget : PresenterWidget {
                     val pen = LocalPenControls.current
                     CompositionLocalProvider(LocalPenControls provides if (session.penOwner === instance) pen else pen.copy(target = null)) {
                         PenWidget(modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) },
-                            color = penColor, onColorChange = { penColor = it }, modifier = Modifier.fillMaxSize())
+                            color = penColor, onColorChange = { penColor = it }, modifier = Modifier.fillMaxSize(),
+                            unavailableLabel = if (pointer.enabled && session.penOwner !== instance) "Tap Pen to use here" else null)
                     }
                 } else {
                     val orientation = rememberOrientation(state.isOn && pointer.enabled)

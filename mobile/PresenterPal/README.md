@@ -21,10 +21,9 @@ image following the observed current slide ID in saved deck order, ignoring
 slides marked skipped. If all remaining slides are skipped it shows End of
 presentation. Before the
 slideshow starts it explicitly shows the first slide for preview/cache testing.
-Full size preserves the rotated preview; half size includes real thumbnails.
+Full size preserves the rotated preview; half size includes real thumbnails that follow the current slide.
 The Slide Gallery widget is a vertically scrollable, three-column grid of the
-entire manifest, with slide numbers, a current-slide outline and a live cache
-count. Both widgets are available from each layout slot’s widget chooser,
+entire manifest, with slide numbers, a current-slide outline and loading progress while previews are arriving. Both widgets are available from each layout slot’s widget chooser,
 in full, half and quarter sizes, immediately after pairing approval. Pending
 images show placeholders. Speaker notes remain sample content.
 
@@ -218,9 +217,60 @@ readable. Pointer and pen colors still represent the selected drawing ink.
 Appearance follows the authenticated session, never the system theme. Pairing,
 approval, and the connected workspace before the slideshow starts use light mode.
 Dark mode requires an open workspace, an authenticated phone in the presenting
-phase, a connected desktop, and an observed active slideshow. Stop, disconnection,
-backgrounding, and session termination return to light; fresh presentation state
-restores dark after reconnect. A short palette transition preserves the workspace
+phase, a connected desktop, and an observed active slideshow. An explicit slideshow stop or session termination returns to light. Temporary
+disconnection/backgrounding preserves the last presentation appearance and preview
+until fresh desktop state arrives; it does not authorize controls or keep the stopwatch running. A short palette transition preserves the workspace
 and its widget instances. Native system bars follow the same state.
 
 The source audit and verification limits are recorded in [DESIGN_AUDIT.md](DESIGN_AUDIT.md).
+
+### Interaction polish — November 18, 2026
+
+Light native haptics are enabled by default for taps and slide navigation. Layout
+and color selections use selection feedback; pairing/reconnection and recalibration
+use success feedback, and interruptions/destructive actions use warning feedback.
+Android uses view feedback without overriding the system haptic setting. iOS uses
+UIKit feedback generators. Actual strength and hardware volume-button behavior
+still need verification on physical phones.
+
+Transient messages share one compact toast. Its first appearance flies in from
+the top with a short spring; subsequent messages update in place and refresh the
+timeout. Reduced-motion mode uses a fade. Volume controls say “Next slide” or
+“Previous slide”; those labels acknowledge the input, while slide selection still
+follows only the desktop's observation. Live yaw/pitch diagnostics and completed
+preview-cache counts are no longer shown.
+
+The connection header keeps fixed bounds. Details, storage warnings, and recovery
+actions live in its information dialog. Temporary interruptions retain validated
+preview images, the last shown slide, the layout, and presentation appearance.
+Controls pause and the stopwatch stops until fresh state re-establishes the live
+presentation. Retained display state never grants command authorization. Expiry,
+forgetting, and session end still clear the pairing and preview cache.
+
+Layout selection, pairing headings, widget entrances, edit overlays, and pointer
+color pickers have short transitions. Editing preserves widget bounds and pauses
+slide, laser, pen, and hardware-volume input; layout browsing and workspace modals
+also pause these controls. Only one pointer widget owns transmission. Pen-down
+feedback is immediate, and stopped/disconnected tools explain their unavailable
+state. Android Back closes custom palettes or returns from layout editing/browsing.
+
+The gallery and both thumbnail filmstrips follow the confirmed current slide.
+Dragging pauses following; “Current slide” resumes it. Both filmstrips support
+slide jumps during a live slideshow. A pending indicator lasts until desktop
+confirmation, failure, or a three-second timeout, without moving the current-slide
+highlight optimistically. Preview images fade in within stable bounds.
+
+The stopwatch ring reads monotonic elapsed time in the draw phase, moving smoothly
+between seconds and restarting at twelve at each minute without a reverse tween.
+The numeric time keeps tabular digits; reduced-motion mode updates the ring once
+per second.
+
+Verification: 129 shared/iOS tests passed, including retained preview-cache state,
+command gating after an interruption, pending-jump confirmation/timeouts, toast
+replacement, and single-pointer ownership. An iOS 27 portrait simulator checked
+pairing, layout selection/editing/replacement, rapid navigation toasts, filmstrip
+following/manual browsing/return, thumbnail navigation, gallery following, tool
+availability, pen palette dismissal, and disconnect/reconnect with stable widget
+bounds and a paused stopwatch. The isolated synthetic desktop session was ended
+after verification. Android build/host tests could not start because no Android
+SDK is configured; physical haptics remain unverified.

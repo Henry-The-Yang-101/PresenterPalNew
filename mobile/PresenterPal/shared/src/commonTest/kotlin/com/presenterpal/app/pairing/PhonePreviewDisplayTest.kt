@@ -36,7 +36,8 @@ class PhonePreviewDisplayTest {
         cache.receiveManifest(dirty.copy(manifestHash = previewSha256(dirty.canonical().encodeToByteArray())), send)
         assertNull(cache.state.value.slides.first().image)
         cache.disconnected()
-        assertEquals(0, cache.state.value.slides.size)
+        assertEquals(listOf("a"), cache.state.value.slides.map { it.slideId })
+        assertNull(cache.state.value.slides.first().image) // Keep the latest manifest, not an older image.
         cache.receiveManifest(manifest("reconnect", listOf("a")), send)
         assertSame(image, cache.state.value.slides.first().image)
         cache.clear()

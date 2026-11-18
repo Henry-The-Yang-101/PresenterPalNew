@@ -25,6 +25,7 @@ data class PairingState(
     val lastPresentationStarted: Boolean = false,
     val awaitingPresentationState: Boolean = false,
     val reconnectAttempting: Boolean = false,
+    val pendingSlideId: String? = null,
     val message: String = "",
     val storageWarning: String = "",
     val busy: Boolean = false,
@@ -56,6 +57,7 @@ class PairingController(
     private var foreground = false
     private var task: Job? = null
     private var generation = 0
+    private var jumpRequest = 0L
     private var activeSocket: PhoneSocket? = null
     private var connectionScope: CoroutineScope? = null
     private data class PresentationCursor(val instanceId: String, val seq: Long, val isState: Boolean)
@@ -90,12 +92,20 @@ class PairingController(
         fun valid() = canSend(socket, id) && state.value.presentationStarted &&
             slidePreviews.value.deckId == deckId && slidePreviews.value.slides.any { it.slideId == slideId }
         if (!valid()) return
+        val request = ++jumpRequest
+        update { copy(pendingSlideId = slideId) }
         sender.launch {
             if (!valid()) return@launch
-            try { socket.jump(SlideTarget(deckId, slideId)) }
+            try {
+                socket.jump(SlideTarget(deckId, slideId))
+                delay(3000)
+                if (request == jumpRequest && id == generation && state.value.pendingSlideId == slideId) {
+                    update { copy(pendingSlideId = null, message = "Slide change wasn't confirmed. Tap the slide to try again.") }
+                }
+            }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) {
-                if (id == generation) update { copy(message = "Could not select the slide. Tap it again to retry.") }
+                if (id == generation && request == jumpRequest) update { copy(pendingSlideId = null, message = "Could not select the slide. Tap it again to retry.") }
             }
         }
     }
@@ -154,6 +164,8 @@ class PairingController(
         mutableState.value = next.copy(
             stopwatch = next.stopwatch.followSlideshow(next.presentationStarted, stopwatchMarkNow),
             penTarget = next.penTarget.takeIf { next.presentationStarted && next.observedSlide != null },
+            pendingSlideId = next.pendingSlideId.takeIf { next.presentationStarted && !next.connectionInterrupted &&
+                next.observedSlide?.slideId != it },
         )
     }
 
@@ -310,7 +322,7 @@ class PairingController(
                 observedSlide = observedSlide.takeIf { payload.peerConnected == true },
                 message = if (payload.peerConnected == true) "" else "Desktop disconnected. Waiting for it to return…") }
             "presentation.start", "presentation.stop", "presentation.state" -> observePresentation(event)
-            "command.error" -> update { copy(message = when (payload.error) {
+            "command.error" -> update { copy(pendingSlideId = null, message = when (payload.error) {
                 "desktop_offline" -> "Desktop disconnected. The slide command was not delivered."
                 "stale_slide" -> "That slide is no longer in the current deck. Wait for previews to refresh."
                 "desktop_busy" -> "Desktop could not receive the slide command. Try again when it reconnects."
