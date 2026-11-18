@@ -41,6 +41,11 @@ class FlashlightState {
         level = value.coerceIn(0f, 1f)
     }
 
+    fun applySettings(color: FlashlightColor, level: Float) {
+        this.color = color
+        updateLevel(level)
+    }
+
     fun toggle() {
         isOn = !isOn
     }

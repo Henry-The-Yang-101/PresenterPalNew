@@ -16,11 +16,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Crosshair
 import com.composables.icons.lucide.Lucide
+import com.presenterpal.app.settings.LocalSettings
 import com.presenterpal.app.ui.AccentRed
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.PresenterWidget
@@ -35,6 +37,7 @@ import com.presenterpal.app.widgets.laser.sizes.LaserFull
 import com.presenterpal.app.widgets.laser.sizes.LaserHalf
 import com.presenterpal.app.widgets.laser.sizes.LaserQuarter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlin.time.TimeSource
 
 /** The desktop hides the dot after half a second of silence, so repeat well inside that. */
@@ -55,8 +58,21 @@ object LaserPointerWidget : PresenterWidget {
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
+        val settings = LocalSettings.current
         val instance = remember { Any() }
-        var penColor by remember { mutableStateOf(FlashlightColor.RED) }
+        val initialLaser = remember(settings, instance) {
+            settings.current.laser.also { saved ->
+                state.applySettings(saved.color, saved.dotLevel)
+                if (saved.penSelected && penOwner == null) penOwner = instance
+            }
+        }
+        var penColor by remember(settings) { mutableStateOf(initialLaser.penColor) }
+        LaunchedEffect(settings) {
+            snapshotFlow { state.color }.drop(1).collect(settings::setLaserColor)
+        }
+        LaunchedEffect(settings) {
+            snapshotFlow { state.level }.drop(1).collect(settings::setLaserDotLevel)
+        }
         DisposableEffect(instance) {
             onDispose { if (penOwner === instance) penOwner = null }
         }
@@ -65,11 +81,17 @@ object LaserPointerWidget : PresenterWidget {
         val selectMode: (Boolean) -> Unit = { pen ->
             if (pen) penOwner = instance
             else if (penOwner === instance) penOwner = null
+            settings.setPenSelected(pen)
         }
         if (penSelected) {
             PenWidget(
                 modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) },
-                color = penColor, onColorChange = { penColor = it }, modifier = modifier,
+                color = penColor,
+                onColorChange = {
+                    penColor = it
+                    settings.setPenColor(it)
+                },
+                modifier = modifier,
             )
             return
         }
