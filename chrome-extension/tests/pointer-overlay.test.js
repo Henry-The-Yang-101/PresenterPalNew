@@ -20,10 +20,14 @@ function harness({ context = true } = {}) {
       insertBefore(child, ref) { child.parentNode = this; child.before = ref; } };
   }
   function canvasElement() {
-    const el = hostElement('canvas'), calls = [], ctx = { calls };
-    for (const m of ['clearRect', 'beginPath', 'moveTo', 'quadraticCurveTo', 'lineTo', 'stroke', 'setTransform']) {
-      ctx[m] = (...args) => calls.push({ m, args, lineWidth: ctx.lineWidth, globalAlpha: ctx.globalAlpha, strokeStyle: ctx.strokeStyle });
+    const el = hostElement('canvas'), calls = [], gradients = [], ctx = { calls, gradients };
+    for (const m of ['clearRect', 'beginPath', 'moveTo', 'quadraticCurveTo', 'lineTo', 'arc', 'closePath', 'stroke', 'fill', 'setTransform']) {
+      ctx[m] = (...args) => calls.push({ m, args, lineWidth: ctx.lineWidth, globalAlpha: ctx.globalAlpha, fillStyle: ctx.fillStyle });
     }
+    ctx.createLinearGradient = (...args) => {
+      const g = { args, stops: [], addColorStop: (o, c) => g.stops.push([o, c]) };
+      gradients.push(g); return g;
+    };
     el.getContext = () => (context ? ctx : null);
     el.ctx = ctx;
     return el;
@@ -113,19 +117,58 @@ test('first update creates a click-through canvas in body, below the dot', () =>
   assert.doesNotMatch(h.dot.style.transition, /left|top/);
 });
 
-test('a frame strokes segments in the updates colours', () => {
+test('a frame fills one gradient ribbon per colour run', () => {
   const h = harness();
   h.overlay.show(update); h.tick(30);
-  h.overlay.show({ ...update, x: 0.55, color: '#4A4AFF' }); h.tick(30);
-  h.overlay.show({ ...update, x: 0.6, color: '#00AA00' });
+  h.overlay.show({ ...update, x: 0.55 }); h.tick(30);
+  h.overlay.show({ ...update, x: 0.6 });
   h.frame();
-  const calls = h.canvas.ctx.calls, strokes = calls.filter(c => c.m === 'stroke');
-  assert.deepEqual(strokes.map(c => c.strokeStyle), ['#4A4AFF', '#00AA00']);
-  assert.ok(calls.some(c => c.m === 'quadraticCurveTo'));
+  const calls = h.canvas.ctx.calls;
+  assert.equal(calls.filter(c => c.m === 'fill').length, 1);
+  assert.equal(calls.filter(c => c.m === 'stroke').length, 0);
+  assert.equal(calls.filter(c => c.m === 'closePath').length, 1);
+  assert.ok(calls.some(c => c.m === 'quadraticCurveTo') && calls.some(c => c.m === 'arc'));
+  assert.deepEqual(h.canvas.ctx.gradients.map(g => g.stops), [[[0, 'rgba(234,77,71,0)'], [1, 'rgba(234,77,71,0.6)']]]);
+  assert.equal(calls.find(c => c.m === 'fill').globalAlpha, 1);
   assert.deepEqual(calls.find(c => c.m === 'setTransform').args, [2, 0, 0, 2, 0, 0]);
   assert.equal(h.canvas.width, 2000); assert.equal(h.canvas.height, 1000);
-  assert.ok(strokes.every(c => c.lineWidth > 0 && c.lineWidth <= 22 * 0.6 && c.globalAlpha <= 0.6));
   assert.equal(h.frames.size, 1);
+});
+
+test('each colour run gets its own filled shape', () => {
+  const h = harness();
+  h.overlay.show(update); h.tick(30);
+  h.overlay.show({ ...update, x: 0.55 }); h.tick(30);
+  h.overlay.show({ ...update, x: 0.6, color: '#4A4AFF' }); h.tick(30);
+  h.overlay.show({ ...update, x: 0.65, color: '#4A4AFF' });
+  h.frame();
+  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'fill').length, 2);
+  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'stroke').length, 0);
+  assert.deepEqual(h.canvas.ctx.gradients.map(g => g.stops[1][1]), ['rgba(234,77,71,0.6)', 'rgba(74,74,255,0.6)']);
+});
+
+test('repeated identical updates add no points and let the loop stop', () => {
+  const h = harness();
+  h.overlay.show(update); h.tick(30);
+  h.overlay.show({ ...update, x: 0.55 });
+  for (let i = 0; i < 6; i++) { h.tick(200); h.overlay.show({ ...update, x: 0.55 }); }
+  h.frame(); // now 1200 ms later: both points expired or lone
+  assert.equal(h.canvas.ctx.calls.at(-1).m, 'clearRect');
+  assert.equal(h.frames.size, 0);
+  h.tick(200); h.overlay.show({ ...update, x: 0.55 });
+  assert.equal(h.frames.size, 0);
+  assert.equal(h.dot.parentNode, h.body); // repeats keep resetting the hide timer
+  h.overlay.show({ ...update, x: 0.56 });
+  assert.equal(h.frames.size, 1);
+});
+
+test('a size or colour change at the same position is a new point', () => {
+  const h = harness();
+  h.overlay.show(update); h.tick(30);
+  h.overlay.show({ ...update, size: 30 }); h.tick(30);
+  h.overlay.show({ ...update, size: 30, color: '#4A4AFF' });
+  h.frame();
+  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'fill').length, 2);
 });
 
 test('old points are dropped and the loop stops once all expire', () => {
@@ -135,9 +178,7 @@ test('old points are dropped and the loop stops once all expire', () => {
   h.overlay.show({ ...update, x: 0.7 });
   h.tick(330); // the first two points are now older than 350 ms
   h.frame();
-  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'stroke').length, 0);
-  assert.equal(h.frames.size, 1);
-  h.tick(30); h.frame();
+  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'fill').length, 0);
   assert.equal(h.canvas.ctx.calls.at(-1).m, 'clearRect');
   assert.equal(h.frames.size, 0);
   h.overlay.show(update);
@@ -150,12 +191,13 @@ test('a big jump restarts the trail instead of streaking across', () => {
   h.overlay.show({ ...update, x: 0.15, y: 0.1 }); h.tick(30);
   h.overlay.show({ ...update, x: 0.9, y: 0.9 });
   h.frame();
-  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'stroke').length, 0);
+  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'fill').length, 0);
   h.tick(30);
   h.overlay.show({ ...update, x: 0.92, y: 0.9 });
   h.frame();
-  const moves = h.canvas.ctx.calls.filter(c => c.m === 'moveTo');
-  assert.deepEqual(moves.map(c => c.args), [[0.9 * 1000, 0.9 * 500]]);
+  const fills = h.canvas.ctx.calls.filter(c => c.m === 'fill');
+  assert.equal(fills.length, 1);
+  assert.deepEqual(h.canvas.ctx.gradients.at(-1).args.slice(0, 2), [0.9 * 1000, 0.9 * 500]);
 });
 
 test('fullscreen moves the canvas into the fullscreen element', () => {
@@ -188,7 +230,7 @@ test('invalid updates add no points and create no canvas', () => {
   h.overlay.show(update);
   h.overlay.show({ ...update, color: 'red' });
   h.frame();
-  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'stroke').length, 0);
+  assert.equal(h.canvas.ctx.calls.filter(c => c.m === 'fill').length, 0);
 });
 
 test('without a 2d context the dot still works', () => {
