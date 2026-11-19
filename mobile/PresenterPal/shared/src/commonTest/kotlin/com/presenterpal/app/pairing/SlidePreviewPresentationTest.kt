@@ -6,6 +6,7 @@ import com.presenterpal.app.previews.SlidePreviews
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -64,14 +65,37 @@ class SlidePreviewPresentationTest {
         controller.jump("deck", "a"); runCurrent()
         assertEquals(listOf(SlideTarget("deck", "a")), jumps)
         assertEquals("b", controller.state.value.observedSlide?.slideId)
+        assertEquals("a", controller.state.value.pendingSlideId)
 
         observed(2, "a"); observed(1, "b"); runCurrent()
         assertEquals("b", previews().next?.slideId)
-        events.send(PhoneEvent("presentation.stop", PhoneEventPayload(sessionId = "session", instanceId = "run", seq = 3, deckId = "deck")))
+        assertNull(controller.state.value.pendingSlideId)
+        controller.jump("deck", "c"); runCurrent()
+        advanceTimeBy(1000)
+        controller.jump("deck", "b"); runCurrent()
+        advanceTimeBy(2000); runCurrent()
+        assertEquals("b", controller.state.value.pendingSlideId) // The older request's timeout cannot clear the new one.
+        advanceTimeBy(1000); runCurrent()
+        assertNull(controller.state.value.pendingSlideId)
+        assertTrue(controller.state.value.message.contains("wasn't confirmed"))
+        controller.dismissMessage()
+        events.send(PhoneEvent("peer.status", PhoneEventPayload(sessionId = "session", peerConnected = false)))
+        runCurrent()
+        val interrupted = controller.state.value
+        assertNull(interrupted.observedSlide)
+        assertEquals("a", interrupted.displayObservedSlide?.slideId)
+        assertTrue(interrupted.displayPresenting)
+        val retained = SlidePreviews(controller.slidePreviews.value, interrupted.displayPresenting,
+            interrupted.displayObservedSlide, interrupted = true)
+        assertEquals("a", retained.current?.slideId)
+        assertEquals("Last shown slide", retained.currentLabel)
+        events.send(PhoneEvent("peer.status", PhoneEventPayload(sessionId = "session", peerConnected = true)))
+        observed(3, "a"); runCurrent()
+        events.send(PhoneEvent("presentation.stop", PhoneEventPayload(sessionId = "session", instanceId = "run", seq = 4, deckId = "deck")))
         runCurrent()
         assertNull(controller.state.value.observedSlide)
         assertEquals("First slide", previews().nextLabel)
-        controller.jump("deck", "b"); runCurrent(); assertEquals(1, jumps.size)
+        controller.jump("deck", "b"); runCurrent(); assertEquals(3, jumps.size)
         controller.forgetLocally(); runCurrent()
         assertEquals(0, controller.slidePreviews.value.slides.size)
     }

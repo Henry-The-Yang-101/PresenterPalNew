@@ -27,21 +27,30 @@
     return { state: { mode: "presenting", deckId: deck[2], slideId, slideNumber, slideCount }, surface };
   }
   function read(document, location) { return readPresentation(document, location)?.state ?? null; }
+  let jumpRequest = 0;
   function navigate(document, command, target) {
     if (command === "slide.goto") {
       const current = read(document, document.location);
       if (!current || current.mode !== "presenting" || current.deckId !== target?.deckId ||
-          !idPattern.test(target?.slideId ?? "") || !Number.isInteger(target?.slideNumber) ||
-          target.slideNumber < 1 || target.slideNumber > current.slideCount) return "unavailable";
-      const picker = document.querySelector('.punch-viewer-navbar-page');
-      if (!picker) return "unavailable";
-      if (picker.getAttribute('aria-expanded') !== 'true') activate(document, picker);
-      // The native menu includes skipped slides in saved order. Use its native action
-      // rather than repeated next/previous commands, which would traverse builds.
-      const options = [...document.querySelectorAll('.punch-viewer-navbar-menu-content [role="menuitemradio"]')];
-      if (options.length !== current.slideCount) return "unavailable";
-      activate(document, options[target.slideNumber - 1]);
-      return "dispatched";
+          typeof target?.slideId !== 'string' || !idPattern.test(target.slideId)) return "unavailable";
+      // DOM events cross the isolated/MAIN worlds synchronously, including when
+      // the editor owns the viewer iframe. Resolve stable IDs against the live
+      // native model; a saved manifest's position may be stale after reordering.
+      const type = 'presenter-pal:slide-goto', id = String(++jumpRequest);
+      let result = 'unavailable';
+      const receive = event => {
+        if (event.target !== document || typeof event.detail !== 'string') return;
+        try {
+          const reply = JSON.parse(event.detail);
+          if (reply.id === id && reply.result === 'dispatched') result = 'dispatched';
+        } catch { /* Ignore unrelated page events. */ }
+      };
+      document.addEventListener(type + ':result', receive);
+      try {
+        const Event = document.defaultView.CustomEvent;
+        document.dispatchEvent(new Event(type, { detail: JSON.stringify({ id, target: { deckId: target.deckId, slideId: target.slideId } }) }));
+      } finally { document.removeEventListener(type + ':result', receive); }
+      return result;
     }
     const selector = command === "slide.next" ? '.punch-viewer-navbar-next' :
       command === "slide.previous" ? '.punch-viewer-navbar-prev' : null;

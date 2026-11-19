@@ -1,6 +1,6 @@
 # Google Slides navigation
 
-Use the slideshow's native Next and Previous controls for each received command.
+Use the slideshow's native Next and Previous controls for relative commands.
 The current extension already implements this path; the October 21 investigation
 confirmed it works through the deployed relay and the running iOS app. A toast in
 the pairing dialog reports command receipt and is independent of navigation.
@@ -26,6 +26,62 @@ the pairing dialog reports command receipt and is independent of navigation.
 This uses the player's own behavior without keyboard focus, a new browser
 permission, or access to Google's private JavaScript objects. Google DOM classes
 are unofficial and can change; keep their handling in the adapter.
+
+## Direct slide selection
+
+Current Slide and Slide Gallery already send one `slide.goto` message per tap.
+The former adapter opened the native picker and immediately queried its menu
+items. On a cold picker, Google had not materialized them yet, so the first tap
+only opened the chooser and returned `unavailable`. The second tap found the
+items and navigated.
+
+`slides-navigation-hook.js` now runs in the MAIN world in every Slides frame.
+The isolated adapter sends a synchronous, string-only DOM event to the active
+viewer document. The hook resolves the native action and fires it once, then
+returns `dispatched` or `unavailable`. It never activates the picker. Existing
+slide observations remain the confirmation of what actually appeared.
+
+Source investigation on November 19, 2026 used the loaded Google viewer build
+`presentations.viewer.en.Qfs551ldfOY.es5.O`. In that build:
+
+- `cJb.prototype.gotoSlide(index)` fires the same `eE` action used by the picker
+  and numeric keyboard shortcuts. The exported API instance is absent in the
+  embedded slideshow, so calling a guessed global `gotoSlide` is insufficient.
+- The action metadata identifies it with `docs-impression-code: 552`; the
+  generated action ID was `viewer-35`. Its controller registration calls
+  `YK(controller, index, 3)`, which performs the native jump and publishes the
+  slide-change event. The extension does not hard-code those minified names or
+  generated action ID.
+- The hook follows the picker-owned Closure mousedown registration to its select
+  control and action listener, then to the navbar's `controller`. The native jump
+  registry must be shared by that navbar and controller. The hook reads own data
+  descriptors and never trial-calls minified methods or accessors.
+- The controller's ordered slide objects must agree with its ID-to-object map
+  and the currently observed slide ID/number/count. The destination index comes
+  from this live model, including skipped slides. A stale manifest number is not
+  used. Missing IDs, disabled actions, ambiguous ownership/order or changed
+  metadata fail without a menu, keypress, URL change or repeated Next commands.
+
+This is a private Google implementation contract, not a supported public API.
+If its semantic action metadata or ownership structure changes, recheck the
+loaded source and update the hook. Next/Previous retain their existing animation
+behavior independently of the jump bridge.
+
+Live checks in the existing 66-slide Chrome presentation jumped 3 → 5 and then
+5 → 1 → 66 → 3. The actual adapter/hook code returned `dispatched`, the observed
+stable ID and slide number matched each target, and a MutationObserver recorded
+zero picker expansions. The latter sequence deliberately supplied an incorrect
+cached slide number to verify native ID resolution. Unit coverage exercises the
+first tap without any menu DOM, skipped slides, reordered slides, replaced
+registries, missing hooks, invalid targets and ambiguous native structures.
+
+After reloading the unpacked extension and refreshing Slides, the installed
+isolated-world adapter also jumped 3 → 1 → 3 through the installed MAIN-world
+hook. Before the first command there were zero chooser menu items; after both
+commands there were still zero menu items and zero recorded picker expansions.
+This verifies the real Chrome world boundary, without console-injecting the
+implementation. The command was invoked at the installed adapter; a physical
+phone tap was not part of this check. Reloading the extension clears pairing.
 
 ## Animation and boundary behavior
 

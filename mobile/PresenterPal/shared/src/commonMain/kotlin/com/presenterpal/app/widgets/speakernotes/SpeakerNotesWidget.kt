@@ -1,20 +1,20 @@
 package com.presenterpal.app.widgets.speakernotes
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.presenterpal.app.ui.*
+import com.presenterpal.app.widgets.core.LocalPresentationInteraction
+import androidx.compose.material3.Icon
+import com.composables.icons.lucide.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +46,8 @@ object SpeakerNotesWidget : PresenterWidget {
         }
         val fontSizeMultiplier = fontSizeMultipliers[size] ?: 1f
         val controls = LocalSlideControls.current
+        val feedback = LocalPresenterFeedback.current
+        val interactive = LocalPresentationInteraction.current
         
         val baseFontSize = 18.sp
         val live = LocalSpeakerNotes.current
@@ -66,15 +68,13 @@ object SpeakerNotesWidget : PresenterWidget {
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFFFFFF).copy(alpha = 0.0706f)) // White at 7.06% opacity
                 .padding(16.dp)
         ) {
             Text(
                 text = currentNotes,
                 fontSize = baseFontSize * fontSizeMultiplier,
                 lineHeight = (baseFontSize * fontSizeMultiplier) * 1.5f,
-                color = Color(0xFFE0E0E0).copy(alpha = if (isStatus) 0.6f else 1f), // Soft white text for readability
+                color = if (isStatus) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -107,37 +107,37 @@ object SpeakerNotesWidget : PresenterWidget {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val navButtonColors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2D2D2D),
-                        contentColor = Color.White,
-                        disabledContainerColor = Color(0xFF1A1A1A),
-                        disabledContentColor = Color.DarkGray
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     )
 
                     Button(
-                        onClick = if (speakerNotes.presenting) controls.previous else ({ browsed = speakerNotes.browse(-1) }),
-                        enabled = if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowsePrevious,
-                        colors = navButtonColors,
+                        onClick = if (speakerNotes.presenting) controls.previous else ({ feedback.haptic(HapticCue.Selection); browsed = speakerNotes.browse(-1) }),
+                        enabled = interactive && (if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowsePrevious),
+                        colors = navButtonColors, shape = PanelShape,
                         contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.width(88.dp).semantics { contentDescription = "Previous slide" }
                     ) {
-                        Text("<", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Icon(Lucide.ChevronLeft, null)
                     }
 
                     Text(
                         text = speakerNotes.slideNumber?.let { "Slide $it" } ?: "Speaker notes",
-                        color = Color(0xFFE0E0E0),
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
 
                     Button(
-                        onClick = if (speakerNotes.presenting) controls.next else ({ browsed = speakerNotes.browse(1) }),
-                        enabled = if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowseNext,
-                        colors = navButtonColors,
+                        onClick = if (speakerNotes.presenting) controls.next else ({ feedback.haptic(HapticCue.Selection); browsed = speakerNotes.browse(1) }),
+                        enabled = interactive && (if (speakerNotes.presenting) controls.enabled else speakerNotes.canBrowseNext),
+                        colors = navButtonColors, shape = PanelShape,
                         contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.width(88.dp).semantics { contentDescription = "Next slide" }
                     ) {
-                        Text(">", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Icon(Lucide.ChevronRight, null)
                     }
                 }
             }

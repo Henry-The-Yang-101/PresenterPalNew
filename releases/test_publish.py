@@ -94,7 +94,7 @@ class IosSimulatorTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "corrupt or missing Info.plist"):
                 self.package(names)
 
-    def test_build_runs_xcodebuild_for_the_simulator_without_signing(self):
+    def test_build_runs_xcodebuild_without_signing_or_an_android_sdk(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "mobile/PresenterPal").mkdir(parents=True)
@@ -103,7 +103,7 @@ class IosSimulatorTests(unittest.TestCase):
                     patch.object(publish, "ROOT", source), \
                     patch.object(publish, "package_ios_simulator") as package, \
                     patch.object(publish.subprocess, "run") as run:
-                publish.build_ios_simulator(source, destination, "0.4.2", {"ANDROID_HOME": "/sdk"})
+                publish.build_ios_simulator(source, destination, "0.4.2", {})
             command = run.call_args.args[0]
             self.assertEqual(command[0], "xcodebuild")
             for expected in ("iphonesimulator", "CODE_SIGNING_ALLOWED=NO", "MARKETING_VERSION=0.4.2"):
@@ -111,7 +111,7 @@ class IosSimulatorTests(unittest.TestCase):
             package.assert_called_once_with(
                 source / "ios-build/Build/Products/Debug-iphonesimulator/PresenterPal.app", destination)
 
-    def test_build_needs_xcodebuild_and_an_android_sdk(self):
+    def test_build_needs_xcodebuild(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "mobile/PresenterPal").mkdir(parents=True)
@@ -120,10 +120,6 @@ class IosSimulatorTests(unittest.TestCase):
                     publish.build_ios_simulator(source, source / "ios.zip", "0.4.2", {})
                 with self.assertRaisesRegex(RuntimeError, "--skip-ios"):
                     publish.build_assets("a" * 40, "0.4.2", source / "out")
-            with patch.object(publish.shutil, "which", return_value="/usr/bin/xcodebuild"), \
-                    patch.object(publish, "ROOT", source):
-                with self.assertRaisesRegex(RuntimeError, "ANDROID_HOME"):
-                    publish.build_ios_simulator(source, source / "ios.zip", "0.4.2", {})
 
     def test_release_description_explains_the_ios_zip_only_when_it_is_attached(self):
         sha = "a" * 40

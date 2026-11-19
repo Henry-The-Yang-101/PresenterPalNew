@@ -10,6 +10,7 @@ import com.presenterpal.app.widgets.core.allWidgets
 import com.presenterpal.app.widgets.laser.DefaultDotLevel
 import com.presenterpal.app.widgets.laser.FlashlightColor
 
+private const val KeyHideVolumeNavigationTip = "hide_volume_navigation_tip"
 private const val KeySelectedLayout = "selected_layout_id"
 private const val KeyLaserColor = "laser_color"
 private const val KeyLaserDotLevel = "laser_dot_level"
@@ -55,7 +56,12 @@ class SqliteSettingsStore(
             layout = SavedLayoutSettings(selectedLayoutId, readLayoutSlots(db)),
             laser = laser,
             speakerNotesScale = readSpeakerNotesScales(db),
+            hideVolumeNavigationTip = settings[KeyHideVolumeNavigationTip] == "true",
         )
+    }
+
+    override fun saveHideVolumeNavigationTip(hidden: Boolean) {
+        upsertSetting(openConnection(), KeyHideVolumeNavigationTip, hidden.toString())
     }
 
     override fun saveSelectedLayout(layoutId: String?) {

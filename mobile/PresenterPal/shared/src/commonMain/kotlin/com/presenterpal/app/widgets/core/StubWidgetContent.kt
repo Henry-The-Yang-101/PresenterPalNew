@@ -10,7 +10,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.presenterpal.app.ui.GlassInk
+import com.presenterpal.app.ui.PresenterInk
 
 /** Placeholder content for a widget that hasn't been built yet: just its name, scaled to the slot. */
 @Composable
@@ -21,6 +21,6 @@ fun StubWidgetContent(label: String, size: WidgetSize, modifier: Modifier = Modi
         WidgetSize.QUARTER -> 24.sp
     }
     Box(modifier.padding(16.dp), contentAlignment = Alignment.Center) {
-        Text(label, color = GlassInk, fontSize = fontSize, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Text(label, color = PresenterInk, fontSize = fontSize, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
 }

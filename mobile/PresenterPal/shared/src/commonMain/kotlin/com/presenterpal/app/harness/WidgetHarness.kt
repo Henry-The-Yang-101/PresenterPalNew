@@ -1,5 +1,7 @@
 package com.presenterpal.app.harness
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -18,19 +20,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.presenterpal.app.ui.GlassButton
-import com.presenterpal.app.ui.GlassInk
-import com.presenterpal.app.ui.GlassPanel
-import com.presenterpal.app.ui.glassBackdrop
+import com.presenterpal.app.ui.PanelGap
+import com.presenterpal.app.ui.PresenterButton
+import com.presenterpal.app.ui.PresenterInk
+import com.presenterpal.app.ui.PresenterPanel
+import com.presenterpal.app.ui.presenterBackdrop
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
 import com.presenterpal.app.widgets.core.allWidgets
@@ -51,12 +52,12 @@ fun WidgetHarness(widgets: List<PresenterWidget> = allWidgets) {
     )
 
     Column(
-        modifier = Modifier.fillMaxSize().glassBackdrop().safeDrawingPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize().presenterBackdrop().safeDrawingPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(PanelGap),
     ) {
-        // The slot: a glass box sized like a real layout slot
+        // The slot: a panel sized like a real layout slot
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.fillMaxWidth().fillMaxHeight(heightFraction)) {
+            PresenterPanel(Modifier.fillMaxWidth().fillMaxHeight(heightFraction)) {
                 AnimatedContent(
                     targetState = widget,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -67,7 +68,7 @@ fun WidgetHarness(widgets: List<PresenterWidget> = allWidgets) {
                     } else {
                         Text(
                             "${shown.displayName} doesn't support $size",
-                            color = GlassInk.copy(alpha = 0.6f),
+                            color = PresenterInk.copy(alpha = 0.6f),
                             fontSize = 18.sp,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(16.dp),
@@ -77,13 +78,13 @@ fun WidgetHarness(widgets: List<PresenterWidget> = allWidgets) {
             }
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            GlassButton(
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PanelGap)) {
+            PresenterButton(
                 label = widget.displayName,
                 onClick = { widgetIndex = (widgetIndex + 1) % widgets.size },
                 modifier = Modifier.weight(1f),
             )
-            GlassButton(
+            PresenterButton(
                 label = size.name.lowercase().replaceFirstChar { it.uppercase() },
                 onClick = { sizeIndex = size.next().ordinal },
                 modifier = Modifier.weight(1f),

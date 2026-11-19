@@ -54,9 +54,13 @@ class PhonePreviewCacheTest {
         cache.receiveImage(packet(), sent::add)
         assertEquals(listOf("previews.request", "previews.received", "previews.ready"), types(sent))
         sent.clear(); cache.disconnected()
+        assertEquals(1, cache.state.value.readyCount)
+        cache.receiveImage(packet(), sent::add)
+        assertTrue(sent.isEmpty()) // Last image stays visible; an obsolete transfer gets no receipt.
         cache.receiveManifest(manifest("fresh-challenge"), sent::add)
         assertEquals(listOf("previews.ready"), types(sent))
         cache.clear(); sent.clear()
+        assertTrue(cache.state.value.slides.isEmpty())
         cache.receiveManifest(manifest("new-session"), sent::add)
         assertEquals(listOf("previews.request"), types(sent))
     }

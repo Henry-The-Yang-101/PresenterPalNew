@@ -1,7 +1,5 @@
 package com.presenterpal.app.widgets.laser
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.runtime.Composable
@@ -17,10 +15,8 @@ private const val PenHeight = 166f
 
 @Composable
 internal fun Pen(writing: Boolean, enabled: Boolean, color: Color, modifier: Modifier = Modifier) {
-    val fill by animateColorAsState(
-        if (writing) color else Tertiary.copy(alpha = if (enabled) 1f else 0.45f),
-        tween(250),
-    )
+    // A held drawing tool follows the finger immediately, including quick strokes.
+    val fill = if (writing) color else Tertiary.copy(alpha = if (enabled) 1f else 0.45f)
     Canvas(modifier.aspectRatio(PenWidth / PenHeight, matchHeightConstraintsFirst = true)) {
         if (size.width <= 0f) return@Canvas
         val scale = size.width / PenWidth

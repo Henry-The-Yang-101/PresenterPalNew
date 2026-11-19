@@ -34,6 +34,7 @@ data class SlidePreviews(
     val deck: SlidePreviewDeck = SlidePreviewDeck(),
     val presenting: Boolean = false,
     val observed: ObservedSlide? = null,
+    val interrupted: Boolean = false,
 ) {
     val currentSlideId: String? get() = observed?.takeIf { it.deckId == deck.deckId }?.slideId
 
@@ -46,7 +47,7 @@ data class SlidePreviews(
     val currentLabel: String get() {
         if (!presenting) return "First slide"
         if (currentSlideId == null || deck.slides.none { it.slideId == currentSlideId }) return "Waiting for current slide"
-        return "Current slide"
+        return if (interrupted) "Last shown slide" else "Current slide"
     }
 
     val next: SlidePreview? get() {
@@ -65,8 +66,11 @@ data class SlidePreviews(
         return if (next == null) "End of presentation" else "Next slide"
     }
 
-    val cacheLabel: String get() = if (deck.slides.isEmpty()) "Waiting for slide previews"
-        else "${deck.readyCount} of ${deck.slides.size} previews cached"
+    val cacheLabel: String get() = when {
+        deck.slides.isEmpty() -> "Waiting for slides"
+        deck.readyCount < deck.slides.size -> "Loading slides · ${deck.readyCount} of ${deck.slides.size}"
+        else -> ""
+    }
 }
 
 internal val emptySlidePreviewDeck: StateFlow<SlidePreviewDeck> = MutableStateFlow(SlidePreviewDeck())

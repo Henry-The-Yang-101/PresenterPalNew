@@ -27,6 +27,10 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.presenterpal.app.ui.Tertiary
+import com.presenterpal.app.ui.LocalPresenterFeedback
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.max
 import kotlin.math.min
 
@@ -142,13 +146,15 @@ private fun Modifier.widenAcrossLength(horizontal: Boolean, margin: Dp): Modifie
 
 /** Makes the whole area a switch that toggles [state], with no ripple. */
 @Composable
-fun Modifier.flashlightToggle(state: FlashlightState): Modifier = this.toggleable(
-    value = state.isOn,
-    interactionSource = remember { MutableInteractionSource() },
-    indication = null,
-    role = Role.Switch,
-    onValueChange = { state.toggle() },
-)
+fun Modifier.flashlightToggle(state: FlashlightState, enabled: Boolean, onToggle: () -> Unit): Modifier {
+    val feedback = LocalPresenterFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    return this.graphicsLayer { scaleX = if (pressed) .97f else 1f; scaleY = scaleX; alpha = if (enabled) 1f else .45f }
+        .semantics { contentDescription = "Laser pointer" }
+        .toggleable(value = state.isOn && enabled, enabled = enabled, interactionSource = interaction,
+            indication = null, role = Role.Switch, onValueChange = { feedback.haptic(); onToggle() })
+}
 
 /** Polygon through [points] with each corner rounded by the matching radius. */
 internal fun roundedPolygon(points: List<Offset>, radii: List<Float>): Path {

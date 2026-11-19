@@ -36,7 +36,9 @@ internal class PhonePreviewCache(private val decodeSize: (ByteArray) -> Pair<Int
     private val id = Regex("[A-Za-z0-9_.-]{1,160}")
     private val hash = Regex("[a-f0-9]{64}")
 
-    fun disconnected() { manifest = null; publish() }
+    // Retain the last validated display while invalidating the transfer challenge.
+    // No late packet can be acknowledged until a fresh manifest arrives.
+    fun disconnected() { manifest = null }
     fun clear() { manifest = null; cache.clear(); publish() }
 
     private fun publish() {

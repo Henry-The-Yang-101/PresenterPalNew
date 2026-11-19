@@ -8,6 +8,10 @@ data class SlideControls(
     val next: () -> Unit = {},
     val previous: () -> Unit = {},
     val jump: (deckId: String, slideId: String) -> Unit = { _, _ -> },
+    val pendingSlideId: String? = null,
 )
 
 val LocalSlideControls = staticCompositionLocalOf { SlideControls() }
+
+/** False while choosing/editing layouts or while a workspace modal owns input. */
+val LocalPresentationInteraction = staticCompositionLocalOf { true }

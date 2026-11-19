@@ -1,10 +1,12 @@
 package com.presenterpal.app.widgets.pacingtimer
 
+import com.presenterpal.app.ui.*
+import com.presenterpal.app.widgets.core.LocalPresentationInteraction
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,42 +28,45 @@ import com.presenterpal.app.widgets.core.WidgetSize
 import kotlinx.coroutines.delay
 import kotlin.math.min
 
-private val RunningGreen = Color(0xFF30C56A)
-private val SecondaryText = Color(0xFF9CA3AF)
-private val TrackColor = Color(0xFF303741)
+private val SecondaryText: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 object PacingTimerWidget : PresenterWidget {
     // Keep saved layout assignments compatible with the former countdown widget.
     override val id = "pacing-timer"
     override val displayName = "Stopwatch"
     override val icon = Lucide.Timer
-    override val accent = RunningGreen
+    override val accent = PresenterAccent
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
         val controls = LocalStopwatchControls.current
         val stopwatch = controls.stopwatch
-        var seconds by remember(stopwatch) { mutableLongStateOf(stopwatch.elapsed().inWholeSeconds) }
-        LaunchedEffect(stopwatch) {
-            do {
-                seconds = stopwatch.elapsed().inWholeSeconds
-                if (stopwatch.isRunning) delay(100)
-            } while (stopwatch.isRunning)
+        val feedback = LocalPresenterFeedback.current
+        val interactive = LocalPresentationInteraction.current
+        val reducedMotion = LocalReducedMotion.current
+        var elapsedMillis by remember(stopwatch) { mutableLongStateOf(stopwatch.elapsed().inWholeMilliseconds) }
+        val seconds by remember(stopwatch) { derivedStateOf { elapsedMillis / 1000 } }
+        LaunchedEffect(stopwatch, reducedMotion) {
+            while (stopwatch.isRunning) {
+                if (reducedMotion) delay(1000) else withFrameNanos { }
+                elapsedMillis = stopwatch.elapsed().inWholeMilliseconds
+            }
         }
         val status = when {
             stopwatch.isRunning -> "Presenting"
             stopwatch.hasStarted -> "Paused"
             else -> "Start slideshow to begin"
         }
-        val tint = if (stopwatch.isRunning) RunningGreen else SecondaryText
+        val tint = if (stopwatch.isRunning) MaterialTheme.colorScheme.secondary else SecondaryText
 
         Column(modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Stopwatch", Modifier.weight(1f), color = SecondaryText, fontSize = 14.sp)
-                TextButton(onClick = controls.reset, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Lucide.RotateCcw, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                PresenterTextButton(onClick = { controls.reset(); feedback.show("Stopwatch reset", ToastKind.Info, cue = null) },
+                    enabled = interactive && seconds > 0, cue = HapticCue.Warning, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Lucide.RotateCcw, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(6.dp))
-                    Text("Reset", color = Color.White)
+                    Text("Reset", color = MaterialTheme.colorScheme.onSurface)
                 }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -69,7 +74,7 @@ object PacingTimerWidget : PresenterWidget {
                     val ringDiameter = min(64f, maxHeight.value).coerceAtLeast(0f).dp
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        StopwatchRing(seconds, tint, Modifier.size(ringDiameter))
+                        StopwatchRing({ elapsedMillis }, tint, Modifier.size(ringDiameter))
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             ElapsedTime(seconds, if (seconds >= 3600) 28f else 34f)
@@ -79,7 +84,7 @@ object PacingTimerWidget : PresenterWidget {
                 } else {
                     val diameter = min(maxWidth.value - 24, maxHeight.value - 16).coerceAtLeast(0f)
                     Box(Modifier.size(diameter.dp), contentAlignment = Alignment.Center) {
-                        StopwatchRing(seconds, tint, Modifier.fillMaxSize())
+                        StopwatchRing({ elapsedMillis }, tint, Modifier.fillMaxSize())
                         Column(horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             val characters = formatElapsedTime(seconds).length
@@ -97,20 +102,21 @@ object PacingTimerWidget : PresenterWidget {
 
 @Composable
 private fun ElapsedTime(seconds: Long, fontSize: Float) {
-    Text(formatElapsedTime(seconds), color = Color.White, fontSize = fontSize.sp,
-        fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, maxLines = 1)
+    Text(formatElapsedTime(seconds), color = MaterialTheme.colorScheme.onSurface, fontSize = fontSize.sp,
+        fontWeight = FontWeight.Bold, fontFamily = FontFamily.SansSerif, style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1)
 }
 
 @Composable
-private fun StopwatchRing(seconds: Long, tint: Color, modifier: Modifier) {
+private fun StopwatchRing(elapsedMillis: () -> Long, tint: Color, modifier: Modifier) {
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
     Canvas(modifier.padding(6.dp)) {
         val strokeWidth = size.minDimension * 0.065f
         val inset = strokeWidth / 2
         val arcSize = Size((size.width - strokeWidth).coerceAtLeast(0f), (size.height - strokeWidth).coerceAtLeast(0f))
-        drawArc(TrackColor, -90f, 360f, false, Offset(inset, inset), arcSize,
+        drawArc(trackColor, -90f, 360f, false, Offset(inset, inset), arcSize,
             style = Stroke(strokeWidth, cap = StrokeCap.Round))
-        // The sweep marks seconds within the current minute, with no countdown target.
-        val sweep = (seconds % 60) * 6f
+        // Read the clock in the draw phase. Minute wrap resets at twelve, never tweens backwards.
+        val sweep = (elapsedMillis() % 60_000) / 60_000f * 360f
         if (sweep > 0f) drawArc(tint, -90f, sweep, false, Offset(inset, inset), arcSize,
             style = Stroke(strokeWidth, cap = StrokeCap.Round))
     }
