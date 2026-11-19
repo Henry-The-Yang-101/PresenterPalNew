@@ -25,6 +25,12 @@ observer and publish the actual slide ID/number/count. Commands never increment
 an assumed slide counter, and opening the dialog never replays old commands.
 The earlier `slides.next` and `slides.prev` names remain understood.
 
+Tapping a slide in Current Slide or Slide Gallery sends one `slide.goto` command.
+A scoped MAIN-world hook invokes Google's native jump action without opening the
+slide picker. It resolves the stable slide ID against the live viewer model,
+including skipped slides, rather than trusting a cached slide number. Unsupported
+or ambiguous Google internals return an error without opening a menu.
+
 See [slide navigation](../docs/SLIDE_NAVIGATION.md) for the native control mechanism,
 animation semantics, and live phone-to-Presenter-view verification.
 

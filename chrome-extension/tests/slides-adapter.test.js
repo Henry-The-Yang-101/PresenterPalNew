@@ -111,21 +111,107 @@ test('missing controls and unknown commands do not fall back to keyboard or slid
   assert.deepEqual(h.position, { slide: 1, build: 0 });
 });
 
-test('direct selection uses the native picker, including skipped slides, without next/previous loops', () => {
-  const document = doc(1, [['a', 1]]);
-  document.location = location;
-  document.defaultView = {};
-  const originalQuery = document.querySelector, originalAll = document.querySelectorAll;
-  const events = [];
-  const options = Array.from({length: 5}, (_, index) => ({dispatchEvent: event => events.push([index + 1, event.type])}));
-  const picker = {getAttribute: () => 'false', dispatchEvent: event => events.push(['picker', event.type])};
-  document.querySelector = selector => selector === '.punch-viewer-navbar-page' ? picker : originalQuery(selector);
-  document.querySelectorAll = selector => selector.includes('menuitemradio') ? options : originalAll(selector);
-  assert.equal(adapter.navigate(document, 'slide.goto', {deckId: 'deck-123', slideId: 'target', slideNumber: 5}), 'dispatched');
-  assert.deepEqual(events, [['picker', 'mousedown'], ['picker', 'mouseup'], ['picker', 'click'], [5, 'mousedown'], [5, 'mouseup'], [5, 'click']]);
-  events.length = 0;
-  for (const target of [{deckId: 'other', slideId: 'target', slideNumber: 2}, {deckId: 'deck-123', slideId: 'target', slideNumber: 6}]) {
-    assert.equal(adapter.navigate(document, 'slide.goto', target), 'unavailable');
+// Exercise the actual isolated-world adapter and MAIN-world hook together.
+// Menu creation is deliberately absent: a cold first tap must work without it.
+function jumpHarness({ hook = true } = {}) {
+  const calls = [], listeners = new Map();
+  const slides = ['a', 'b', 'skipped', 'd', 'e'].map(id => ({ id }));
+  const model = { ordered: slides, byId: Object.fromEntries(slides.map(slide => [slide.id, slide])) };
+  const position = { index: 0 };
+  class CustomEvent {
+    constructor(type, options) { this.type = type; this.detail = options.detail; }
   }
-  assert.equal(events.length, 0);
+  const action = {
+    metadata: { 'docs-impression-code': 552 },
+    isEnabled() { return true; },
+    fireAction(index) { calls.push(index); position.index = index; },
+  };
+  const registry = { renamedActions: { 'viewer-999': action }, duplicateMap: { 'viewer-999': action } };
+  const controller = { renamedModel: model, renamedRegistry: registry };
+  const option = { getAttribute: key => String(key === 'aria-posinset' ? position.index + 1 : slides.length) };
+  const picker = { querySelector: () => option, dispatchEvent: () => assert.fail('Never activate the picker') };
+  const select = { renamedElement: picker };
+  const navbar = { controller, renamedSelect: select, renamedRegistry: registry };
+  function register(source, type, handler) {
+    source.renamedListenerMap = { src: source, renamedTypes: { [type]: [{ src: source, type, handler }] } };
+  }
+  register(picker, 'mousedown', select);
+  register(select, 'action', navbar);
+  const document = {
+    location, defaultView: { CustomEvent },
+    querySelector: selector => selector === '.punch-viewer-navbar-page' ? picker : option,
+    querySelectorAll: selector => {
+      assert.equal(selector, '.punch-viewer-page-wrapper');
+      return [{ style: {}, getAttribute: () => null,
+        querySelector: () => ({ getAttribute: () => `Slide ${position.index + 1} of ${slides.length}: Title` }),
+        querySelectorAll: () => [{ id: slides[position.index].id }] }];
+    },
+    addEventListener(type, callback) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(callback);
+    },
+    removeEventListener(type, callback) { listeners.get(type)?.delete(callback); },
+    dispatchEvent(event) {
+      event.target = this;
+      for (const callback of listeners.get(event.type) ?? []) callback(event);
+    },
+  };
+  if (hook) vm.runInNewContext(readFileSync(new URL('../scripts/slides-navigation-hook.js', import.meta.url), 'utf8'),
+    { document, location, CustomEvent });
+  const jump = (slideId = 'skipped', extra = {}) => adapter.navigate(document, 'slide.goto', { deckId: 'deck-123', slideId, ...extra });
+  return { document, calls, jump, action, registry, controller, model, navbar, select, listeners, slides, position };
+}
+
+test('first tap jumps once to the stable slide ID without creating a picker, including skipped slides', () => {
+  const h = jumpHarness();
+  assert.equal(h.jump(), 'dispatched');
+  assert.deepEqual(h.calls, [2]);
+  assert.equal(adapter.read(h.document, location).slideId, 'skipped');
+  assert.equal(h.listeners.get('presenter-pal:slide-goto:result').size, 0);
+  assert.equal(h.jump('e'), 'dispatched');
+  assert.deepEqual(h.calls, [2, 4]);
+});
+
+test('jumps use the live native order after reordering and rediscover replaced registries', () => {
+  const h = jumpHarness();
+  [h.slides[1], h.slides[2]] = [h.slides[2], h.slides[1]];
+  assert.equal(h.jump('skipped', { slideNumber: 3 }), 'dispatched');
+  assert.deepEqual(h.calls, [1]);
+  h.navbar.renamedRegistry = h.controller.renamedRegistry = { newMap: { newId: h.action } };
+  assert.equal(h.jump('e'), 'dispatched');
+  assert.deepEqual(h.calls, [1, 4]);
+});
+
+test('missing hook, stale IDs, foreign decks and unsupported native actions fail without UI fallback', () => {
+  assert.equal(jumpHarness({ hook: false }).jump(), 'unavailable');
+  for (const mutate of [
+    h => { h.action.metadata['docs-impression-code'] = 553; },
+    h => { h.action.isEnabled = () => false; },
+    h => { h.registry.renamedActions.other = { ...h.action }; },
+    h => { h.navbar.controller = null; },
+    h => { h.controller.renamedModel = null; },
+    h => { h.model.byId.a = h.slides[1]; },
+    h => { h.select.renamedElement = null; },
+    h => { h.action.fireAction = () => { throw new Error('Viewer changed'); }; },
+  ]) {
+    const h = jumpHarness(); mutate(h);
+    assert.equal(h.jump(), 'unavailable');
+    assert.deepEqual(h.calls, []);
+    assert.equal(h.listeners.get('presenter-pal:slide-goto:result').size, 0);
+  }
+  const h = jumpHarness();
+  assert.equal(h.jump('deleted'), 'unavailable');
+  assert.equal(h.jump('skipped', { deckId: 'other' }), 'unavailable');
+  assert.equal(h.jump('../bad'), 'unavailable');
+  assert.deepEqual(h.calls, []);
+});
+
+test('discovery ignores accessors and rejects ambiguous live slide orders', () => {
+  const h = jumpHarness();
+  Object.defineProperty(h.controller, 'getter', { get() { assert.fail('No getter discovery'); } });
+  assert.equal(h.jump(), 'dispatched');
+  h.controller.anotherModel = { ...h.model, ordered: [h.slides[1], h.slides[0], ...h.slides.slice(2)] };
+  // Both orders agree on the current slide but disagree on other membership positions.
+  assert.equal(h.jump('e'), 'unavailable');
+  assert.deepEqual(h.calls, [2]);
 });

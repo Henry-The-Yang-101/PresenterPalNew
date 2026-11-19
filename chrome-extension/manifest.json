@@ -25,6 +25,13 @@
   "content_scripts": [
     {
       "matches": ["https://docs.google.com/presentation/*"],
+      "js": ["scripts/slides-navigation-hook.js"],
+      "world": "MAIN",
+      "all_frames": true,
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://docs.google.com/presentation/*"],
       "js": ["scripts/font-capture.js"],
       "world": "MAIN",
       "all_frames": true,
