@@ -173,7 +173,12 @@ hardware `KeyEvent` listener, including held-key repeats, and leaves volume keys
 to Android when presentation controls are inactive. iOS supplies
 `VolumeButtonInput.swift`: an `AVAudioSession.outputVolume` observer backed by an
 offscreen `MPVolumeView`. It sets media volume to 50%, ignores its own reset
-notifications, and returns to 50% after each detected change. It restores the
+notifications, and returns to 50% after each detected change. Commands are sent
+immediately, without a debounce or polling interval. The volume write runs 10 ms
+later so `MPVolumeView` can finish processing the hardware change first. Only an
+issued reset consumes a return-to-50% notification; a reverse-direction press
+that reaches 50% before that write still sends its command. Pending writes are
+canceled/replaced by newer changes and canceled on suspension. It restores the
 previous volume and releases its audio session on suspension/end; a route change
 captures the new route's volume instead of applying the old route's value.
 
@@ -189,6 +194,8 @@ also look like presses. Simulator builds cannot validate physical volume keys.
 Device checks before shipping:
 
 - Pair/approve, then compare up/down presses with software next/previous buttons.
+- Alternate up/down, down/up, and quick double presses; every press should send
+  one command, including a reversal before the volume reset finishes.
 - Start at muted and maximum volume; press repeatedly and hold each button.
   Confirm each detected change sends one command and resets do not send commands.
 - Disconnect/reconnect the desktop; ensure inactive presses are never replayed.
@@ -196,6 +203,12 @@ Device checks before shipping:
   restoration, normal volume behavior while inactive, and working controls on return.
 - Switch speaker/headphone/Bluetooth routes; confirm the route change itself does
   not navigate and that controls resume with the new route.
+
+Run the native iOS volume-state regressions on macOS with
+`bash iosApp/test-volume-buttons.sh` from this directory. They cover alternating
+presses before a reset, reset acknowledgements, presses during a reset, and
+initial centering from minimum/maximum volume. Physical keys still require the
+device checks above.
 
 ### Tap a thumbnail to present it
 

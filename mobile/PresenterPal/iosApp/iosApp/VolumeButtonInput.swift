@@ -17,9 +17,9 @@ final class VolumeButtonInput: NSObject, VolumeButtonSource {
     private var originalMode: AVAudioSession.Mode?
     private var originalOptions: AVAudioSession.CategoryOptions = []
     private var generation = 0
-    private var ready = false
+    private var tracker = VolumeButtonTracker()
+    private var resetWork: DispatchWorkItem?
     private var interrupted = false
-    private let baseline: Float = 0.5
 
     func attach(to view: UIView) { container = view }
 
@@ -91,33 +91,54 @@ final class VolumeButtonInput: NSObject, VolumeButtonSource {
                     self.changed(from: old, to: new)
                 }
             }
-            self.setVolume(self.baseline)
-            // Already at 50% produces no KVO notification.
-            self.ready = abs(session.outputVolume - self.baseline) < 0.001
+            self.scheduleReset()
         }
     }
 
     private var slider: UISlider? { volumeView?.subviews.compactMap { $0 as? UISlider }.first }
 
     private func setVolume(_ value: Float) {
-        slider?.setValue(value, animated: false)
-        slider?.sendActions(for: .valueChanged)
+        guard let slider else { return }
+        slider.value = value
+        slider.sendActions(for: .touchUpInside)
     }
 
     private func changed(from old: Float, to new: Float) {
         guard UIApplication.shared.applicationState == .active, !interrupted else { return }
-        if abs(new - baseline) < 0.001 {
-            ready = true // Our reset is never a slide command.
-            return
+        if let direction = tracker.changed(from: old, to: new) {
+            // Send the command immediately; only the volume write is deferred.
+            switch direction {
+            case .up: onUp?()
+            case .down: onDown?()
+            }
         }
-        guard ready, abs(new - old) > 0.001 else { return }
-        if new > old { onUp?() } else { onDown?() }
-        setVolume(baseline)
+        // A reset acknowledgement can arrive after a newer button change. Check
+        // the current output volume again rather than issuing overlapping writes.
+        scheduleReset()
+    }
+
+    private func scheduleReset() {
+        resetWork?.cancel()
+        let token = generation
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, token == self.generation, self.observation != nil else { return }
+            self.resetWork = nil
+            let volume = AVAudioSession.sharedInstance().outputVolume
+            if self.tracker.beginReset(from: volume) {
+                self.setVolume(self.tracker.baseline)
+            }
+        }
+        resetWork = work
+        // MPVolumeView also processes the hardware change. Writing inside that
+        // update can be overwritten by its slider update, leaving volume off-center.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: work)
     }
 
     private func suspend(restoreVolume: Bool = true) {
         generation += 1 // Invalidate delayed setup and queued observations.
-        ready = false
+        resetWork?.cancel()
+        resetWork = nil
+        tracker = VolumeButtonTracker()
         observation = nil
         if restoreVolume, let originalVolume { setVolume(originalVolume) }
         volumeView?.removeFromSuperview()
