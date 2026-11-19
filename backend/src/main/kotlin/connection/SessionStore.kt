@@ -246,16 +246,20 @@ class InMemorySessionStore(
         val presentation = session.presentation
         if (presentation?.penSupported != true || presentation.instanceId != input.instanceId ||
             presentation.slideId != input.slideId) {
-            if (command == PenCommand.ERASE) fail(409, "stale_pen_target", "The slide changed before the ink could be erased.")
+            if (command == PenCommand.ERASE || command == PenCommand.UNDO) {
+                fail(409, "stale_pen_target", "The slide changed before the pen action could be applied.")
+            }
             return@synchronized
         }
         val payload = input.event(session.id)
-        val sent = session.connections[session.desktopHash]?.emitDroppable(command.wireType,
-            if (presentation.penColorSupported == true) payload else payload.copy(color = null))
-        // Movement is superseded by the next sample. A lost stop has a desktop
-        // timeout. Report a failed erase so the presenter can tap again.
-        if (command == PenCommand.ERASE && sent != true) {
-            fail(409, "pen_unavailable", "Could not erase the ink. Try again when the desktop is connected.")
+        val desktop = session.connections[session.desktopHash]
+        val event = if (presentation.penColorSupported == true) payload else payload.copy(color = null)
+        val sent = if (command == PenCommand.UNDO) desktop?.emit(command.wireType, event)
+            else desktop?.emitDroppable(command.wireType, event)
+        // Drawing samples are superseded by later positions. State-changing
+        // commands must report delivery failure so the presenter can retry.
+        if ((command == PenCommand.ERASE || command == PenCommand.UNDO) && sent != true) {
+            fail(409, "pen_unavailable", "Could not apply the pen action. Try again when the desktop is connected.")
         }
     }
 

@@ -39,6 +39,7 @@ import com.composables.icons.lucide.Crosshair
 import com.composables.icons.lucide.Eraser
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.RotateCcw
 import com.presenterpal.app.ui.*
 import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
@@ -124,6 +125,10 @@ internal fun PenWidget(
                     strokeId = null
                     target?.let(pen.erase)
                 }) { Icon(Lucide.Eraser, null, Modifier.size(22.dp), tint = PresenterInk) }
+                RoundIconButton("Undo", enabled = target != null, onClick = {
+                    strokeId = null
+                    target?.let(pen.undo)
+                }) { Icon(Lucide.RotateCcw, null, Modifier.size(22.dp), tint = PresenterInk) }
                 if (target?.colorSupported == true) {
                     RoundIconButton("Choose pen color", onClick = {
                         strokeId = null

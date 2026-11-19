@@ -25,9 +25,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Crosshair
+import com.composables.icons.lucide.Lucide
+import com.presenterpal.app.settings.LocalSettings
+import com.presenterpal.app.ui.AccentRed
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
@@ -40,6 +45,7 @@ import com.presenterpal.app.widgets.laser.sizes.LaserFull
 import com.presenterpal.app.widgets.laser.sizes.LaserHalf
 import com.presenterpal.app.widgets.laser.sizes.LaserQuarter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlin.time.TimeSource
 
 /** The desktop hides the dot after half a second of silence, so repeat well inside that. */
@@ -51,16 +57,26 @@ const val PointerPollMillis = 33L
 object LaserPointerWidget : PresenterWidget {
     override val id = "laser-pointer"
     override val displayName = "Laser Pointer"
+    override val icon = Lucide.Crosshair
+    override val accent = AccentRed
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
         val session = LocalPointerSession.current
         val pointer = LocalPointerControls.current
         val feedback = LocalPresenterFeedback.current
+        val settings = LocalSettings.current
         val instance = remember { Any() }
-        val state = remember { FlashlightState() }
-        var penColor by remember { mutableStateOf(FlashlightColor.RED) }
-        var penSelected by remember { mutableStateOf(false) }
+        val initialLaser = remember(settings) { settings.current.laser }
+        val state = remember(settings) { FlashlightState().apply { applySettings(initialLaser.color, initialLaser.dotLevel) } }
+        var penColor by remember(settings) { mutableStateOf(initialLaser.penColor) }
+        var penSelected by remember(settings) { mutableStateOf(initialLaser.penSelected) }
+        LaunchedEffect(settings, state) {
+            snapshotFlow { state.color }.drop(1).collect(settings::setLaserColor)
+        }
+        LaunchedEffect(settings, state) {
+            snapshotFlow { state.level }.drop(1).collect(settings::setLaserDotLevel)
+        }
         DisposableEffect(instance) { onDispose { session.release(instance) } }
         LaunchedEffect(pointer.enabled, session.laserOwner) {
             if (!pointer.enabled || session.laserOwner !== instance) state.isOn = false
@@ -76,6 +92,7 @@ object LaserPointerWidget : PresenterWidget {
                 state.isOn = false
                 session.release(instance)
                 penSelected = pen
+                settings.setPenSelected(pen)
                 if (pen && pointer.enabled) session.pen(instance, true)
             }
         }
@@ -92,7 +109,7 @@ object LaserPointerWidget : PresenterWidget {
                     val pen = LocalPenControls.current
                     CompositionLocalProvider(LocalPenControls provides if (session.penOwner === instance) pen else pen.copy(target = null)) {
                         PenWidget(modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) },
-                            color = penColor, onColorChange = { penColor = it }, modifier = Modifier.fillMaxSize(),
+                            color = penColor, onColorChange = { penColor = it; settings.setPenColor(it) }, modifier = Modifier.fillMaxSize(),
                             unavailableLabel = if (pointer.enabled && session.penOwner !== instance) "Tap Pen to use here" else null)
                     }
                 } else {
@@ -127,18 +144,22 @@ object LaserPointerWidget : PresenterWidget {
 private fun PointerBroadcast(state: FlashlightState, orientation: State<Orientation?>) {
     val pointer = LocalPointerControls.current
     val send by rememberUpdatedState(pointer.send)
-    // A new tracker per use: it anchors on the first reading, and a colour change must not re-anchor it.
+    // A new tracker per use: it anchors on the first reading, and a colour or size change must not re-anchor it.
     val tracker = remember(state.isOn) { PointerTracker() }
     if (state.isOn && pointer.enabled) {
         LaunchedEffect(tracker) {
             val throttle = PointerThrottle(keepAliveMillis = PointerRepeatMillis)
             val clock = TimeSource.Monotonic.markNow()
             var shownColor = state.color
+            var shownSize = state.dotSize
             while (true) {
                 val position = orientation.value?.let(tracker::position) ?: PointerPosition.Center
-                if (state.color != shownColor) { shownColor = state.color; throttle.reset() }
+                // Neither shows in the position, so resend at once rather than wait for the next repeat.
+                if (state.color != shownColor || state.dotSize != shownSize) {
+                    shownColor = state.color; shownSize = state.dotSize; throttle.reset()
+                }
                 if (throttle.shouldSend(position, clock.elapsedNow().inWholeMilliseconds)) {
-                    send(position.x, position.y, shownColor.color)
+                    send(position.x, position.y, shownColor.color, shownSize)
                 }
                 delay(PointerPollMillis)
             }

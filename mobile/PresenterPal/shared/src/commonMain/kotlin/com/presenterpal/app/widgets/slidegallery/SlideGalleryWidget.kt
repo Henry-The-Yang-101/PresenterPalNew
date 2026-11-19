@@ -27,15 +27,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.LayoutGrid
+import com.composables.icons.lucide.Lucide
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreviewCard
 import com.presenterpal.app.ui.PresenterInk
+import com.presenterpal.app.ui.PresenterAccent
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
 
 object SlideGalleryWidget : PresenterWidget {
     override val id = "slide-gallery"
     override val displayName = "Slide Gallery"
+    override val icon = Lucide.LayoutGrid
+    override val accent = PresenterAccent
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {

@@ -32,7 +32,8 @@ Presenter Pal helps students and teachers present confidently using the phone th
 
 ## Builds and releases
 
-[Automatic GitLab releases](ci/README.md) package the Chrome extension after
-extension or CI changes are pushed. The workflow uses an owned Linux or Mac
-project runner. Historical local builds and installation instructions are in
-[releases/](releases/README.md).
+See the [Software Releases wiki](https://git.uwaterloo.ca/h74yang/cs346project/-/wikis/Software-Releases)
+for release notes, implemented features, and downloads.
+
+[Manual GitLab releases](releases/README.md) package the Chrome extension and
+backend from a local checkout and publish them to this project's Releases page.

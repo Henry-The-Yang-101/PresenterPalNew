@@ -94,9 +94,11 @@ class PairingControllerTest {
         assertEquals(target, controller.state.value.penTarget)
         controller.movePen(target, 0.5, 0.5, "stroke", "#4A4AFF")
         controller.erasePen(target)
+        controller.undoPen(target)
         controller.stopPen(target)
         runCurrent()
-        assertEquals(listOf(PenCommand.UPDATE, PenCommand.ERASE, PenCommand.STOP), socket.penCommands.map { it.first })
+        assertEquals(listOf(PenCommand.UPDATE, PenCommand.ERASE, PenCommand.UNDO, PenCommand.STOP),
+            socket.penCommands.map { it.first })
         assertNull(socket.penCommands.first().second.color)
 
         socket.events.send(PhoneEvent("presentation.state",
@@ -113,7 +115,7 @@ class PairingControllerTest {
         socket.emit("peer.status", peerConnected = false)
         runCurrent()
         assertNull(controller.state.value.penTarget)
-        assertEquals(4, socket.penCommands.size)
+        assertEquals(5, socket.penCommands.size)
     }
 
     @Test
@@ -337,7 +339,7 @@ class PairingControllerTest {
     @Test
     fun `pointer updates follow the same gates as slide commands and are never replayed`() = runTest {
         val backend = Backend(); val controller = controller(backend)
-        val update = PointerUpdate(0.5, 0.5, "#EA4D47")
+        val update = PointerUpdate(0.5, 0.5, "#EA4D47", 22)
         controller.setForeground(true); controller.pair("0042", "Phone"); runCurrent()
         val socket = backend.sockets.last()
         controller.pointer(update); runCurrent()

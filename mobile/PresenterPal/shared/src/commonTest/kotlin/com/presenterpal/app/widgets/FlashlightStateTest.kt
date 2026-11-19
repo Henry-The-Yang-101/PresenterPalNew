@@ -7,6 +7,9 @@ import com.presenterpal.app.ui.AccentYellow
 import com.presenterpal.app.ui.toHex
 import com.presenterpal.app.widgets.laser.FlashlightColor
 import com.presenterpal.app.widgets.laser.FlashlightState
+import com.presenterpal.app.widgets.laser.MaxDotSize
+import com.presenterpal.app.widgets.laser.MinDotSize
+import com.presenterpal.app.widgets.laser.sizePercent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -71,6 +74,41 @@ class FlashlightStateTest {
         a.color = FlashlightColor.BLUE
         assertFalse(b.isOn)
         assertEquals(FlashlightColor.RED, b.color)
+    }
+
+    @Test
+    fun dotSizeMapsTheLevelOntoTheSizeRange() {
+        val state = FlashlightState()
+        assertEquals(22, state.dotSize) // Matches the fixed size before the control existed.
+        state.updateLevel(0f)
+        assertEquals(MinDotSize, state.dotSize)
+        state.updateLevel(1f)
+        assertEquals(MaxDotSize, state.dotSize)
+    }
+
+    @Test
+    fun levelIsClamped() {
+        val state = FlashlightState()
+        state.updateLevel(1.7f)
+        assertEquals(1f, state.level)
+        state.updateLevel(-0.3f)
+        assertEquals(0f, state.level)
+    }
+
+    @Test
+    fun toggleKeepsTheSize() {
+        val state = FlashlightState()
+        state.updateLevel(0.8f)
+        state.toggle()
+        state.toggle()
+        assertEquals(0.8f, state.level)
+    }
+
+    @Test
+    fun sizePercentRoundsAndClamps() {
+        assertEquals(0, sizePercent(0f))
+        assertEquals(38, sizePercent(0.375f))
+        assertEquals(100, sizePercent(2f))
     }
 
     @Test

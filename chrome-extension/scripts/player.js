@@ -33,7 +33,7 @@
         editor?.handle(message);
         if (message.type === "sync") observer.sample(true);
         if (message.type === "pointer") pointer?.show(message);
-        if (["pen.update", "pen.stop", "pen.erase"].includes(message.type)) pen?.handle(message, observer.currentPresentation());
+        if (["pen.update", "pen.stop", "pen.erase", "pen.undo"].includes(message.type)) pen?.handle(message, observer.currentPresentation());
         if (message.type === "navigate") {
           const result = observer.navigate(message.command, message.target);
           send({ type: "navigation", result });

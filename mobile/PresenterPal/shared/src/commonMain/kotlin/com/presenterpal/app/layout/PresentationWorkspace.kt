@@ -33,10 +33,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.*
+import com.presenterpal.app.settings.LocalSettings
 import com.presenterpal.app.ui.PanelShape
 import com.presenterpal.app.ui.PanelGap
 import com.presenterpal.app.ui.PresenterAccent
@@ -65,7 +67,32 @@ fun PresentationWorkspace(
 ) {
     val feedback = LocalPresenterFeedback.current
     val reducedMotion = LocalReducedMotion.current
-    val state = rememberSaveable(saver = PresentationLayoutState.Saver) { PresentationLayoutState() }
+    val settings = LocalSettings.current
+    // Wait for saved settings so the layout picker does not flash before the saved workspace opens.
+    if (!settings.loaded) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { status() }
+            }
+            Box(Modifier.weight(1f))
+        }
+        return
+    }
+    val state = rememberSaveable(
+        settings,
+        saver = PresentationLayoutState.saver(
+            onSelectLayout = settings::selectLayout,
+            onAssignSlot = settings::assignSlot,
+            onClearLayout = settings::clearLayout,
+        ),
+    ) {
+        PresentationLayoutState(
+            initial = settings.current.layout,
+            onSelectLayout = settings::selectLayout,
+            onAssignSlot = settings::assignSlot,
+            onClearLayout = settings::clearLayout,
+        )
+    }
     var clearConfirmation by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var editingLayout by rememberSaveable { mutableStateOf(false) }
@@ -270,6 +297,24 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
 }
 
 @Composable
+private fun WidgetCard(widget: PresenterWidget, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.clip(PanelShape).background(if (selected) colors.primaryContainer else colors.surfaceVariant)
+        .then(if (selected) Modifier.border(1.5.dp, colors.secondary, PanelShape) else Modifier)
+        .clickable(role = Role.Button, onClick = onClick)
+        .semantics { this.selected = selected }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(44.dp).background(widget.accent.copy(alpha = .16f), PanelShape), contentAlignment = Alignment.Center) {
+                Icon(widget.icon, null, Modifier.size(24.dp), tint = widget.accent)
+            }
+            Text(widget.displayName, color = PresenterInk, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (selected) Icon(Lucide.Check, "Selected", Modifier.align(Alignment.TopEnd).padding(7.dp).size(15.dp), tint = colors.secondary)
+    }
+}
+
+@Composable
 private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: String?,
     onSelect: (PresenterWidget) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, containerColor = DialogSurface,
@@ -277,14 +322,13 @@ private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: S
         title = { Text("Widget for slot ${slot + 1}") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(PanelGap)) {
-                widgets.forEach { widget ->
-                    Row(Modifier.fillMaxWidth().clip(PanelShape).background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable(role = Role.Button, onClick = { onSelect(widget) }).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(widget.displayName, Modifier.weight(1f))
-                        if (widget.id == currentId) Icon(Lucide.Check, "Selected", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary)
+                widgets.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PanelGap)) {
+                        pair.forEach { widget -> WidgetCard(widget, widget.id == currentId, Modifier.weight(1f)) { onSelect(widget) } }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                if (widgets.isEmpty()) Text("No widgets support this slot size.", color = MutedInk)
+                if (widgets.isEmpty()) Text("No available widgets for this slot.", color = MutedInk)
             }
         },
         confirmButton = { PresenterTextButton(onClick = onDismiss) { Text("Cancel", color = PresenterInk) } },

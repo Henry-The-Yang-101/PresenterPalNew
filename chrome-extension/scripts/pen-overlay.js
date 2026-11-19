@@ -19,7 +19,7 @@
       transform: "translate(-50%, -50%)", backgroundColor: DEFAULT_COLOR, boxShadow: "0 0 0 1px #0009" });
     cursor.hidden = true;
     root.append(ink, cursor);
-    return { root, ink, cursor };
+    return { root, ink, cursor, history: [] };
   }
 
   function create({ timers = globalThis, timeout = 500 } = {}) {
@@ -63,6 +63,8 @@
     function draw(id, point, color) {
       const previous = stroke?.id === id ? stroke : undefined;
       if (previous?.last === point) return;
+      const operation = previous?.operation ?? { type: "stroke", paths: [] };
+      if (!previous) overlay.history.push(operation);
       // Split long holds into paths so each update rewrites only a bounded
       // number of points. Adjacent paths share their endpoint.
       if (!previous || previous.count === POINTS_PER_PATH) {
@@ -75,8 +77,9 @@
         path.setAttribute("stroke-linejoin", "round");
         path.setAttribute("vector-effect", "non-scaling-stroke");
         const start = previous?.last ?? point;
-        stroke = { id, path, color: inkColor, last: start, commands: `M ${start} l 0 0`, count: 1 };
+        stroke = { id, path, color: inkColor, last: start, commands: `M ${start} l 0 0`, count: 1, operation };
         overlay.ink.appendChild(path);
+        operation.paths.push(path);
         drawings.set(slideId, overlay);
       }
       if (stroke.last !== point) {
@@ -91,9 +94,30 @@
       if (!presentation || message.slideId !== presentation.state.slideId) return;
       observe(presentation);
       if (message.type === "pen.stop") return stop();
+      if (message.type === "pen.undo") {
+        stop();
+        const operation = overlay?.history.pop();
+        if (!operation) return;
+        if (operation.type === "stroke") {
+          for (const path of operation.paths) path.remove();
+        } else {
+          for (const path of operation.paths) overlay.ink.appendChild(path);
+        }
+        if (overlay.ink.children.length || overlay.history.length) drawings.set(slideId, overlay);
+        else {
+          drawings.delete(slideId);
+          overlay.root.remove();
+          overlay = undefined;
+        }
+        return;
+      }
       if (message.type === "pen.erase") {
-        drawings.delete(slideId);
-        overlay?.ink.replaceChildren();
+        const paths = overlay ? [...overlay.ink.children] : [];
+        if (paths.length) {
+          overlay.history.push({ type: "erase", paths });
+          drawings.set(slideId, overlay);
+          overlay.ink.replaceChildren();
+        }
         stroke = undefined;
         if (overlay?.cursor.hidden) stop();
         return;

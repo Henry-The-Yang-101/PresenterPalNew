@@ -4,8 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.listSaver
+import com.presenterpal.app.settings.SavedLayoutSettings
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
+import com.presenterpal.app.widgets.core.allWidgets
 
 /** Vertical proportions; a three-quarter slot uses the existing HALF widget rendering. */
 data class LayoutSlot(val quarters: Int) {
@@ -33,12 +35,19 @@ private fun PresentationLayout(id: String, name: String, proportions: List<Int>)
     PresentationLayout(id, name, proportions.map(::LayoutSlot))
 
 /** Assignments belong to a layout, so browsing or clearing another layout never destroys them. */
-class PresentationLayoutState {
-    var selectedId by mutableStateOf<String?>(null)
+class PresentationLayoutState(
+    initial: SavedLayoutSettings = SavedLayoutSettings(),
+    private val onSelectLayout: (String) -> Unit = {},
+    private val onAssignSlot: (layoutId: String, slot: Int, widgetId: String?) -> Unit = { _, _, _ -> },
+    private val onClearLayout: (String) -> Unit = {},
+) {
+    var selectedId by mutableStateOf(
+        initial.selectedLayoutId?.takeIf { id -> presentationLayouts.any { it.id == id } },
+    )
         private set
-    var choosingLayout by mutableStateOf(true)
+    var choosingLayout by mutableStateOf(selectedId == null)
         private set
-    private var assignments by mutableStateOf<Map<String, List<String?>>>(emptyMap())
+    private var assignments by mutableStateOf(validatedAssignments(initial.assignments))
 
     val selectedLayout get() = presentationLayouts.find { it.id == selectedId }
 
@@ -48,6 +57,7 @@ class PresentationLayoutState {
     fun select(layout: PresentationLayout) {
         selectedId = layout.id
         choosingLayout = false
+        onSelectLayout(layout.id)
     }
 
     fun showPicker() { choosingLayout = true }
@@ -60,31 +70,57 @@ class PresentationLayoutState {
         val updated = widgetsFor(layout).toMutableList()
         updated[slot] = widget?.id
         assignments = assignments + (layout.id to updated)
+        onAssignSlot(layout.id, slot, widget?.id)
     }
 
     fun clearCurrent() {
         val layout = selectedLayout ?: return
         assignments = assignments - layout.id
+        onClearLayout(layout.id)
+    }
+
+    fun availableWidgets(slot: Int, widgets: List<PresenterWidget> = allWidgets): List<PresenterWidget> {
+        val layout = selectedLayout ?: return emptyList()
+        if (slot !in layout.slots.indices) return emptyList()
+        val otherAssigned = widgetsFor(layout).filterIndexed { index, id -> index != slot && id != null }.toSet()
+        return widgets.filter { it.id !in otherAssigned && layout.slots[slot].widgetSize in it.supportedSizes }
     }
 
     companion object {
-        val Saver = listSaver<PresentationLayoutState, String>(
+        private fun validatedAssignments(raw: Map<String, List<String?>>): Map<String, List<String?>> =
+            presentationLayouts.associate { layout ->
+                val saved = raw[layout.id].orEmpty()
+                layout.id to List(layout.slots.size) { index -> saved.getOrNull(index) }
+            }
+
+        fun saver(
+            onSelectLayout: (String) -> Unit = {},
+            onAssignSlot: (layoutId: String, slot: Int, widgetId: String?) -> Unit = { _, _, _ -> },
+            onClearLayout: (String) -> Unit = {},
+        ) = listSaver<PresentationLayoutState, String>(
             save = { state ->
                 listOf(state.selectedId.orEmpty(), state.choosingLayout.toString()) +
                     presentationLayouts.flatMap { state.widgetsFor(it).map { id -> id.orEmpty() } }
             },
             restore = { saved ->
-                PresentationLayoutState().apply {
-                    selectedId = saved.firstOrNull()?.takeIf { id -> presentationLayouts.any { it.id == id } }
-                    choosingLayout = selectedId == null || saved.getOrNull(1) != "false"
-                    var offset = 2
-                    assignments = presentationLayouts.associate { layout ->
-                        layout.id to List(layout.slots.size) {
-                            saved.getOrNull(offset++)?.takeIf(String::isNotEmpty)
-                        }
+                val restoredId = saved.firstOrNull()?.takeIf { id -> presentationLayouts.any { it.id == id } }
+                var offset = 2
+                val restoredAssignments = presentationLayouts.associate { layout ->
+                    layout.id to List(layout.slots.size) {
+                        saved.getOrNull(offset++)?.takeIf(String::isNotEmpty)
                     }
+                }
+                PresentationLayoutState(
+                    initial = SavedLayoutSettings(restoredId, restoredAssignments),
+                    onSelectLayout = onSelectLayout,
+                    onAssignSlot = onAssignSlot,
+                    onClearLayout = onClearLayout,
+                ).apply {
+                    choosingLayout = restoredId == null || saved.getOrNull(1) != "false"
                 }
             },
         )
+
+        val Saver = saver()
     }
 }

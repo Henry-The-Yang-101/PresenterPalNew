@@ -21,7 +21,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.StickyNote
 import com.presenterpal.app.notes.LocalSpeakerNotes
+import com.presenterpal.app.settings.LocalSettings
+import com.presenterpal.app.settings.MaxSpeakerNotesScale
+import com.presenterpal.app.settings.MinSpeakerNotesScale
+import com.presenterpal.app.ui.AccentYellow
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
 import com.presenterpal.app.widgets.core.LocalSlideControls
@@ -29,10 +35,15 @@ import com.presenterpal.app.widgets.core.LocalSlideControls
 object SpeakerNotesWidget : PresenterWidget {
     override val id = "speaker-notes"
     override val displayName = "Speaker Notes"
+    override val icon = Lucide.StickyNote
+    override val accent = AccentYellow
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {
-        val fontSizeMultipliers = remember { mutableStateMapOf<WidgetSize, Float>() }
+        val settings = LocalSettings.current
+        val fontSizeMultipliers = remember(settings) {
+            mutableStateMapOf<WidgetSize, Float>().apply { putAll(settings.current.speakerNotesScale) }
+        }
         val fontSizeMultiplier = fontSizeMultipliers[size] ?: 1f
         val controls = LocalSlideControls.current
         val feedback = LocalPresenterFeedback.current
@@ -77,7 +88,9 @@ object SpeakerNotesWidget : PresenterWidget {
                                     val zoom = event.calculateZoom()
                                     if (zoom != 1f) {
                                         val currentZoom = fontSizeMultipliers[size] ?: 1f
-                                        fontSizeMultipliers[size] = (currentZoom * zoom).coerceIn(0.5f, 4f)
+                                        val updated = (currentZoom * zoom).coerceIn(MinSpeakerNotesScale, MaxSpeakerNotesScale)
+                                        fontSizeMultipliers[size] = updated
+                                        settings.setSpeakerNotesScale(size, updated)
                                         event.changes.forEach { it.consume() }
                                     }
                                 }

@@ -201,6 +201,9 @@ class SessionStoreTest {
         assertEquals("pointer.update", event.type)
         assertEquals(session.sessionId, event.payload.sessionId)
         assertEquals(Triple(0.5, 0.5, "#EA4D47"), Triple(event.payload.x, event.payload.y, event.payload.color))
+        assertEquals(DefaultDotSize, event.payload.size)
+        store.relayPointer(phone, PointerUpdate(0.5, 0.5, "#EA4D47", 48))
+        assertEquals(48, desktop.pointer.tryReceive().getOrThrow().payload.size)
         repeat(1_000) { store.relayPointer(phone, PointerUpdate(it / 1_000.0, 0.5, "#EA4D47")) } // Flood.
         assertEquals(0.999, desktop.pointer.tryReceive().getOrThrow().payload.x)
         assertTrue(desktop.pointer.tryReceive().isFailure) // Only the newest was kept.
@@ -252,12 +255,15 @@ class SessionStoreTest {
         store.relayPen(phone, PenCommand.UPDATE, blue)
         assertEquals("#4A4AFF", desktop.events.tryReceive().getOrThrow().payload.color)
         store.relayPen(phone, PenCommand.ERASE, target)
+        store.relayPen(phone, PenCommand.UNDO, target)
         store.relayPen(phone, PenCommand.STOP, target)
         assertEquals("pen.erase", desktop.events.tryReceive().getOrThrow().type)
+        assertEquals("pen.undo", desktop.events.tryReceive().getOrThrow().type)
         assertEquals("pen.stop", desktop.events.tryReceive().getOrThrow().type)
         store.publishPresentation(desktop, state.copy(seq = 3, slideId = "next"))
         store.relayPen(phone, PenCommand.UPDATE, point)
         assertEquals("stale_pen_target", assertFailsWith<ConnectionFailure> { store.relayPen(phone, PenCommand.ERASE, target) }.error)
+        assertEquals("stale_pen_target", assertFailsWith<ConnectionFailure> { store.relayPen(phone, PenCommand.UNDO, target) }.error)
         assertTrue(desktop.events.tryReceive().isFailure)
         store.close()
     }

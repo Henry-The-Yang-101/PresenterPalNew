@@ -34,10 +34,11 @@ import com.presenterpal.app.widgets.laser.PaletteButton
 import com.presenterpal.app.widgets.laser.StatusLabel
 import com.presenterpal.app.widgets.laser.flashlightToggle
 
-/** Half slot: flashlight plus a palette button that opens the colour picker over the widget. */
+/** Half slot: flashlight (drag it to size the dot) plus a palette button that opens the colour picker over the widget. */
 @Composable
 fun LaserHalf(state: FlashlightState, modifier: Modifier = Modifier, enabled: Boolean = true, onToggle: () -> Unit = state::toggle) {
     var pickerOpen by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
     val feedback = LocalPresenterFeedback.current
     PresenterBackHandler(pickerOpen) { feedback.haptic(); pickerOpen = false }
     LaunchedEffect(enabled) { if (!enabled) pickerOpen = false }
@@ -51,11 +52,14 @@ fun LaserHalf(state: FlashlightState, modifier: Modifier = Modifier, enabled: Bo
             Flashlight(
                 state.isOn && enabled,
                 state.color.color,
+                state.level,
                 horizontal = false,
-                Modifier.fillMaxHeight(0.72f)
+                Modifier.fillMaxHeight(0.72f),
+                onLevelChange = state::updateLevel,
+                onDraggingChange = { dragging = it },
             )
             Spacer(Modifier.height(8.dp))
-            StatusLabel(state.isOn)
+            StatusLabel(state.isOn, state.level, dragging)
         }
 
         AnimatedVisibility(!pickerOpen, Modifier.align(Alignment.TopEnd), enter = fadeIn(), exit = fadeOut()) {

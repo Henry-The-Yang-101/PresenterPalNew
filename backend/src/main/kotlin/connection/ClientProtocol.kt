@@ -59,7 +59,7 @@ fun decodeClientCommand(text: String): ClientCommand {
         "previews.ready" -> ClientCommand.PreviewsReady(payload<PreviewReady>(message))
         "notes.update" -> ClientCommand.Notes(payload<NotesUpdate>(message).validate())
         "pointer.update" -> ClientCommand.Pointer(payload<PointerUpdate>(message).validate())
-        "pen.update", "pen.stop", "pen.erase" -> {
+        "pen.update", "pen.stop", "pen.erase", "pen.undo" -> {
             val command = PenCommand.entries.first { it.wireType == message.type }
             ClientCommand.Pen(command, payload<PenInput>(message).validate(command))
         }

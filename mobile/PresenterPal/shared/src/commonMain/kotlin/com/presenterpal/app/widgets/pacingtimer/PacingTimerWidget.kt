@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RotateCcw
+import com.composables.icons.lucide.Timer
 import com.presenterpal.app.widgets.core.PresenterWidget
 import com.presenterpal.app.widgets.core.WidgetSize
 import kotlinx.coroutines.delay
@@ -33,6 +34,8 @@ object PacingTimerWidget : PresenterWidget {
     // Keep saved layout assignments compatible with the former countdown widget.
     override val id = "pacing-timer"
     override val displayName = "Stopwatch"
+    override val icon = Lucide.Timer
+    override val accent = PresenterAccent
 
     @Composable
     override fun Content(size: WidgetSize, modifier: Modifier) {

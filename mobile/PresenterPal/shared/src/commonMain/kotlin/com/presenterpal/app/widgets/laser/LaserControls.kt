@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
@@ -72,11 +73,14 @@ internal fun PointerModeSwitch(penSelected: Boolean, thumbPosition: Float, onSel
     }
 }
 
-/** "On" / "Off" caption shown under the flashlight. */
+/** "On" / "Off" caption shown under the flashlight, or the dot size (as a percentage) while it is being dragged. */
 @Composable
-fun StatusLabel(isOn: Boolean, modifier: Modifier = Modifier) {
-    Text(if (isOn) "On" else "Off", color = PresenterInk.copy(alpha = 0.6f), fontSize = 16.sp, modifier = modifier)
+fun StatusLabel(isOn: Boolean, level: Float, dragging: Boolean, modifier: Modifier = Modifier) {
+    Text(if (dragging) "Size ${sizePercent(level)}%" else if (isOn) "On" else "Off",
+        color = PresenterInk.copy(alpha = 0.6f), fontSize = 16.sp, modifier = modifier)
 }
+
+fun sizePercent(level: Float): Int = (level.coerceIn(0f, 1f) * 100).roundToInt()
 
 @Composable
 fun ColorSwatch(

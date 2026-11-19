@@ -61,10 +61,17 @@ kotlin {
             implementation(libs.composables.icons.lucide)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
+            implementation(libs.androidx.sqlite)
+            implementation(libs.androidx.sqlite.bundled)
         }
         commonTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.kotlin.test)
+        }
+        getByName("androidHostTest") {
+            dependencies {
+                implementation(libs.sqlite.jdbc)
+            }
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)

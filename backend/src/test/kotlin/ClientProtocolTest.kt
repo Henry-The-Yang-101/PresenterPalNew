@@ -55,6 +55,19 @@ class ClientProtocolTest {
     }
 
     @Test
+    fun `pointer dot size is optional and bounded`() {
+        val base = """{"v":1,"type":"pointer.update","payload":{"x":0.5,"y":0.25,"color":"#EA4D47"%s}}"""
+        fun decode(extra: String) = decodeClientCommand(base.format(extra))
+        assertEquals(ClientCommand.Pointer(PointerUpdate(0.5, 0.25, "#EA4D47", DefaultDotSize)), decode(""))
+        for (size in listOf(MinDotSize, 30, MaxDotSize)) {
+            assertEquals(ClientCommand.Pointer(PointerUpdate(0.5, 0.25, "#EA4D47", size)), decode(""","size":$size"""))
+        }
+        for (size in listOf("7", "65", "-1", "0", "22.5", "\"big\"", "null")) {
+            assertFailsWith<ConnectionFailure>(size) { decode(""","size":$size""") }
+        }
+    }
+
+    @Test
     fun `pen messages require a slide target and only updates carry position stroke and color`() {
         val target = """"instanceId":"run","slideId":"slide""""
         val update = """{"v":1,"type":"pen.update","payload":{$target,"x":0.5,"y":0.25,"strokeId":"stroke-1"}}"""
@@ -65,10 +78,13 @@ class ClientProtocolTest {
             decodeClientCommand(colored))
         assertEquals(ClientCommand.Pen(PenCommand.ERASE, PenInput("run", "slide")),
             decodeClientCommand("""{"v":1,"type":"pen.erase","payload":{$target}}"""))
+        assertEquals(ClientCommand.Pen(PenCommand.UNDO, PenInput("run", "slide")),
+            decodeClientCommand("""{"v":1,"type":"pen.undo","payload":{$target}}"""))
         for (invalid in listOf(update.replace("pen.update", "pen.stop"), update.replace("0.25", "1.25"),
             update.replace("stroke-1", "../stroke"), update.replace("\"slideId\":", "\"sessionId\":"),
             colored.replace("#4A4AFF", "blue"), colored.replace("#4A4AFF", "#4A4AFF80"),
             """{"v":1,"type":"pen.erase","payload":{$target,"color":"#4A4AFF"}}""",
+            """{"v":1,"type":"pen.undo","payload":{$target,"color":"#4A4AFF"}}""",
             """{"v":1,"type":"pen.update","payload":{$target}}""")) {
             assertFailsWith<ConnectionFailure> { decodeClientCommand(invalid) }
         }

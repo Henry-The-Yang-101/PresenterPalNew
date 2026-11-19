@@ -47,6 +47,7 @@ import com.presenterpal.app.notes.LocalSpeakerNotes
 import com.presenterpal.app.notes.SpeakerNotes
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreviews
+import com.presenterpal.app.settings.LocalSettings
 import com.presenterpal.app.ui.PanelShape
 import com.presenterpal.app.ui.PresenterInk
 import com.presenterpal.app.ui.PresenterPanel
@@ -98,12 +99,12 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
     val pointerControls = PointerControls(
         enabled = slideControls.enabled && state.presentationStarted,
         unavailableReason = if (state.connectionInterrupted) "Reconnect to use laser" else "Start slideshow to use laser",
-        send = { x, y, color -> controller.pointer(PointerUpdate(x.toDouble(), y.toDouble(), color.toHex())) },
+        send = { x, y, color, size -> controller.pointer(PointerUpdate(x.toDouble(), y.toDouble(), color.toHex(), size)) },
     )
     val penControls = PenControls(
         target = state.penTarget.takeIf { pointerControls.enabled },
         move = { target, x, y, strokeId, color -> controller.movePen(target, x, y, strokeId, color.toHex()) },
-        erase = controller::erasePen, stop = controller::stopPen,
+        erase = controller::erasePen, undo = controller::undoPen, stop = controller::stopPen,
     )
 
     var hadWorkspace by remember { mutableStateOf(false) }
@@ -152,6 +153,7 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
 
 @Composable
 private fun ConnectionStatus(state: PairingState, controller: PairingController, onModalChanged: (Boolean) -> Unit) {
+    val settingsWarning = LocalSettings.current.storageWarning
     var details by remember { mutableStateOf(false) }
     var forget by remember { mutableStateOf(false) }
     DisposableEffect(details, forget) {
@@ -177,6 +179,7 @@ private fun ConnectionStatus(state: PairingState, controller: PairingController,
                 interrupted && state.lastPresentationStarted -> "Last slide retained · controls paused"
                 interrupted -> "Controls paused · tap for details"
                 state.storageWarning.isNotBlank() -> "Pairing not saved · tap for details"
+                settingsWarning.isNotBlank() -> "Settings storage issue · tap for details"
                 state.presentationStarted -> "Slideshow started"
                 else -> "Start your slideshow when ready"
             }, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
@@ -189,6 +192,7 @@ private fun ConnectionStatus(state: PairingState, controller: PairingController,
             Text(state.message.ifBlank { if (interrupted) "Waiting for your desktop. Your layout and last slide are kept here."
                 else "Your phone is paired with the Google Slides extension." })
             if (state.storageWarning.isNotBlank()) Text(state.storageWarning)
+            if (settingsWarning.isNotBlank()) Text(settingsWarning)
             if (interrupted) {
                 PresenterTextButton(onClick = { controller.reconnect(); details = false }, enabled = !state.busy) { Text("Retry connection") }
                 PresenterTextButton(onClick = { details = false; forget = true }, enabled = !state.busy) { Text("Forget pairing") }

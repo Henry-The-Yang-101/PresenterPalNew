@@ -66,5 +66,9 @@ test('pen commands target only the matching slide in the current run', () => {
   h.c.pen('pen.erase', { instanceId, slideId: 'old-slide' });
   assert.deepEqual(h.commands, []);
   h.c.pen('pen.update', { instanceId, slideId, x: 0.5, y: 0.5, strokeId: 'one', color: '#4A4AFF' });
-  assert.deepEqual(h.commands, [{ type: 'pen.update', slideId, x: 0.5, y: 0.5, strokeId: 'one', color: '#4A4AFF' }]);
+  h.c.pen('pen.undo', { instanceId, slideId });
+  assert.deepEqual(h.commands, [
+    { type: 'pen.update', slideId, x: 0.5, y: 0.5, strokeId: 'one', color: '#4A4AFF' },
+    { type: 'pen.undo', slideId, x: undefined, y: undefined, strokeId: undefined, color: undefined },
+  ]);
 });

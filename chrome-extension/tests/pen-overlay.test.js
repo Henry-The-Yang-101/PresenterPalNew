@@ -37,7 +37,7 @@ function harness() {
   const handle = (type, fields = {}, current = presentation) =>
     pen.handle({ type, slideId: current.state.slideId, ...fields }, current);
   const move = (x, y, strokeId, current) => handle('pen.update', { x, y, strokeId }, current);
-  const ink = () => surface.children[0]?.children[0];
+  const ink = (current = presentation) => current.surface.children[0]?.children[0];
   return { pen, handle, move, ink, tasks, presentation, surface };
 }
 
@@ -107,4 +107,38 @@ test('a new color changes the cursor and preserves the color of existing strokes
   h.handle('pen.update', { x: 0.5, y: 0.5, strokeId: 'green', color: '#92FF5A' });
   h.handle('pen.update', { x: 0.75, y: 0.25, strokeId: 'default', color: 'invalid' });
   assert.deepEqual(h.ink().children.map(path => path.getAttribute('stroke')), ['#4A4AFF', '#92FF5A', '#EA4D47']);
+});
+
+test('undo removes the latest stroke as one operation, including split paths', () => {
+  const h = harness();
+  h.move(0.1, 0.1, 'first');
+  for (let i = 0; i < 260; i++) {
+    const x = i / 260;
+    h.move(x, 1 - x, 'long');
+  }
+  assert.equal(h.ink().children.length, 3);
+  h.handle('pen.undo');
+  assert.equal(h.ink().children.length, 1);
+  h.handle('pen.undo');
+  assert.equal(h.ink()?.children.length ?? 0, 0);
+  h.handle('pen.undo');
+  assert.equal(h.ink()?.children.length ?? 0, 0);
+});
+
+test('undo restores the latest erase and history remains isolated per slide', () => {
+  const h = harness();
+  h.move(0.1, 0.1, 'first');
+  h.move(0.2, 0.2, 'second');
+  h.handle('pen.erase');
+  assert.equal(h.ink().children.length, 0);
+  h.handle('pen.undo');
+  assert.equal(h.ink().children.length, 2);
+
+  const next = { ...h.presentation, surface: new Element(), state: { ...h.presentation.state, slideId: 'next' } };
+  h.pen.observe(next);
+  h.move(0.8, 0.8, 'next-stroke', next);
+  h.handle('pen.undo', {}, next);
+  assert.equal(h.ink(next)?.children.length ?? 0, 0);
+  h.pen.observe(h.presentation);
+  assert.equal(h.ink().children.length, 2);
 });

@@ -67,7 +67,7 @@ private data class SlideMessage(val type: String, val v: Int = 1)
 
 /** Laser position as a fraction of the slide (0,0 top-left), and its colour as `#RRGGBB`. */
 @Serializable
-data class PointerUpdate(val x: Double, val y: Double, val color: String)
+data class PointerUpdate(val x: Double, val y: Double, val color: String, val size: Int)
 
 @Serializable
 private data class PointerMessage(val payload: PointerUpdate, val type: String = "pointer.update", val v: Int = 1)
@@ -75,7 +75,7 @@ private data class PointerMessage(val payload: PointerUpdate, val type: String =
 data class PenTarget(val instanceId: String, val slideId: String, val colorSupported: Boolean = false)
 
 enum class PenCommand(val wireType: String) {
-    UPDATE("pen.update"), STOP("pen.stop"), ERASE("pen.erase"),
+    UPDATE("pen.update"), STOP("pen.stop"), ERASE("pen.erase"), UNDO("pen.undo"),
 }
 
 @Serializable

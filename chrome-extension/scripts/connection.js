@@ -175,12 +175,13 @@ export class PresenterConnection {
         case "pointer.update":
           // Perishable and repeated by the phone: never stored, replayed or shown in the dialog.
           if (payload.sessionId === this.session.sessionId && this.state.status === "ready" && this.state.approved) {
-            this.onPointer({ x: payload.x, y: payload.y, color: payload.color });
+            this.onPointer({ x: payload.x, y: payload.y, color: payload.color, size: payload.size });
           }
           break;
         case "pen.update":
         case "pen.stop":
         case "pen.erase":
+        case "pen.undo":
           if (payload.sessionId === this.session.sessionId && this.canPresent() && this.capabilities.includes("pen.v1")) {
             this.onPen(event.type, payload);
           }
