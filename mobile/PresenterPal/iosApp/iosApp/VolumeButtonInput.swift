@@ -118,7 +118,9 @@ final class VolumeButtonInput: NSObject, VolumeButtonSource {
     }
 
     private func scheduleReset() {
-        resetWork?.cancel()
+        // Keep the first deadline even during a continuous burst of button events.
+        // The work reads the latest volume, so it doesn't need to be rescheduled.
+        guard resetWork == nil else { return }
         let token = generation
         let work = DispatchWorkItem { [weak self] in
             guard let self, token == self.generation, self.observation != nil else { return }

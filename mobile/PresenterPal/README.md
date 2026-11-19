@@ -178,7 +178,8 @@ immediately, without a debounce or polling interval. The volume write runs 10 ms
 later so `MPVolumeView` can finish processing the hardware change first. Only an
 issued reset consumes a return-to-50% notification; a reverse-direction press
 that reaches 50% before that write still sends its command. Pending writes are
-canceled/replaced by newer changes and canceled on suspension. It restores the
+kept at their original deadline during a burst so continuous presses cannot
+postpone recentering, and canceled on suspension. It restores the
 previous volume and releases its audio session on suspension/end; a route change
 captures the new route's volume instead of applying the old route's value.
 
@@ -206,9 +207,9 @@ Device checks before shipping:
 
 Run the native iOS volume-state regressions on macOS with
 `bash iosApp/test-volume-buttons.sh` from this directory. They cover alternating
-presses before a reset, reset acknowledgements, presses during a reset, and
-initial centering from minimum/maximum volume. Physical keys still require the
-device checks above.
+presses before a reset, reset acknowledgements, 20 presses in each direction
+with presses arriving during resets, and initial centering from minimum/maximum
+volume. Physical keys still require the device checks above.
 
 ### Tap a thumbnail to present it
 
