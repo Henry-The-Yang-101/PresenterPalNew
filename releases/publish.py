@@ -92,13 +92,10 @@ def build_ios_simulator(source, destination, version, environment):
     if not shutil.which("xcodebuild"):
         raise RuntimeError("xcodebuild was not found. Build on a Mac with Xcode, or pass --skip-ios")
     mobile = source / "mobile/PresenterPal"
-    # local.properties is ignored by Git, so the archive has none; Gradle needs the Android SDK location.
+    # Preserve optional local SDK settings; an iOS-only build does not need the Android SDK.
     local_properties = ROOT / "mobile/PresenterPal/local.properties"
     if local_properties.exists():
         shutil.copyfile(local_properties, mobile / "local.properties")
-    elif not environment.get("ANDROID_HOME"):
-        raise RuntimeError("Set ANDROID_HOME or create mobile/PresenterPal/local.properties with sdk.dir, "
-                           "or pass --skip-ios")
     derived = source / "ios-build"
     subprocess.run([
         "xcodebuild", "-project", str(mobile / "iosApp/iosApp.xcodeproj"), "-scheme", "iosApp",

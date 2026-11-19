@@ -2,9 +2,8 @@
 
 Run the release script from a checkout of this repository. It needs Python 3.12
 or later, Node.js 22 or later with npm, and a Java 21 JDK. The iOS Simulator build also
-needs a Mac with Xcode and the Android SDK (set `ANDROID_HOME` or have
-`mobile/PresenterPal/local.properties` with `sdk.dir`). Pass `--skip-ios` to release
-without it.
+needs a Mac with Xcode; the Android SDK is not required. Pass `--skip-ios` to release
+without the iOS Simulator app.
 
 1. Create a [project access token](https://git.uwaterloo.ca/h74yang/cs346project/-/settings/access_tokens)
    with the `api` scope and Developer role. The Package Registry must be enabled.
