@@ -33,6 +33,7 @@ class SettingsStoreTest {
         try {
             assertEquals(AppSettings(), store.load())
 
+            store.saveHideVolumeNavigationTip(true)
             store.saveSelectedLayout("split")
             store.saveSlotAssignment("split", 0, "current-slide")
             store.saveSlotAssignment("split", 1, "speaker-notes")
@@ -49,6 +50,7 @@ class SettingsStoreTest {
             store.saveSpeakerNotesScale(WidgetSize.QUARTER, 0.75f)
 
             val loaded = store.load()
+            assertTrue(loaded.hideVolumeNavigationTip)
             assertEquals("split", loaded.layout.selectedLayoutId)
             assertEquals(listOf("current-slide", "speaker-notes"), loaded.layout.assignments["split"])
             assertEquals(listOf(null, null, "laser-pointer", null), loaded.layout.assignments["quarters"])
@@ -104,6 +106,7 @@ class SettingsStoreTest {
         }
         try {
             val firstSession = SqliteSettingsStore(":memory:", driver)
+            firstSession.saveHideVolumeNavigationTip(true)
             firstSession.saveSelectedLayout("split")
             firstSession.saveSlotAssignment("split", 0, "current-slide")
             firstSession.saveLaserSettings(LaserSettings(FlashlightColor.GREEN, 0.5f, FlashlightColor.YELLOW, true))
@@ -117,6 +120,7 @@ class SettingsStoreTest {
             conn.execSQL("INSERT OR REPLACE INTO speaker_notes_scale (widget_size, font_multiplier) VALUES ('UNKNOWN', 2.0)")
 
             val reopened = SqliteSettingsStore(":memory:", driver).load()
+            assertTrue(reopened.hideVolumeNavigationTip)
             assertEquals("split", reopened.layout.selectedLayoutId)
             assertEquals(listOf("current-slide", null), reopened.layout.assignments["split"])
             assertEquals(FlashlightColor.RED, reopened.laser.color)
@@ -138,10 +142,13 @@ class SettingsStoreTest {
             debounceMillis = 250L,
         )
 
+        controller.hideVolumeNavigationTip()
         controller.setLaserDotLevel(0.4f)
         controller.setLaserDotLevel(0.6f)
         controller.setLaserDotLevel(0.85f)
         runCurrent()
+        assertTrue(controller.current.hideVolumeNavigationTip)
+        assertTrue(backing.load().hideVolumeNavigationTip)
         assertEquals(0, backing.laserSaves)
 
         advanceTimeBy(250L)
@@ -221,6 +228,7 @@ class SettingsStoreTest {
             layout = SavedLayoutSettings(selectedLayoutId = "split"),
             laser = LaserSettings(color = FlashlightColor.YELLOW, dotLevel = 0.6f),
             speakerNotesScale = mapOf(WidgetSize.FULL to 1.4f),
+            hideVolumeNavigationTip = true,
         )
         var loads = 0
         var failNextSave = true
@@ -231,6 +239,8 @@ class SettingsStoreTest {
                 loads++
                 return memory.load()
             }
+
+            override fun saveHideVolumeNavigationTip(hidden: Boolean) = memory.saveHideVolumeNavigationTip(hidden)
 
             override fun saveSelectedLayout(layoutId: String?) {
                 if (failNextSave) throw IllegalStateException("disk full")
@@ -257,6 +267,7 @@ class SettingsStoreTest {
         runCurrent()
         assertEquals(1, loads)
         assertTrue(controller.loaded)
+        assertTrue(controller.current.hideVolumeNavigationTip)
         assertEquals("split", controller.current.layout.selectedLayoutId)
         assertEquals(0.6f, controller.current.laser.dotLevel)
 
@@ -290,6 +301,8 @@ class SettingsStoreTest {
         val errors = mutableListOf<String>()
         val failingStore = object : SettingsStore {
             override fun load(): AppSettings = throw IllegalStateException("corrupt header")
+            override fun saveHideVolumeNavigationTip(hidden: Boolean) {}
+
             override fun saveSelectedLayout(layoutId: String?) {}
             override fun saveSlotAssignment(layoutId: String, slotIndex: Int, widgetId: String?) {}
             override fun clearLayoutSlots(layoutId: String) {}
@@ -324,6 +337,8 @@ class SettingsStoreTest {
         }
 
         override fun load() = memory.load()
+        override fun saveHideVolumeNavigationTip(hidden: Boolean) = memory.saveHideVolumeNavigationTip(hidden)
+
         override fun saveSelectedLayout(layoutId: String?) {
             pause()
             events += "layout:$layoutId"
@@ -367,6 +382,8 @@ class SettingsStoreTest {
         var closed = false
 
         override fun load() = memory.load()
+        override fun saveHideVolumeNavigationTip(hidden: Boolean) = memory.saveHideVolumeNavigationTip(hidden)
+
         override fun saveSelectedLayout(layoutId: String?) = memory.saveSelectedLayout(layoutId)
         override fun saveSlotAssignment(layoutId: String, slotIndex: Int, widgetId: String?) =
             memory.saveSlotAssignment(layoutId, slotIndex, widgetId)

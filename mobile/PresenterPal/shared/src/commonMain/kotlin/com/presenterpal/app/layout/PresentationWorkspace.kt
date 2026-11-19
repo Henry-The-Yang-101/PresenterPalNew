@@ -20,6 +20,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -63,6 +64,7 @@ fun PresentationWorkspace(
     canEndSession: Boolean,
     status: @Composable () -> Unit,
     volumeButtons: VolumeButtonSource,
+    presenting: Boolean,
     interactionBlocked: Boolean = false,
     widgets: List<PresenterWidget> = allWidgets,
 ) {
@@ -106,21 +108,25 @@ fun PresentationWorkspace(
     val workspaceAlpha by animateFloatAsState(if (state.choosingLayout) 0f else 1f, tween(180), label = "Workspace visibility")
     val controlsActive = layout != null && !editingLayout && !picker.currentState && !picker.targetState &&
         editingSlot == null && !menuOpen && !clearConfirmation && !interactionBlocked
+    // Keep acknowledgement through reconnects; reset it for the next slideshow.
+    var volumeTipAcknowledged by rememberSaveable(presenting) { mutableStateOf(false) }
+    val showVolumeTip = presenting && !volumeTipAcknowledged &&
+        !settings.current.hideVolumeNavigationTip && controlsActive
     val slides = LocalSlideControls.current
     val pointer = LocalPointerControls.current
     val pen = LocalPenControls.current
     val session = remember { PointerSession() }
-    val gatedSlides = slides.copy(enabled = slides.enabled && controlsActive)
+    val gatedSlides = slides.copy(enabled = slides.enabled && controlsActive && !showVolumeTip)
     BindVolumeButtons(volumeButtons, gatedSlides)
     PresenterBackHandler(editingLayout || (state.choosingLayout && layout != null)) {
         feedback.haptic()
         if (editingLayout) editingLayout = false else state.closePicker()
     }
     CompositionLocalProvider(LocalSlideControls provides gatedSlides,
-        LocalPointerControls provides pointer.copy(enabled = pointer.enabled && controlsActive,
+        LocalPointerControls provides pointer.copy(enabled = pointer.enabled && controlsActive && !showVolumeTip,
             unavailableReason = if (!controlsActive) "Controls paused while editing" else pointer.unavailableReason),
-        LocalPenControls provides if (controlsActive) pen else pen.copy(target = null),
-        LocalPresentationInteraction provides controlsActive, LocalPointerSession provides session) {
+        LocalPenControls provides if (controlsActive && !showVolumeTip) pen else pen.copy(target = null),
+        LocalPresentationInteraction provides (controlsActive && !showVolumeTip), LocalPointerSession provides session) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { status() }
@@ -218,6 +224,14 @@ fun PresentationWorkspace(
         }
 
     } // Gated presentation controls
+
+    if (showVolumeTip) VolumeNavigationTipDialog(
+        onDismiss = { volumeTipAcknowledged = true },
+        onConfirm = { doNotShowAgain ->
+            if (doNotShowAgain) settings.hideVolumeNavigationTip()
+            volumeTipAcknowledged = true
+        },
+    )
 
     if (clearConfirmation) AlertDialog(
         onDismissRequest = { clearConfirmation = false }, containerColor = DialogSurface,
@@ -350,3 +364,39 @@ private val PresenterWidget.pickerIcon: ImageVector
         "pacing-timer" -> Lucide.Timer
         else -> Lucide.LayoutGrid
     }
+
+@Composable
+private fun VolumeNavigationTipDialog(onDismiss: () -> Unit, onConfirm: (Boolean) -> Unit) {
+    var doNotShowAgain by rememberSaveable { mutableStateOf(false) }
+    val feedback = LocalPresenterFeedback.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = PanelShape,
+        containerColor = DialogSurface,
+        titleContentColor = PresenterInk,
+        textContentColor = MutedInk,
+        title = { Text("Navigate with volume buttons") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("While presenting, use your phone’s volume buttons to move between slides in any layout.")
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Volume up: next slide")
+                    Text("Volume down: previous slide")
+                }
+                Row(
+                    Modifier.fillMaxWidth().clip(PanelShape)
+                        .toggleable(value = doNotShowAgain, role = Role.Checkbox, onValueChange = {
+                            feedback.haptic(HapticCue.Selection)
+                            doNotShowAgain = it
+                        }).heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = doNotShowAgain, onCheckedChange = null)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Do not show again", color = PresenterInk)
+                }
+            }
+        },
+        confirmButton = { PresenterTextButton(onClick = { onConfirm(doNotShowAgain) }) { Text("OK") } },
+    )
+}

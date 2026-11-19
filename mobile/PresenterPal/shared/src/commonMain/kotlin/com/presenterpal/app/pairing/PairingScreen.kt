@@ -139,7 +139,7 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
                     LocalStopwatchControls provides StopwatchControls(state.stopwatch, controller::resetStopwatch),
                     LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.displayPresenting, state.displayObservedSlide)) {
                     PresentationWorkspace(onEndSession = controller::leave, canEndSession = !state.busy,
-                        volumeButtons = volumeButtons, interactionBlocked = connectionModalOpen,
+                        volumeButtons = volumeButtons, presenting = state.displayPresenting, interactionBlocked = connectionModalOpen,
                         status = { ConnectionStatus(state, controller) { connectionModalOpen = it } })
                 }
             }

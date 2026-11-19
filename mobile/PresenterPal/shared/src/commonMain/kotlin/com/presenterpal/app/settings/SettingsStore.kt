@@ -23,10 +23,12 @@ data class AppSettings(
     val layout: SavedLayoutSettings = SavedLayoutSettings(),
     val laser: LaserSettings = LaserSettings(),
     val speakerNotesScale: Map<WidgetSize, Float> = emptyMap(),
+    val hideVolumeNavigationTip: Boolean = false,
 )
 
 interface SettingsStore {
     fun load(): AppSettings
+    fun saveHideVolumeNavigationTip(hidden: Boolean)
     fun saveSelectedLayout(layoutId: String?)
     fun saveSlotAssignment(layoutId: String, slotIndex: Int, widgetId: String?)
     fun clearLayoutSlots(layoutId: String)
@@ -37,6 +39,10 @@ interface SettingsStore {
 
 internal class MemorySettingsStore(private var data: AppSettings = AppSettings()) : SettingsStore {
     override fun load(): AppSettings = data
+
+    override fun saveHideVolumeNavigationTip(hidden: Boolean) {
+        data = data.copy(hideVolumeNavigationTip = hidden)
+    }
 
     override fun saveSelectedLayout(layoutId: String?) {
         data = data.copy(layout = data.layout.copy(selectedLayoutId = layoutId))

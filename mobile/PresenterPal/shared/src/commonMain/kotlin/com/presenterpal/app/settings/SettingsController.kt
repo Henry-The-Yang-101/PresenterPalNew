@@ -34,6 +34,7 @@ class SettingsController(
     },
 ) {
     private sealed interface DirtyKey {
+        data object VolumeNavigationTip : DirtyKey
         data object SelectedLayout : DirtyKey
         data class ClearLayout(val layoutId: String) : DirtyKey
         data class Slot(val layoutId: String, val slotIndex: Int) : DirtyKey
@@ -42,6 +43,7 @@ class SettingsController(
     }
 
     private sealed interface SaveOp {
+        data class VolumeNavigationTip(val hidden: Boolean) : SaveOp
         data class SelectedLayout(val layoutId: String?) : SaveOp
         data class SlotAssignment(val layoutId: String, val slotIndex: Int, val widgetId: String?) : SaveOp
         data class ClearLayout(val layoutId: String) : SaveOp
@@ -68,6 +70,9 @@ class SettingsController(
 
     @Volatile
     private var laserMutatedBeforeLoad = false
+
+    @Volatile
+    private var volumeTipMutatedBeforeLoad = false
 
     var loaded by mutableStateOf(false)
         private set
@@ -96,6 +101,13 @@ class SettingsController(
             }
             scope.cancel()
         }
+    }
+
+    fun hideVolumeNavigationTip() {
+        if (closed || current.hideVolumeNavigationTip) return
+        volumeTipMutatedBeforeLoad = true
+        current = current.copy(hideVolumeNavigationTip = true)
+        enqueue(SaveOp.VolumeNavigationTip(true))
     }
 
     fun selectLayout(layoutId: String) {
@@ -190,6 +202,8 @@ class SettingsController(
                     layout = if (layoutMutatedBeforeLoad) current.layout else loadedSettings.layout,
                     laser = if (laserMutatedBeforeLoad) current.laser else loadedSettings.laser,
                     speakerNotesScale = loadedSettings.speakerNotesScale + current.speakerNotesScale,
+                    hideVolumeNavigationTip = if (volumeTipMutatedBeforeLoad) current.hideVolumeNavigationTip
+                        else loadedSettings.hideVolumeNavigationTip,
                 )
                 loaded = true
             }
@@ -207,6 +221,8 @@ class SettingsController(
 
     private fun recordPending(op: SaveOp) {
         when (op) {
+            is SaveOp.VolumeNavigationTip ->
+                pending[DirtyKey.VolumeNavigationTip] = { store.saveHideVolumeNavigationTip(op.hidden) }
             is SaveOp.SelectedLayout ->
                 pending[DirtyKey.SelectedLayout] = { store.saveSelectedLayout(op.layoutId) }
             is SaveOp.ClearLayout -> {
