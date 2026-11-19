@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -245,7 +246,8 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val selected = presentationLayouts[pager.currentPage % count]
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { feedback.haptic(HapticCue.Selection) }
+        // Follow the highlighted card at the swipe midpoint, while the finger is still moving.
+        snapshotFlow { pager.currentPage }.drop(1).collect { feedback.haptic(HapticCue.Selection) }
     }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -297,24 +299,6 @@ private fun LayoutPicker(state: PresentationLayoutState, modifier: Modifier) {
 }
 
 @Composable
-private fun WidgetCard(widget: PresenterWidget, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(modifier.clip(PanelShape).background(if (selected) colors.primaryContainer else colors.surfaceVariant)
-        .then(if (selected) Modifier.border(1.5.dp, colors.secondary, PanelShape) else Modifier)
-        .clickable(role = Role.Button, onClick = onClick)
-        .semantics { this.selected = selected }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(44.dp).background(widget.accent.copy(alpha = .16f), PanelShape), contentAlignment = Alignment.Center) {
-                Icon(widget.icon, null, Modifier.size(24.dp), tint = widget.accent)
-            }
-            Text(widget.displayName, color = PresenterInk, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-        }
-        if (selected) Icon(Lucide.Check, "Selected", Modifier.align(Alignment.TopEnd).padding(7.dp).size(15.dp), tint = colors.secondary)
-    }
-}
-
-@Composable
 private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: String?,
     onSelect: (PresenterWidget) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, containerColor = DialogSurface,
@@ -322,10 +306,12 @@ private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: S
         title = { Text("Widget for slot ${slot + 1}") },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(PanelGap)) {
-                widgets.chunked(2).forEach { pair ->
+                widgets.chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PanelGap)) {
-                        pair.forEach { widget -> WidgetCard(widget, widget.id == currentId, Modifier.weight(1f)) { onSelect(widget) } }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        row.forEach { widget ->
+                            WidgetChoice(widget, widget.id == currentId, Modifier.weight(1f)) { onSelect(widget) }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
                 if (widgets.isEmpty()) Text("No available widgets for this slot.", color = MutedInk)
@@ -334,3 +320,33 @@ private fun WidgetPicker(slot: Int, widgets: List<PresenterWidget>, currentId: S
         confirmButton = { PresenterTextButton(onClick = onDismiss) { Text("Cancel", color = PresenterInk) } },
     )
 }
+
+@Composable
+private fun WidgetChoice(widget: PresenterWidget, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.heightIn(min = 112.dp).clip(PanelShape)
+        .background(if (selected) colors.primaryContainer else colors.surfaceVariant)
+        .then(if (selected) Modifier.border(1.5.dp, colors.secondary, PanelShape) else Modifier)
+        .clickable(role = Role.Button, onClick = onClick)
+        .semantics { this.selected = selected }, contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(44.dp).background(colors.secondaryContainer, PanelShape), contentAlignment = Alignment.Center) {
+                Icon(widget.pickerIcon, null, Modifier.size(24.dp), tint = colors.secondary)
+            }
+            Text(widget.displayName, color = PresenterInk, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        if (selected) Icon(Lucide.Check, null, Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp), tint = colors.secondary)
+    }
+}
+
+private val PresenterWidget.pickerIcon: ImageVector
+    get() = when (id) {
+        "laser-pointer" -> Lucide.Crosshair
+        "speaker-notes" -> Lucide.StickyNote
+        "next-slide" -> Lucide.SkipForward
+        "current-slide" -> Lucide.Presentation
+        "pacing-timer" -> Lucide.Timer
+        else -> Lucide.LayoutGrid
+    }
