@@ -108,7 +108,37 @@ with a valid ID inside that pane. Discovery does not call a minified DOM getter
 such as the former `Ba()`; that name can be reused as unrelated data or an SVG
 buffer. Missing or ambiguous node ownership fails before rendering. An attached
 but incompatible handler reports its failed capability checks instead of being
-misreported as a controller that has not attached yet. Verified adapters support
+misreported as a controller that has not attached yet.
+
+The preferred `filmstrip-native-scroll` adapter sends a DOM scroll event with a
+synchronously expanded viewport reader; it does not move the scrollbar or select
+a slide. Google's registered handler materializes the thumbnail objects, and
+the existing `drawImage()` entry point starts any unfinished drawing. Its function
+body and minified helper calls are not matched. Google commits the SVG itself.
+The original viewport descriptor is restored before yielding, and a final event
+restores ordinary range bookkeeping on completion, cancellation or failure.
+This path does not identify or invoke minified range-update or SVG-commit
+methods. In particular, it supports builds where the commit operation has moved
+out of the thumbnail prototype into a private helper.
+
+Completion is discovered through two ownership chains: the thumbnail's listener
+manager contains a registration whose source is also owned by that thumbnail's
+renderer. Its short completion callback must set a boolean on the thumbnail and
+dispatch through an owned emitter. Every completed thumbnail must retain that
+registration, have a drained pending SVG field, and expose complete attached geometry.
+The pending field is identified by a unique read-only null predicate or the
+legacy buffered insertion body. Neither method is invoked; any non-null pending
+value must be a detached SVG element or fragment from the same document.
+A quiet DOM or a background path alone does not establish completion. Missing or
+ambiguous ownership fails closed. This still depends on private viewport and
+completion-notification conventions; it is not a guarantee against all future
+Slides changes. Failure logs include the rejected capability.
+On November 20, a fresh live Slides load materialized all 66 thumbnails through
+this path in 287 ms, with completion and drained buffers, unchanged scroll and
+selection, and the original viewport restored. This was a temporary-hook test;
+phone synchronization with an installed release was not tested in that run.
+
+Older compatibility adapters support
 the `w8/lb/oQa`, `L8/kb/IQa` and `a9/jb/PQa` operations
 (controller update / render completion / SVG commit). A deck
 that is already rendered needs no range override or redraw. Initialization gets
