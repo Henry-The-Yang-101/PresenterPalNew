@@ -4,7 +4,7 @@
   if (window !== window.top || !/\/edit(?:$|\/)/.test(location.pathname)) return;
   const requestType = 'presenter-pal:filmstrip-render', resultType = requestType + ':result';
   const idPattern = /^[A-Za-z0-9_.-]{1,160}$/;
-  // Verified compatibility profiles precede the structural fallback below.
+  // Older compatibility profiles follow the preferred native event path.
   // Discovery never trial-calls unknown methods. Completion must come from
   // Google's render-complete callback (draw-started is not enough).
   const adapters = [
@@ -47,6 +47,7 @@
     `function\\(\\)\\{return\\k<self>\\.\\k<notify>\\(\\k<self>\\)\\}\\);` +
     `this\\.${ident}\\.${ident}\\(this\\.${ident}\\);(?:${ident}\\(this\\);)?this\\.${capture('started')}=!0;?\\}$`);
   const completeBody = new RegExp(`^function\\(${capture('event')}\\)\\{${capture('self')}\\.${capture('complete')}=!0;\\k<self>\\.${capture('emitter')}\\.dispatchEvent\\(\\k<event>\\);?\\}$`);
+  const drainedBody = new RegExp(`^${noArgs}returnthis\\.${capture('buffer')}===null;?\\}$`);
   const data = (object, key) => object && typeof object === 'object' ? Object.getOwnPropertyDescriptor(object, key)?.value : undefined;
   const values = object => object && typeof object === 'object' ? Object.values(Object.getOwnPropertyDescriptors(object)).slice(0, 128).map(d => d.value) : [];
   function body(fn, limit = 2000) {
@@ -107,6 +108,82 @@
           typeof data(thumb, shape.complete) === 'boolean') flags.add(shape.complete);
     }
     return [...flags];
+  }
+  function nativeCompletions(thumb, managerKey) {
+    // Follow thumb -> owned manager -> registration -> source, and independently
+    // thumb -> owned renderer -> the SAME source. Only the small completion
+    // notification is inspected. drawImage's body may change freely, while
+    // range updaters and commit functions may be renamed or removed entirely.
+    const fields = Object.entries(Object.getOwnPropertyDescriptors(thumb)).slice(0, 128)
+      .map(([key, descriptor]) => [key, descriptor.value]);
+    const matches = new Map(); let budget = 4096;
+    for (const [manager, value] of fields) {
+      if ((managerKey && manager !== managerKey) || !value || typeof value !== 'object' || value instanceof Element) continue;
+      for (const map of values(value)) for (const record of values(map)) {
+        if (--budget < 0) return []; // Do not accept partial discovery as unique.
+        const members = values(record);
+        for (const fn of members) {
+          const shape = completeBody.exec(body(fn))?.groups;
+          if (!shape || typeof data(thumb, shape.complete) !== 'boolean') continue;
+          const emitter = data(thumb, shape.emitter);
+          if (!emitter || typeof methods(emitter).get('dispatchEvent') !== 'function') continue;
+          const sources = members.filter(source => source && typeof source === 'object' && source !== emitter &&
+            !(source instanceof Element) && typeof methods(source).get('dispatchEvent') === 'function');
+          for (const source of new Set(sources)) for (const [renderer, object] of fields) {
+            if (!object || typeof object !== 'object' || object instanceof Element || object === value || object === emitter) continue;
+            if (!values(object).includes(source)) continue;
+            const match = { manager, renderer, emitter: shape.emitter, complete: shape.complete };
+            matches.set(JSON.stringify(match), match);
+          }
+        }
+      }
+    }
+    return [...matches.values()];
+  }
+  function nativeProblem(thumb, pane, adapter) {
+    if (!thumbnailNode(thumb, pane)) return 'thumbnail has no unique owned slide element in this pane';
+    if (typeof methods(thumb).get('drawImage') !== 'function') return 'thumbnail drawing entry point missing';
+    if (typeof data(thumb, adapter.complete) !== 'boolean') return 'thumbnail completion flag missing';
+    const buffers = pendingSlots(thumb, pane);
+    if (buffers.length !== 1 || buffers[0] !== adapter.buffer) return 'thumbnail pending SVG ownership mismatch';
+    const evidence = nativeCompletions(thumb, adapter.manager);
+    // Off-screen thumbnails may not have registered yet. A true flag is never
+    // accepted without the matching renderer-owned completion registration.
+    if (!evidence.length && !data(thumb, adapter.complete)) return;
+    if (evidence.length !== 1 || ['manager', 'renderer', 'emitter', 'complete'].some(key => evidence[0][key] !== adapter[key])) {
+      return 'thumbnail completion source ownership mismatch';
+    }
+  }
+  function nativeAdapter(owner, pane, thumbs, checks) {
+    if (typeof pane.dispatchEvent !== 'function' || !scrollEntries(pane).some(entry =>
+      data(entry, 'handler') === owner && typeof data(entry, 'listener') === 'function')) return;
+    const evidence = thumbs.slice(0, 8).flatMap(thumb => nativeCompletions(thumb));
+    const unique = new Map(evidence.map(item => [JSON.stringify(item), item]));
+    if (unique.size !== 1) {
+      checks.add(`native: ${unique.size ? 'ambiguous' : 'no'} renderer-owned completion registration`); return;
+    }
+    const buffers = pendingSlots(thumbs[0], pane);
+    if (buffers.length !== 1) { checks.add('native: no unique owned pending SVG field'); return; }
+    const adapter = { id: 'filmstrip-native-scroll', native: true, buffer: buffers[0], ...unique.values().next().value };
+    const problem = thumbs.map(thumb => nativeProblem(thumb, pane, adapter)).find(Boolean);
+    if (problem) { checks.add(`native: ${problem}`); return; }
+    return adapter;
+  }
+  function pendingSlots(thumb, pane) {
+    const node = thumbnailNode(thumb, pane), slots = new Set();
+    if (!node) return [];
+    for (const fn of methods(thumb).values()) {
+      // Recognize a read-only drain predicate or the legacy insertion body,
+      // but never call either. The actual SVG insertion remains Google's job.
+      const key = drainedBody.exec(body(fn, 400))?.groups.buffer ?? commitShape(fn)?.fragment;
+      if (!key) continue;
+      const descriptor = Object.getOwnPropertyDescriptor(thumb, key);
+      if (!descriptor || !('value' in descriptor)) continue;
+      const value = descriptor.value;
+      if (value === null || ((value instanceof DocumentFragment || value instanceof SVGElement) &&
+          value.ownerDocument === node.ownerDocument && !value.isConnected)) slots.add(key);
+    }
+    return [...slots];
   }
   function drawingProblem(thumb, adapter) {
     if (!adapter.drawing) return;
@@ -202,6 +279,7 @@
   const candidates = pane => new Set(scrollEntries(pane).map(entry => data(entry, 'handler')));
   function thumbnailProblem(thumb, pane, adapter) {
     if (!thumb) return 'thumbnail missing';
+    if (adapter.native) return nativeProblem(thumb, pane, adapter);
     for (const method of ['drawImage', adapter.commit]) if (typeof thumb[method] !== 'function') return `thumbnail.${method} missing`;
     for (const flag of [adapter.started ?? 'J', adapter.complete]) if (typeof thumb[flag] !== 'boolean') return `thumbnail.${flag} is not a completion/drawing flag`;
     if (!thumbnailNode(thumb, pane)) return 'thumbnail has no unique owned slide element in this pane';
@@ -228,6 +306,8 @@
       }
       const thumbs = Object.values(owner.thumbnails);
       if (reports.length < 2) reports.push(thumbs[0]);
+      const native = nativeAdapter(owner, pane, thumbs, checks);
+      if (native) { matches.push({ pane, owner, view, adapter: native, count: view.J() }); continue; }
       const failed = [];
       for (const adapter of adapters) {
         if (typeof owner[adapter.update] !== 'function') { checks.add(`${adapter.id}: controller.${adapter.update} missing`); continue; }
@@ -245,7 +325,9 @@
         }
       }
       if (!matches.some(match => match.owner === owner)) {
-        for (const variant of structuralAdapters(owner, pane, thumbs, checks)) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
+        const variants = structuralAdapters(owner, pane, thumbs, checks);
+        for (const variant of variants) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
+        if (!variants.length) checks.add('structural: no complete updater/drawing/buffered-commit adapter');
       }
     }
     if (matches.length > 1) fail('AMBIGUOUS_CONTROLLER', 'More than one supported filmstrip renderer matched; rendering was stopped.');
@@ -287,6 +369,7 @@
   }
   async function materialize(state, signal, expectedIds) {
     const { pane, owner, view, adapter, count } = state;
+    if (adapter.native) return materializeNative(state, signal, expectedIds);
     const startedFlag = adapter.started ?? 'J';
     if (!Number.isInteger(count) || count < 1 || count > 500 || pane.scrollHeight > 200000) fail('UNSUPPORTED_SIZE', 'Unsupported filmstrip size.');
     const top = pane.scrollTop, left = pane.scrollLeft, hash = location.hash;
@@ -329,6 +412,79 @@
     if (pane.scrollTop !== commitTop || pane.scrollLeft !== commitLeft || location.hash !== commitHash) fail('VIEWPORT_CHANGED', 'Committing thumbnails unexpectedly changed the editor viewport or selection.');
     for (const thumb of thumbs) verifyGeometry(thumb, pane);
     return { count, adapter: adapter.id, commit: adapter.commit, complete: adapter.complete,
+      topBefore: top, topAfter: pane.scrollTop, leftBefore: left, leftAfter: pane.scrollLeft };
+  }
+  function nativeReady(thumb, pane, adapter) {
+    if (!data(thumb, adapter.complete)) return false;
+    // A completion notification can precede Google's batched DOM insertion.
+    // Require both notification and drained buffers, then full attached geometry.
+    if (data(thumb, adapter.buffer) !== null) return false;
+    try { verifyGeometry(thumb, pane); return true; } catch (error) {
+      if (error.code === 'INCOMPLETE_GEOMETRY') return false;
+      throw error;
+    }
+  }
+  async function materializeNative(state, signal, expectedIds) {
+    const { pane, owner, view, adapter, count } = state;
+    if (!Number.isInteger(count) || count < 1 || count > 500 || pane.scrollHeight > 200000) fail('UNSUPPORTED_SIZE', 'Unsupported filmstrip size.');
+    const top = pane.scrollTop, left = pane.scrollLeft, hash = location.hash;
+    const existing = Object.values(owner.thumbnails);
+    let expandedRange = false, verifiedThumbs;
+    try {
+      if (existing.length !== count || existing.some(thumb => !nativeReady(thumb, pane, adapter))) {
+        const saved = Object.getOwnPropertyDescriptor(owner, 'getOffset');
+        if ((saved && !saved.configurable) || (!saved && !Object.isExtensible(owner))) fail('UNPATCHABLE_VIEWPORT', 'The filmstrip viewport cannot be temporarily expanded.');
+        const expanded = Object.create(view), size = Object.create(view.size);
+        size.F = pane.scrollHeight + pane.clientHeight; expanded.size = size; expanded.R = () => 0;
+        // Use the browser event entry point to materialize the thumbnail objects.
+        // No minified updater or commit invocation. Google can defer drawing
+        // until after the viewport is restored; start remaining drawings below.
+        // Restore the descriptor synchronously, before any await or user input.
+        try {
+          Object.defineProperty(owner, 'getOffset', { configurable: true, value: () => expanded });
+          expandedRange = true;
+          pane.dispatchEvent(new Event('scroll'));
+        } finally {
+          if (saved) Object.defineProperty(owner, 'getOffset', saved); else delete owner.getOffset;
+        }
+        if (pane.scrollTop !== top || pane.scrollLeft !== left || location.hash !== hash) fail('VIEWPORT_CHANGED', 'The renderer unexpectedly changed the editor viewport or selection.');
+      }
+      checkCurrent(state);
+      const thumbs = thumbnails(state, expectedIds);
+      for (let index = 0; index < thumbs.length; index++) {
+        signal.throwIfAborted(); checkCurrent(state);
+        const thumb = thumbs[index];
+        // This existing entry point is used for its drawing contract, not as a
+        // probe. Its source layout, helper calls and started-flag name do not
+        // participate in adapter discovery. Already completed slides are reused.
+        if (!data(thumb, adapter.complete)) methods(thumb).get('drawImage').call(thumb);
+        if (index % 4 === 3) await pause(0, signal);
+      }
+      for (;;) {
+        signal.throwIfAborted(); checkCurrent(state);
+        const current = thumbnails(state, expectedIds);
+        if (current.some((thumb, index) => thumb !== thumbs[index])) fail('THUMBNAILS_CHANGED', 'The filmstrip thumbnails were replaced while rendering.');
+        if (thumbs.every(thumb => nativeReady(thumb, pane, adapter))) break;
+        await pause(25, signal);
+      }
+      verifiedThumbs = thumbs;
+    } finally {
+      // Restore Google's ordinary range bookkeeping on success, failure and
+      // cancellation. Never send events to a replaced/detached editor pane.
+      if (expandedRange && pane.isConnected && document.querySelector('.punch-filmstrip-scroll') === pane) {
+        const restoreTop = pane.scrollTop, restoreLeft = pane.scrollLeft, restoreHash = location.hash;
+        pane.dispatchEvent(new Event('scroll'));
+        if (pane.scrollTop !== restoreTop || pane.scrollLeft !== restoreLeft || location.hash !== restoreHash) fail('VIEWPORT_CHANGED', 'Restoring the filmstrip range unexpectedly changed the viewport or selection.');
+      }
+    }
+    // The restoring event is synchronous Google code too. Validate its result
+    // before telling the isolated-world packager that every live SVG is ready.
+    signal.throwIfAborted(); checkCurrent(state);
+    const restored = thumbnails(state, expectedIds);
+    if (restored.some((thumb, index) => thumb !== verifiedThumbs[index] || !nativeReady(thumb, pane, adapter))) {
+      fail('THUMBNAILS_CHANGED', 'The filmstrip thumbnails changed while restoring the viewport.');
+    }
+    return { count, adapter: adapter.id, complete: adapter.complete, commit: 'self:' + adapter.buffer,
       topBefore: top, topAfter: pane.scrollTop, leftBefore: left, leftAfter: pane.scrollLeft };
   }
   async function render(signal, expectedIds) {
