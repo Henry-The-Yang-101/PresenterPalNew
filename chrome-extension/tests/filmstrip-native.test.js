@@ -6,11 +6,13 @@ import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../scripts/filmstrip-hook.js', import.meta.url), 'utf8');
 const type = 'presenter-pal:filmstrip-render', id = 'a8e52adb-d637-48d4-b215-a8004e5d3296';
 class Element {}
-class DocumentFragment { childNodes = [{}]; }
+class DocumentFragment { nodeType = 11; childNodes = [{}]; }
 class SVGElement extends Element {}
 
 function harness({ count = 4, complete = false, delay = 10, commitDelay = 0, neverComplete = false,
-  neverCommit = false, ownMethod = false, noGeometry = false, onScroll = () => {} } = {}) {
+  neverCommit = false, ownMethod = false, noGeometry = false, onScroll = () => {},
+  completionField = 'finished', bufferField = 'buffer', containerField = 'container', commitMethod,
+  managerField = 'subscriptions', emitterField = 'eventOutput', rendererField = 'renderer', domField = 'dom' } = {}) {
   const calls = [], diagnostics = [], nodes = new Set(), registrations = new WeakMap(); let receive, resolve;
   const done = new Promise(r => { resolve = r; });
   const location = { pathname: '/presentation/d/test/edit', origin: 'https://docs.google.com', hash: '#slide=id.s0' };
@@ -31,24 +33,33 @@ function harness({ count = 4, complete = false, delay = 10, commitDelay = 0, nev
     const source = { dispatchEvent() {} }, emitter = { dispatchEvent() {} };
     const node = Object.assign(new Element(), { ownerDocument: {}, getAttribute: () => 's' + index });
     nodes.add(node);
-    const t = { dom: node, finished: ready, eventOutput: emitter, renderer: { completion: source },
-      subscriptions: { entries: {} }, buffer: ready ? null : Object.assign(new DocumentFragment(), { ownerDocument: node.ownerDocument }), attached: ready,
-      drained() { return this.buffer === null; },
+    const t = { [domField]: node, [completionField]: ready, [emitterField]: emitter, [rendererField]: { completion: source },
+      [managerField]: { entries: {} }, [bufferField]: ready ? null : Object.assign(new DocumentFragment(), { ownerDocument: node.ownerDocument }), attached: ready,
       drawImage() {
         this.draws = (this.draws ?? 0) + 1;
         this.register();
         if (!neverComplete) setTimeout(() => {
           registration.callback({});
-          if (!neverCommit) setTimeout(() => { this.buffer = null; this.attached = true; }, commitDelay);
+          if (!neverCommit && !commitMethod) setTimeout(() => { this[bufferField] = null; this.attached = true; }, commitDelay);
         }, delay);
       },
       changedCommit() { assert.fail('Let Google call its own commit helper'); },
     };
     // Same completion callback as the observed build, with all field names changed.
     const registration = { eventSource: source, callback: vm.runInNewContext(
-      '(function(e){thumbnail.finished=!0;thumbnail.eventOutput.dispatchEvent(e)})', { thumbnail: t }) };
+      `(function(e){thumbnail.${completionField}=!0;thumbnail.${emitterField}.dispatchEvent(e)})`, { thumbnail: t }) };
     registrations.set(t, registration);
-    t.register = () => { t.subscriptions.entries.renderDone = registration; };
+    t.register = () => { t[managerField].entries.renderDone = registration; };
+    if (commitMethod) {
+      t[containerField] = Object.assign(new SVGElement(), { nodeType: 1, localName: 'g', ownerDocument: node.ownerDocument, firstChild: {},
+        getAttribute: () => null, insertBefore(buffer, first) {
+          assert.equal(t[completionField], true, 'Never attach an unfinished SVG');
+          assert.equal(buffer, t[bufferField]); assert.equal(first, this.firstChild);
+          t.attached = true; t.commits = (t.commits ?? 0) + 1;
+        } });
+      node.contains = value => value === t[containerField];
+      t[commitMethod] = vm.runInNewContext(`(function(){this.${bufferField}&&(this.${containerField}.insertBefore(this.${bufferField},this.${containerField}.firstChild),this.${bufferField}=null)})`);
+    } else t.drained = vm.runInNewContext(`(function(){return this.${bufferField}===null})`);
     if (ready || index === 0) t.register();
     const background = { localName: 'path', getBBox: () => ({ x: 0, y: 0, width: 1600, height: 900 }) };
     node.querySelectorAll = () => t.attached && !noGeometry ? [{ id: `filmstrip-slide-${index}-s${index}`, firstElementChild: background }] : [];
@@ -64,7 +75,7 @@ function harness({ count = 4, complete = false, delay = 10, commitDelay = 0, nev
     assert.equal(owner.getOffset().R(), 0); assert.equal(owner.getOffset().size.F, 2100); assert.equal(size.F, 100);
     for (let i = 0; i < count; i++) {
       const t = owner.thumbnails['s' + i] ??= thumb(i);
-      if (t.finished) continue;
+      if (t[completionField]) continue;
       // Real Slides creates offscreen objects here, but defers drawing until
       // after the synchronous viewport override has already been restored.
       t.register();
@@ -172,4 +183,58 @@ test('native buffers reject foreign documents, connected nodes and ordinary elem
 test('native rendering revalidates readiness after the restoring scroll event', async () => {
   const h = harness({ onScroll: (owner, _, n) => { if (n === 2) owner.thumbnails.s0.finished = false; } }); h.send();
   assert.equal((await h.done).code, 'THUMBNAILS_CHANGED'); assert.equal(h.calls.at(-1), h.view);
+});
+
+// Reconstruct the interface variations recorded in Git; these are fixtures,
+// not archived Google bundles. The updater is deliberately unusable so the
+// native path must preserve the old buffered commit contract on its own.
+const historicalBuilds = [
+  { commit: '9b91d19', update: 'w8', completionField: 'lb', commitMethod: 'oQa' },
+  { commit: '1a0f631', update: 'L8', completionField: 'kb', commitMethod: 'IQa' },
+  { commit: '4f656be', update: 'L8', completionField: 'kb', commitMethod: 'KQa' },
+  { commit: 'db46c02', update: 'a9', completionField: 'jb', commitMethod: 'PQa', bufferField: 'Ca', containerField: 'V' },
+  { commit: 'd1051c3', update: 'renamedUpdater', completionField: 'finished', commitMethod: 'renamedCommit' },
+  { commit: 'd5fb238', update: 'renamedUpdater', completionField: 'finished', commitMethod: 'MQa', bufferField: 'Ba', containerField: 'V', domField: 'yc' },
+  { commit: 'd4ea3e7', update: 'renamedUpdater', completionField: 'gb', commitMethod: 'QRa', bufferField: 'Da', containerField: 'W', managerField: 'Sa', emitterField: 'La' },
+  { commit: 'dd1c851', update: 'renamedUpdater', completionField: 'Ua', bufferField: 'za', managerField: 'Sa', emitterField: 'Da' },
+];
+for (const build of historicalBuilds) {
+  test(`historical interface ${build.commit}: completion ${build.completionField}, commit ${build.commitMethod ?? 'self'}`, async () => {
+    const h = harness(build);
+    h.owner[build.update] = () => assert.fail('Native path must not require the old updater');
+    h.owner.Aa = () => assert.fail('Never call the renamed DOM accessor');
+    h.owner.Ba = {};
+    h.send(); const result = await h.done;
+    assert.equal(result.error, undefined); assert.equal(result.count, 4);
+    assert.match(result.adapter, /^filmstrip-native-scroll/);
+    assert.equal(Object.hasOwn(h.owner, 'getOffset'), false);
+    assert.ok(Object.values(h.owner.thumbnails).every(t => t[build.completionField] && t.attached && t[build.bufferField ?? 'buffer'] === null));
+    if (build.commitMethod) assert.ok(Object.values(h.owner.thumbnails).slice(1).every(t => t.commits === 1));
+  });
+}
+test('native buffered commits wait for true completion and never run on timeout', async () => {
+  const h = harness({ commitMethod: 'oldCommit', neverComplete: true }); h.send();
+  assert.equal((await h.done).code, 'RENDER_TIMEOUT');
+  assert.ok(Object.values(h.owner.thumbnails).every(t => !t.commits));
+});
+test('completed older buffers are attached without redrawing', async () => {
+  const h = harness({ commitMethod: 'oldCommit', complete: true });
+  for (const t of Object.values(h.owner.thumbnails)) {
+    t.buffer = Object.assign(new DocumentFragment(), { ownerDocument: t.dom.ownerDocument }); t.attached = false;
+    t.drawImage = () => assert.fail('A completed drawing only needs its pending commit');
+  }
+  h.send(); assert.equal((await h.done).count, 4);
+  assert.ok(Object.values(h.owner.thumbnails).every(t => t.buffer === null && t.commits === 1));
+});
+test('native buffered discovery rejects ambiguous methods or foreign destinations before expansion', async () => {
+  for (const change of [t => { t.duplicate = t.oldCommit; }, t => { t.container.ownerDocument = {}; }]) {
+    const h = harness({ commitMethod: 'oldCommit' }); change(h.owner.thumbnails.s0); h.send();
+    assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER'); assert.equal(h.calls.length, 0);
+  }
+});
+test('native buffered commits revalidate newly materialized methods before invocation', async () => {
+  const h = harness({ commitMethod: 'oldCommit', delay: 40 }); h.send();
+  h.owner.thumbnails.s1.oldCommit = () => assert.fail('Do not call a changed commit');
+  assert.equal((await h.done).code, 'UNSUPPORTED_THUMBNAIL');
+  assert.ok(Object.values(h.owner.thumbnails).every(t => !t.commits));
 });

@@ -69,7 +69,20 @@ valid slide ID. This handles the observed `Ba()` accessor being renamed while
 `Ba` is reused as the pending SVG fragment. Ambiguous slide-node ownership is
 rejected. Attached handlers that fail validation report capability diagnostics;
 `CONTROLLER_MISSING` is reserved for a missing pane-owned scroll handler.
-Build-specific operations live in verified adapters: `w8/lb/oQa` for the legacy
+The preferred native-event adapter materializes objects through the pane's
+registered scroll handler. It verifies the completion registration's source
+through both the thumbnail's listener manager and its owned renderer, and calls
+the existing `drawImage()` entry point without requiring its exact function body.
+For self-committing builds, readiness requires the completion flag, a null owned
+pending-SVG field, and attached geometry. Older buffered builds retain their
+verified insertion operation: recognizing a buffer does not imply Google will
+clear it automatically. The method body, writable fragment and destination
+ownership are checked before a completed fragment is committed. Completion and
+membership are rechecked after restoring the ordinary viewport bookkeeping.
+See the [historical compatibility audit](FILMSTRIP_COMPATIBILITY.md) for the
+observed variations and test boundaries.
+
+Fallback build-specific operations live in verified adapters: `w8/lb/oQa` for the legacy
 build, `L8/kb/IQa` and `a9/jb/PQa`, plus the structurally verified fallback. Unknown or ambiguous adapters are
 rejected before mutation; discovery never probes arbitrary methods. A fully
 rendered deck skips range expansion and redraw. Otherwise it temporarily overrides that controller's `getOffset`
