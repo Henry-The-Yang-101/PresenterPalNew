@@ -146,6 +146,8 @@
     if (typeof data(thumb, adapter.complete) !== 'boolean') return 'thumbnail completion flag missing';
     const buffers = pendingSlots(thumb, pane);
     if (buffers.length !== 1 || buffers[0] !== adapter.buffer) return 'thumbnail pending SVG ownership mismatch';
+    const commit = commitProblem(thumb, pane, adapter);
+    if (commit) return commit;
     const evidence = nativeCompletions(thumb, adapter.manager);
     // Off-screen thumbnails may not have registered yet. A true flag is never
     // accepted without the matching renderer-owned completion registration.
@@ -165,6 +167,14 @@
     const buffers = pendingSlots(thumbs[0], pane);
     if (buffers.length !== 1) { checks.add('native: no unique owned pending SVG field'); return; }
     const adapter = { id: 'filmstrip-native-scroll', native: true, buffer: buffers[0], ...unique.values().next().value };
+    // Older builds leave a completed fragment for their thumbnail commit
+    // method. Discover that verified operation separately from self-committing
+    // builds; recognizing a buffer alone does not mean Google will drain it.
+    if ([...methods(thumbs[0]).values()].some(fn => commitShape(fn))) {
+      const buffered = renamedCommit(thumbs, pane, adapter);
+      if (buffered.length !== 1) { checks.add('native: no unique owned buffered SVG commit'); return; }
+      return buffered[0];
+    }
     const problem = thumbs.map(thumb => nativeProblem(thumb, pane, adapter)).find(Boolean);
     if (problem) { checks.add(`native: ${problem}`); return; }
     return adapter;
@@ -173,8 +183,8 @@
     const node = thumbnailNode(thumb, pane), slots = new Set();
     if (!node) return [];
     for (const fn of methods(thumb).values()) {
-      // Recognize a read-only drain predicate or the legacy insertion body,
-      // but never call either. The actual SVG insertion remains Google's job.
+      // Identify the buffer through a read-only predicate or the legacy
+      // insertion body. Neither is invoked during discovery.
       const key = drainedBody.exec(body(fn, 400))?.groups.buffer ?? commitShape(fn)?.fragment;
       if (!key) continue;
       const descriptor = Object.getOwnPropertyDescriptor(thumb, key);
@@ -437,7 +447,7 @@
         const expanded = Object.create(view), size = Object.create(view.size);
         size.F = pane.scrollHeight + pane.clientHeight; expanded.size = size; expanded.R = () => 0;
         // Use the browser event entry point to materialize the thumbnail objects.
-        // No minified updater or commit invocation. Google can defer drawing
+        // No minified updater invocation. Google can defer drawing
         // until after the viewport is restored; start remaining drawings below.
         // Restore the descriptor synchronously, before any await or user input.
         try {
@@ -464,6 +474,15 @@
         signal.throwIfAborted(); checkCurrent(state);
         const current = thumbnails(state, expectedIds);
         if (current.some((thumb, index) => thumb !== thumbs[index])) fail('THUMBNAILS_CHANGED', 'The filmstrip thumbnails were replaced while rendering.');
+        if (adapter.commit) {
+          const commitTop = pane.scrollTop, commitLeft = pane.scrollLeft, commitHash = location.hash;
+          for (const thumb of thumbs) {
+            if (data(thumb, adapter.complete) && data(thumb, adapter.buffer) !== null) methods(thumb).get(adapter.commit).call(thumb);
+          }
+          if (pane.scrollTop !== commitTop || pane.scrollLeft !== commitLeft || location.hash !== commitHash) {
+            fail('VIEWPORT_CHANGED', 'Committing thumbnails unexpectedly changed the editor viewport or selection.');
+          }
+        }
         if (thumbs.every(thumb => nativeReady(thumb, pane, adapter))) break;
         await pause(25, signal);
       }
@@ -484,7 +503,7 @@
     if (restored.some((thumb, index) => thumb !== verifiedThumbs[index] || !nativeReady(thumb, pane, adapter))) {
       fail('THUMBNAILS_CHANGED', 'The filmstrip thumbnails changed while restoring the viewport.');
     }
-    return { count, adapter: adapter.id, complete: adapter.complete, commit: 'self:' + adapter.buffer,
+    return { count, adapter: adapter.id, complete: adapter.complete, commit: adapter.commit ?? 'self:' + adapter.buffer,
       topBefore: top, topAfter: pane.scrollTop, leftBefore: left, leftAfter: pane.scrollLeft };
   }
   async function render(signal, expectedIds) {
