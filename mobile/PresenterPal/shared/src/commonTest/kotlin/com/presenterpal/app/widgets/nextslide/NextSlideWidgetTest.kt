@@ -282,7 +282,8 @@ class NextSlideWidgetTest {
 
         assertEquals(0, deck.readyCount)
         assertEquals(4, deck.slides.size)
-        assertEquals("Loading slides · 0 of 4", previews.cacheLabel)
+        assertEquals("", previews.cacheLabel)
+        assertEquals("Loading slides · 0 of 4", previews.copy(presenting = false).cacheLabel)
         assertTrue(deck.slides.none { it.image != null })
         assertFalse(deck.slides.isEmpty())
     }

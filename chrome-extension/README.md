@@ -96,6 +96,16 @@ to materialize missing thumbnails without scrolling or selecting slides; its
 temporary range override is restored before yielding to user input. Missing
 thumbnails or unreadable resources produce a preparation error. No preview
 iframe, tab/window, per-slide SVG export, or debugger is used.
+
+If Google changes its internals so that the SVG renderer reports an incompatible
+controller or thumbnail adapter, **SVG renderer unavailable** allows the slideshow
+to start without previews. The saved slide list and speaker notes are still sent.
+Any active image batch must finish its receipts before the extension sends a
+manifest without images and releases the slideshow. Ordinary preparation, missing
+assets, timeouts, and other failures retain the normal preview gate. Reloading the
+Slides editor retries renderer discovery. The phone displays `?` for missing or
+undecodable previews while slide controls and speaker notes remain available.
+
 Preview clones include only the authored `filmstrip-slide-*` group, its ancestor
 transforms/clips and SVG definitions. Editor decorations such as the skipped-slide
 grey overlay and crossed-out-eye icon are excluded before caching and packaging.

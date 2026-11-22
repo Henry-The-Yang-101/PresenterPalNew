@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -70,8 +71,12 @@ fun SlidePreviewCard(
             if (decoded != null) {
                 Image(decoded, contentDescription = description, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (failed) "Preview unavailable" else if (image != null) "Loading…" else emptyLabel,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
+                val unavailable = failed || image == null
+                Text(if (unavailable) "?" else "Loading…",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = if (unavailable) 32.sp else 12.sp,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp).semantics {
+                        contentDescription = if (failed) "Preview unavailable" else emptyLabel
+                    })
             }
         }
         if (pending) Box(Modifier.align(Alignment.TopStart).padding(4.dp)

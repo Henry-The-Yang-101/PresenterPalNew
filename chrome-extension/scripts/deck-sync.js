@@ -5,18 +5,21 @@ const MAX_RATE_LIMIT_ATTEMPTS = 8;
 const MAX_RATE_LIMIT_WAIT = 180_000;
 
 // One editor/paired phone per tab. Images are content-addressed; the ordered
-// manifest is authoritative for membership. Nothing is considered synchronized
-// until the phone acknowledges this exact challenge and complete manifest.
+// manifest is authoritative for membership. Previews are synchronized only after
+// the phone acknowledges this exact challenge and complete manifest. An explicitly
+// unavailable renderer can instead publish slide IDs without images and start.
 export class DeckSync {
   constructor({ connection, catalog, render, notify = () => {}, release = () => {}, invalidate = () => {}, wake = () => {}, now = Date.now }) {
     Object.assign(this, { connection, catalog, render, notify, release, invalidate, wake, now });
     this.entries = new Map(); this.order = []; this.fingerprints = new Map(); this.skipped = new Map(); this.generation = 0;
     this.saved = false; this.catalogDue = Infinity; this.manifest = null; this.pending = []; this.gate = null;
     this.notesDue = Infinity;
+    this.rendererUnavailable = false;
   }
-  changed() {
+  changed(preserveTransfer = false) {
     this.invalidate();
-    this.generation++; this.manifest = null; this.ready = false; this.inFlight = null; this.pending = [];
+    this.generation++; this.ready = false;
+    if (!preserveTransfer) { this.manifest = null; this.inFlight = null; this.pending = []; }
     this.manifestDue = true;
     if (this.gate) this.gate.verified = this.gate.revisionVerified = false;
     this.error = '';
@@ -78,7 +81,9 @@ export class DeckSync {
     finally { this.notesBusy = false; }
   }
   begin(requestId) {
-    this.suspended = false; this.changed(); this.gate = { requestId, verified: false };
+    // If incompatibility was detected during background preparation, clicking
+    // Present must still wait for the image batch already being sent.
+    this.suspended = false; this.changed(this.rendererUnavailable && !this.error); this.gate = { requestId, verified: false };
     this.rateLimitAttempts = 0;
     this.rateLimitDeadline = this.retryAt > this.now() ? this.now() + MAX_RATE_LIMIT_WAIT : null;
     // Existing previews remain valid when the saved revision and editor
@@ -129,15 +134,15 @@ export class DeckSync {
   }
   async publish(force = false) {
     if (!this.order.length) return false;
-    const generation = this.generation, gate = this.gate;
+    const generation = this.generation, gate = this.gate, unavailable = this.rendererUnavailable;
     const slides = this.order.map(slideId => {
       const entry = this.entries.get(slideId);
       const skip = this.skipped.get(slideId) === true ? { isSkipped: true } : {};
-      return entry.dirty || !entry.bytes ? { slideId, contentHash:null, width:0, height:0, byteLength:0, ...skip }
+      return unavailable || entry.dirty || !entry.bytes ? { slideId, contentHash:null, width:0, height:0, byteLength:0, ...skip }
         : { slideId, contentHash:entry.contentHash, width:entry.width, height:entry.height, byteLength:entry.bytes.length, ...skip };
     });
     const manifest = await makeManifest(this.deckId, slides);
-    if (generation !== this.generation || this.error) return false;
+    if (generation !== this.generation || unavailable !== this.rendererUnavailable || this.error) return false;
     if (!force && this.manifest?.manifestHash === manifest.manifestHash) return true;
     // A phone request may have arrived while the manifest hash was computing.
     if (this.inFlight || this.pending.length) return false;
@@ -178,12 +183,16 @@ export class DeckSync {
         return;
       }
       if (!this.saved || this.catalogDue !== Infinity || !this.order.length ||
-          (this.skipAware && this.order.some(id => !this.skipped.has(id)))) return;
+          (!this.rendererUnavailable && this.skipAware && this.order.some(id => !this.skipped.has(id)))) return;
       const force = this.gate?.revisionVerified && !this.gate.verified;
       if (force || this.manifestDue) {
         // A render finishing during the hash await sets this back to true.
         this.manifestDue = false;
         if (!await this.publish(force)) this.manifestDue = true;
+      }
+      if (this.gate?.verified && this.withoutPreviewsReady()) {
+        this.notify('SVG renderer unavailable. Continuing without previews.', this.gate.requestId);
+        this.release(this.gate.requestId, this.generation);
       }
       if (this.manifest && !this.ready && this.manifest.slides.every(s => s.contentHash) &&
           this.now() - this.lastProgress > 30_000) {
@@ -218,11 +227,23 @@ export class DeckSync {
       if (this.catalogDue !== Infinity) {
         if (this.now() < this.catalogDue || !await this.refreshCatalog()) return;
       }
-      const todo = this.order.find(id => this.entries.get(id).dirty && this.entries.get(id).due <= this.now());
+      const todo = !this.rendererUnavailable && this.order.find(id => this.entries.get(id).dirty && this.entries.get(id).due <= this.now());
       if (todo) {
         const entry = this.entries.get(todo), version = entry.version;
         this.notify(`Preparing slide ${this.order.indexOf(todo) + 1} of ${this.order.length}…`, this.gate?.requestId);
-        const result = await this.render(todo);
+        let result;
+        try { result = await this.render(todo); }
+        catch (error) {
+          if (error.code !== 'SVG_RENDERER_UNAVAILABLE') throw error;
+          if (this.gate !== gate || this.generation !== generation) return;
+          // Keep the active manifest/receipts intact. The transfer pump drains
+          // any in-progress batch before replacing it with image-free metadata.
+          // Retry renderer discovery when the editor reconnects/reloads.
+          this.rendererUnavailable = true; this.manifestDue = true;
+          this.notify('SVG renderer unavailable. Continuing without previews.', this.gate?.requestId);
+          progressed = true;
+          return;
+        }
         const bytes = imageBytes(result.dataUrl), contentHash = await hash(bytes);
         if (entry.version !== version || this.entries.get(todo) !== entry) return;
         if ([...this.entries.values()].reduce((n,e) => n + (e === entry ? 0 : e.bytes?.length ?? 0), bytes.length) > MAX_DECK_BYTES) throw new Error('This deck exceeds the 32 MiB phone-preview budget.');
@@ -232,8 +253,8 @@ export class DeckSync {
         progressed = true;
         return;
       }
-      if (this.order.some(id => this.entries.get(id).dirty)) return;
-      if (this.skipAware && this.order.some(id => !this.skipped.has(id))) {
+      if (!this.rendererUnavailable && this.order.some(id => this.entries.get(id).dirty)) return;
+      if (!this.rendererUnavailable && this.skipAware && this.order.some(id => !this.skipped.has(id))) {
         throw new Error('Google Slides did not provide skip status for every slide. Reload the editor and retry.');
       }
       if (this.gate && !this.gate.revisionVerified) {
@@ -284,8 +305,13 @@ export class DeckSync {
       if (this.gate?.verified && this.saved) this.release(this.gate.requestId, this.generation);
     }
   }
+  withoutPreviewsReady() {
+    return this.rendererUnavailable && !this.error && !this.inFlight && !this.pending.length && !this.manifestDue &&
+      this.catalogDue === Infinity && this.manifest?.slides.every(s => s.contentHash === null) &&
+      this.notes && this.notesSent === this.notes.signature && !this.notesBusy && this.notesDue === Infinity;
+  }
   confirm(requestId, generation) {
-    if (this.gate?.requestId !== requestId || !this.gate.verified || !this.ready || !this.saved || this.generation !== generation ||
+    if (this.gate?.requestId !== requestId || !this.gate.verified || this.error || (!this.ready && !this.withoutPreviewsReady()) || !this.saved || this.generation !== generation ||
         !this.connection.state.peerConnected || !this.connection.canPresent()) return false;
     this.gate = null; return true;
   }

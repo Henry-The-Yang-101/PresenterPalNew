@@ -239,7 +239,12 @@
         this.render(job).then(result => {
           if (this.job === job) this.send({ type: 'preview', requestId: job.requestId, slideId: job.slideId, ...result });
         }, error => {
-          if (this.job === job) this.send({ type: 'preview', requestId: job.requestId, slideId: job.slideId, error: `Static SVG preview unavailable: ${error.message}` });
+          // Only a verified adapter incompatibility permits presenting without
+          // previews. Timeouts, incomplete slides and asset failures still fail.
+          const unavailable = ['UNSUPPORTED_CONTROLLER', 'AMBIGUOUS_CONTROLLER', 'UNSUPPORTED_THUMBNAIL'].includes(error.code);
+          if (this.job === job) this.send({ type: 'preview', requestId: job.requestId, slideId: job.slideId,
+            code: unavailable ? 'SVG_RENDERER_UNAVAILABLE' : error.code,
+            error: `${unavailable ? 'SVG renderer unavailable' : 'Static SVG preview unavailable'}: ${error.message}` });
         }).finally(() => {
           if (this.job === job) this.job = null;
         });

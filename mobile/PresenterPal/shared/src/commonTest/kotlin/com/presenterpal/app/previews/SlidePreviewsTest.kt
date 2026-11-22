@@ -8,6 +8,19 @@ class SlidePreviewsTest {
     private val deck = SlidePreviewDeck("deck", listOf("a", "b", "c").map { SlidePreview(it, 800, 450) })
 
     @Test
+    fun presentingWithoutImagesStillFollowsSlidesWithoutAnEndlessLoadingLabel() {
+        val metadata = deck.copy(slides = deck.slides.map { it.copy(width = 0, height = 0) })
+        val previews = SlidePreviews(metadata, true, ObservedSlide("deck", "a", "c"))
+        assertEquals("a", previews.current?.slideId)
+        assertEquals("c", previews.next?.slideId)
+        assertNull(previews.current?.image)
+        assertNull(previews.next?.image)
+        assertEquals(16f / 9f, previews.current?.aspectRatio)
+        assertEquals("", previews.cacheLabel)
+        assertEquals("Loading slides · 0 of 3", previews.copy(presenting = false).cacheLabel)
+    }
+
+    @Test
     fun nextPreviewSkipsConsecutiveSlidesAndTrailingSkippedSlidesEndThePresentation() {
         val slides = listOf("a", "b", "c", "d", "e").map { SlidePreview(it, 800, 450, isSkipped = it in listOf("b", "c", "e")) }
         val previews = SlidePreviews(SlidePreviewDeck("deck", slides), true, ObservedSlide("deck", "a"))

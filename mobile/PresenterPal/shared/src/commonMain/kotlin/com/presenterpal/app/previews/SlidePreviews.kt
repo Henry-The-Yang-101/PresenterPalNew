@@ -68,6 +68,7 @@ data class SlidePreviews(
 
     val cacheLabel: String get() = when {
         deck.slides.isEmpty() -> "Waiting for slides"
+        presenting && deck.readyCount == 0 -> ""
         deck.readyCount < deck.slides.size -> "Loading slides · ${deck.readyCount} of ${deck.slides.size}"
         else -> ""
     }

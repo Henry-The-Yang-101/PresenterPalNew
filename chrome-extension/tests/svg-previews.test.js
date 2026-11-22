@@ -15,6 +15,19 @@ function filmstripDocument(id = 'a') {
   return { root, document: { baseURI: 'https://docs.google.com/presentation/d/deck/edit', querySelectorAll: () => [thumb], defaultView: { getComputedStyle() {} } } };
 }
 const job = id => ({ requestId: id, slideId: 'a', deckId: 'deck', controller: new AbortController() });
+test('only incompatible renderer adapters produce the SVG-renderer-unavailable signal', async () => {
+  for (const code of ['UNSUPPORTED_CONTROLLER', 'AMBIGUOUS_CONTROLLER', 'UNSUPPORTED_THUMBNAIL',
+    'FILMSTRIP_UNAVAILABLE', 'CONTROLLER_INITIALIZING', 'CONTROLLER_MISSING', 'HOOK_TIMEOUT', 'RENDER_TIMEOUT', 'THUMBNAILS_MISSING', undefined]) {
+    const messages = [], previews = new api.Previews({ send: message => messages.push(message) });
+    previews.render = async () => { throw Object.assign(new Error('Cannot render'), { code }); };
+    previews.handle({ type: 'preview.request', requestId: 'request', slideId: 'a', deckId: 'deck' });
+    await settle();
+    const unavailable = ['UNSUPPORTED_CONTROLLER', 'AMBIGUOUS_CONTROLLER', 'UNSUPPORTED_THUMBNAIL'].includes(code);
+    assert.equal(messages[0].code, unavailable ? 'SVG_RENDERER_UNAVAILABLE' : code);
+    assert.equal(messages[0].error.startsWith('SVG renderer unavailable:'), unavailable);
+    previews.stop();
+  }
+});
 test('filmstrip uses full authored page bounds instead of the rounded thumbnail viewport', () => {
   const h = filmstripDocument(), source = api.filmstrip(h.document, 'a');
   assert.equal(source.root, h.root); assert.equal(source.box.width / source.box.height, 16 / 9);

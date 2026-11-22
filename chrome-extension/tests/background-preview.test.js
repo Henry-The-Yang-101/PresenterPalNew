@@ -50,6 +50,15 @@ function harness() {
   };
 }
 
+test('the worker preserves only the explicit renderer-unavailable code on preview failures', async () => {
+  for (const code of ['SVG_RENDERER_UNAVAILABLE', 'HOOK_TIMEOUT', undefined]) {
+    const h = harness(), { pending, request } = await h.render();
+    h.reply({ type: 'preview', requestId: request.requestId, error: 'Renderer failed', code });
+    await assert.rejects(pending, error => error.message === 'Renderer failed' &&
+      error.code === (code === 'SVG_RENDERER_UNAVAILABLE' ? code : undefined));
+  }
+});
+
 test('the worker accepts high-resolution renderer replies for every supported aspect ratio', async () => {
   const h = harness();
   for (const [width, height] of [[1600, 900], [1600, 1200], [1600, 1000], [1600, 1600], [900, 1600], [800, 450]]) {
