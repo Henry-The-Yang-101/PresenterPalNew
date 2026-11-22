@@ -8,6 +8,45 @@ class SlidePreviewsTest {
     private val deck = SlidePreviewDeck("deck", listOf("a", "b", "c").map { SlidePreview(it, 800, 450) })
 
     @Test
+    fun emptyDeckHasNoCurrentOrNextSlide() {
+        val previews = SlidePreviews(SlidePreviewDeck("deck"), true, ObservedSlide("deck", "a"))
+        assertNull(previews.current)
+        assertNull(previews.next)
+        assertEquals("Waiting for slides", previews.cacheLabel)
+    }
+
+    @Test
+    fun singleSlideHasNoFollowingSlide() {
+        val previews = SlidePreviews(deck.copy(slides = deck.slides.take(1)), true, ObservedSlide("deck", "a"))
+        assertEquals("a", previews.current?.slideId)
+        assertNull(previews.next)
+        assertEquals("End of presentation", previews.nextLabel)
+    }
+
+    @Test
+    fun explicitNextSlideCanBeSkipped() {
+        val skipped = deck.copy(slides = deck.slides.map { it.copy(isSkipped = it.slideId == "b") })
+        val previews = SlidePreviews(skipped, true, ObservedSlide("deck", "a", "b"))
+        assertEquals("b", previews.next?.slideId)
+    }
+
+    @Test
+    fun slideAspectRatioUsesValidDimensions() {
+        for ((width, height, ratio) in listOf(
+            Triple(1920, 1080, 16f / 9f), Triple(800, 600, 4f / 3f), Triple(500, 500, 1f),
+        )) {
+            assertEquals(ratio, SlidePreview("slide", width, height).aspectRatio)
+        }
+    }
+
+    @Test
+    fun invalidDimensionsUseDefaultAspectRatio() {
+        for ((width, height) in listOf(0 to 1080, 1920 to 0, -100 to 100, 100 to -100)) {
+            assertEquals(16f / 9f, SlidePreview("slide", width, height).aspectRatio)
+        }
+    }
+
+    @Test
     fun presentingWithoutImagesStillFollowsSlidesWithoutAnEndlessLoadingLabel() {
         val metadata = deck.copy(slides = deck.slides.map { it.copy(width = 0, height = 0) })
         val previews = SlidePreviews(metadata, true, ObservedSlide("deck", "a", "c"))
@@ -86,18 +125,25 @@ class SlidePreviewsTest {
         assertEquals("First slide", unpresented.currentLabel)
 
         val presenting = SlidePreviews(deck, true, ObservedSlide("deck", "b"))
+        assertEquals("b", presenting.currentSlideId)
         assertEquals("b", presenting.current?.slideId)
         assertEquals("Current slide", presenting.currentLabel)
 
-        val waiting = SlidePreviews(deck, true, null)
-        assertNull(waiting.current)
-        assertEquals("Waiting for current slide", waiting.currentLabel)
+        for (observation in listOf(null, ObservedSlide("deck", null))) {
+            val waiting = SlidePreviews(deck, true, observation)
+            assertNull(waiting.currentSlideId)
+            assertNull(waiting.current)
+            assertNull(waiting.next)
+            assertEquals("Waiting for current slide", waiting.currentLabel)
+            assertEquals("Waiting for current slide", waiting.nextLabel)
+        }
 
         val missing = SlidePreviews(deck, true, ObservedSlide("deck", "deleted"))
         assertNull(missing.current)
         assertEquals("Waiting for current slide", missing.currentLabel)
 
         val wrongDeck = SlidePreviews(deck, true, ObservedSlide("other-deck", "b"))
+        assertNull(wrongDeck.currentSlideId)
         assertNull(wrongDeck.current)
         assertEquals("Waiting for current slide", wrongDeck.currentLabel)
     }

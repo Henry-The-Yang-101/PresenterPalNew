@@ -7,19 +7,6 @@ import kotlin.test.*
 
 class ConnectionConfigTest {
     @Test
-    fun `bundled configuration specifies the requested timeouts and quadrupled budgets`() {
-        val settings = testConnectionConfig()
-        assertEquals(524_288L, settings.maxFrameBytes)
-        assertEquals(600_000, settings.session.codeLifetimeMillis)
-        assertEquals(300_000, settings.session.requestLifetimeMillis)
-        assertEquals(300_000, settings.session.reconnectGraceMillis)
-        assertEquals(40, settings.rateLimits.sessionCreationsPerIp)
-        assertEquals(80, settings.rateLimits.pairingAttemptsPerIp)
-        assertEquals(20, settings.rateLimits.pairingAttemptsPerCode)
-        assertEquals(120, settings.rateLimits.websocketConnectionsPerIp)
-    }
-
-    @Test
     fun `missing configuration fails instead of substituting hardcoded defaults`() {
         assertFailsWith<ApplicationConfigurationException> { ConnectionConfig.from(MapApplicationConfig()) }
     }

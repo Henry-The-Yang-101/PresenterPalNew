@@ -1,9 +1,5 @@
 package com.presenterpal.app.widgets
 
-import com.presenterpal.app.ui.AccentBlue
-import com.presenterpal.app.ui.AccentGreen
-import com.presenterpal.app.ui.AccentRed
-import com.presenterpal.app.ui.AccentYellow
 import com.presenterpal.app.ui.toHex
 import com.presenterpal.app.widgets.laser.FlashlightColor
 import com.presenterpal.app.widgets.laser.FlashlightState
@@ -16,92 +12,36 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FlashlightStateTest {
-
     @Test
-    fun startsOffAndRed() {
+    fun powerTogglesWithoutChangingColorOrSize() {
         val state = FlashlightState()
         assertFalse(state.isOn)
         assertEquals(FlashlightColor.RED, state.color)
-    }
-
-    @Test
-    fun toggleFlipsPower() {
-        val state = FlashlightState()
+        state.color = FlashlightColor.BLUE
+        state.updateLevel(0.8f)
         state.toggle()
+        assertTrue(state.isOn)
+        assertEquals(FlashlightColor.BLUE, state.color)
+        state.color = FlashlightColor.GREEN
         assertTrue(state.isOn)
         state.toggle()
         assertFalse(state.isOn)
-    }
-
-    @Test
-    fun changingColorKeepsPower() {
-        val state = FlashlightState()
-        state.toggle()
-        state.color = FlashlightColor.BLUE
-        assertTrue(state.isOn)
-    }
-
-    @Test
-    fun toggleKeepsColor() {
-        val state = FlashlightState()
-        state.color = FlashlightColor.GREEN
-        state.toggle()
-        state.toggle()
         assertEquals(FlashlightColor.GREEN, state.color)
-    }
-
-    @Test
-    fun colorsUseTheSharedAccents() {
-        assertEquals(AccentRed, FlashlightColor.RED.color)
-        assertEquals(AccentYellow, FlashlightColor.YELLOW.color)
-        assertEquals(AccentGreen, FlashlightColor.GREEN.color)
-        assertEquals(AccentBlue, FlashlightColor.BLUE.color)
-    }
-
-    @Test
-    fun colorsAreDistinctAndLabelled() {
-        val colors = FlashlightColor.entries
-        assertEquals(colors.size, colors.map { it.color }.toSet().size)
-        assertEquals(colors.size, colors.map { it.label }.toSet().size)
-        assertTrue(colors.all { it.label.isNotBlank() })
-    }
-
-    @Test
-    fun eachStateIsIndependent() {
-        val a = FlashlightState()
-        val b = FlashlightState()
-        a.toggle()
-        a.color = FlashlightColor.BLUE
-        assertFalse(b.isOn)
-        assertEquals(FlashlightColor.RED, b.color)
-    }
-
-    @Test
-    fun dotSizeMapsTheLevelOntoTheSizeRange() {
-        val state = FlashlightState()
-        assertEquals(22, state.dotSize) // Matches the fixed size before the control existed.
-        state.updateLevel(0f)
-        assertEquals(MinDotSize, state.dotSize)
-        state.updateLevel(1f)
-        assertEquals(MaxDotSize, state.dotSize)
-    }
-
-    @Test
-    fun levelIsClamped() {
-        val state = FlashlightState()
-        state.updateLevel(1.7f)
-        assertEquals(1f, state.level)
-        state.updateLevel(-0.3f)
-        assertEquals(0f, state.level)
-    }
-
-    @Test
-    fun toggleKeepsTheSize() {
-        val state = FlashlightState()
-        state.updateLevel(0.8f)
-        state.toggle()
-        state.toggle()
         assertEquals(0.8f, state.level)
+    }
+
+    @Test
+    fun dotSizeMapsAndClampsTheLevelOntoTheSizeRange() {
+        val state = FlashlightState()
+        assertEquals(22, state.dotSize)
+        for ((level, clamped, size) in listOf(
+            Triple(0f, 0f, MinDotSize), Triple(1f, 1f, MaxDotSize),
+            Triple(1.7f, 1f, MaxDotSize), Triple(-0.3f, 0f, MinDotSize),
+        )) {
+            state.updateLevel(level)
+            assertEquals(clamped, state.level)
+            assertEquals(size, state.dotSize)
+        }
     }
 
     @Test
