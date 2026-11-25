@@ -51,21 +51,16 @@
     }
     return [...orders.values()];
   }
-  function navigate(target) {
+  function navigate(target, currentSlideId) {
     const deckId = location.pathname.match(/^\/presentation\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]+)\//)?.[1];
     if (!deckId || target?.deckId !== deckId || typeof target.slideId !== 'string' || !idPattern.test(target.slideId)) return 'unavailable';
     const picker = document.querySelector('.punch-viewer-navbar-page');
     const option = picker?.querySelector('[role="option"][aria-selected="true"]');
     const number = Number(option?.getAttribute('aria-posinset')), count = Number(option?.getAttribute('aria-setsize'));
     if (!Number.isInteger(number) || number < 1 || !Number.isInteger(count) || count < number || count > 500) return 'unavailable';
-    const currentIds = [...document.querySelectorAll('.punch-viewer-page-wrapper')].flatMap(wrapper => {
-      if (wrapper.getAttribute('aria-hidden') === 'true' || wrapper.style.display === 'none' || wrapper.style.visibility === 'hidden') return [];
-      const label = wrapper.querySelector('.punch-viewer-svgpage-a11yelement')?.getAttribute('aria-label') ?? '';
-      const position = label.match(/^Slide (\d+) of (\d+)(?::|$)/);
-      if (position && (Number(position[1]) !== number || Number(position[2]) !== count)) return [];
-      return [...wrapper.querySelectorAll('svg > g[id]')].map(group => group.id).filter(id => idPattern.test(id));
-    });
-    if (!currentIds.length || new Set(currentIds).size !== 1) return 'unavailable';
+    // The isolated adapter resolved the visible page for this synchronous
+    // request. Require the native model at the selected position to agree.
+    if (typeof currentSlideId !== 'string' || !idPattern.test(currentSlideId)) return 'unavailable';
     const candidates = new Map();
     for (const press of listeners(picker, 'mousedown')) {
       const select = data(press, 'handler');
@@ -73,7 +68,7 @@
       for (const actionListener of listeners(select, 'action')) {
         const navbar = data(actionListener, 'handler'), controller = data(navbar, 'controller');
         if (!controller || !values(navbar).includes(select)) continue;
-        const orders = slideOrders(controller, count, currentIds[0], number);
+        const orders = slideOrders(controller, count, currentSlideId, number);
         if (orders.length !== 1) continue;
         const index = orders[0].indexOf(target.slideId);
         if (index < 0) continue;
@@ -98,7 +93,7 @@
     try { request = JSON.parse(event.detail); } catch { return; }
     if (typeof request?.id !== 'string' || !/^[0-9]{1,16}$/.test(request.id)) return;
     let result = 'unavailable';
-    try { result = navigate(request.target); }
+    try { result = navigate(request.target, request.currentSlideId); }
     catch { /* Unknown viewer implementations fail without opening any UI. */ }
     document.dispatchEvent(new CustomEvent(resultType, { detail: JSON.stringify({ id: request.id, result }) }));
   });

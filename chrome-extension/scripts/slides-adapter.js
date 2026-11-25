@@ -3,6 +3,10 @@
 (() => {
   const idPattern = /^[A-Za-z0-9_.-]{1,160}$/;
   const deckPath = pathname => pathname.match(/^(\/presentation\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]+))\//);
+  function hidden(element) {
+    return element.hidden || element.getAttribute('aria-hidden') === 'true' ||
+      element.style.display === 'none' || element.style.visibility === 'hidden';
+  }
   function readPresentation(document, location) {
     const deck = deckPath(location.pathname);
     if (!deck) return null;
@@ -11,16 +15,23 @@
     const slideNumber = Number(option.getAttribute("aria-posinset"));
     const slideCount = Number(option.getAttribute("aria-setsize"));
     if (!Number.isInteger(slideNumber) || slideNumber < 1 || !Number.isInteger(slideCount) || slideCount < slideNumber) return null;
-    // A transition can temporarily contain two wrappers. Use the accessibility
-    // label that agrees with the selected navbar option, and require one ID.
-    const candidates = [...document.querySelectorAll('.punch-viewer-page-wrapper')].filter(wrapper => {
-      if (wrapper.getAttribute("aria-hidden") === "true" || wrapper.style.display === "none" || wrapper.style.visibility === "hidden") return false;
-      const label = wrapper.querySelector('.punch-viewer-svgpage-a11yelement')?.getAttribute("aria-label") ?? "";
-      const position = label.match(/^Slide (\d+) of (\d+)(?::|$)/);
-      return !position || (Number(position[1]) === slideNumber && Number(position[2]) === slideCount);
-    });
-    const slides = candidates.flatMap(surface => [...surface.querySelectorAll('svg > g[id]')]
-      .map(group => ({ surface, slideId: group.id })).filter(slide => idPattern.test(slide.slideId)));
+    const slides = [];
+    for (const surface of document.querySelectorAll('.punch-viewer-page-wrapper')) {
+      if (hidden(surface)) continue;
+      // Animated decks keep several page components inside one wrapper. Match
+      // each page's own label and artwork before considering its slide ID.
+      const pages = surface.querySelectorAll('.appsSketchyViewerSvgPageComponentEl');
+      for (const page of pages.length ? pages : [surface]) {
+        if (hidden(page)) continue;
+        const label = page.querySelector('.punch-viewer-svgpage-a11yelement')?.getAttribute('aria-label') ?? '';
+        const position = label.match(/^Slide (\d+) of (\d+)(?::|$)/);
+        if (position && (Number(position[1]) !== slideNumber || Number(position[2]) !== slideCount)) continue;
+        const groups = page.querySelectorAll(pages.length ? '.punch-viewer-svgpage-svgcontainer > svg > g[id]' : 'svg > g[id]');
+        for (const { id } of groups) {
+          if (idPattern.test(id)) slides.push({ surface, slideId: id });
+        }
+      }
+    }
     // Defer ambiguous snapshots instead of pairing a new slide number with an old ID.
     if (!slides.length || slides.some(slide => slide.slideId !== slides[0].slideId)) return null;
     const { surface, slideId } = slides[0];
@@ -48,7 +59,8 @@
       document.addEventListener(type + ':result', receive);
       try {
         const Event = document.defaultView.CustomEvent;
-        document.dispatchEvent(new Event(type, { detail: JSON.stringify({ id, target: { deckId: target.deckId, slideId: target.slideId } }) }));
+        const detail = JSON.stringify({ id, currentSlideId: current.slideId, target: { deckId: target.deckId, slideId: target.slideId } });
+        document.dispatchEvent(new Event(type, { detail }));
       } finally { document.removeEventListener(type + ':result', receive); }
       return result;
     }
