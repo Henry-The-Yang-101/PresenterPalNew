@@ -1,10 +1,11 @@
 (() => {
   function create(document, timers = globalThis) {
-    let banner, timer;
+    let banner, line, timer;
     function hide() {
       timers.clearTimeout(timer);
       banner?.remove();
       banner = undefined;
+      line = undefined;
     }
     function show(text) {
       if (typeof text !== "string" || text.length > 240) return;
@@ -14,15 +15,22 @@
         banner = document.createElement("div");
         banner.dir = "auto";
         Object.assign(banner.style, {
-          position: "fixed", bottom: "6%", left: "50%", transform: "translateX(-50%)",
-          width: "max-content", maxWidth: "86%", boxSizing: "border-box", padding: "0.35em 0.65em",
-          color: "#fff", background: "#111", borderRadius: "0.25em", textAlign: "center",
-          font: "600 clamp(18px, 3.2vw, 56px)/1.25 system-ui, sans-serif", overflowWrap: "anywhere",
+          position: "fixed", bottom: "5%", left: "7%", right: "7%",
+          color: "#fff", textAlign: "center",
+          font: "500 clamp(18px, 2.7vw, 48px)/1.55 system-ui, sans-serif", overflowWrap: "anywhere",
           pointerEvents: "none", zIndex: "2147483646",
         });
+        line = document.createElement("span");
+        Object.assign(line.style, {
+          backgroundColor: "rgba(20, 22, 27, 0.86)", borderRadius: "0.17em",
+          padding: "0.1em 0.35em",
+          // Clone the backing onto each wrapped line instead of covering the gap around shorter lines.
+          webkitBoxDecorationBreak: "clone", boxDecorationBreak: "clone",
+        });
+        banner.appendChild(line);
       }
       if (banner.parentNode !== host) host.appendChild(banner);
-      banner.textContent = text;
+      line.textContent = text;
       timers.clearTimeout(timer);
       timer = timers.setTimeout(hide, 5000);
     }
