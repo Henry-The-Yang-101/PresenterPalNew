@@ -163,10 +163,11 @@ when the pairing ends.
 
 ### Volume-button slide controls
 
-While an approved presentation is connected and the app is active, volume up
-advances a slide and volume down goes back. Both use the same `SlideControls`
-callbacks as the software buttons, including the existing WebSocket authorization
-and connection checks. Inputs are not queued for reconnection.
+Before a slideshow starts and after it ends, the buttons adjust system volume,
+even while the phone stays paired. During a live slideshow, volume up advances
+a slide and volume down goes back when the app's presentation controls are active.
+Both use the on-screen arrows' `SlideControls` callbacks and the same WebSocket
+authorization and connection checks. Inputs are not queued for reconnection.
 
 `VolumeButtonSource` is the shared host interface. Android retains its Activity
 hardware `KeyEvent` listener, including held-key repeats, and leaves volume keys
@@ -194,7 +195,9 @@ also look like presses. Simulator builds cannot validate physical volume keys.
 
 Device checks before shipping:
 
-- Pair/approve, then compare up/down presses with software next/previous buttons.
+- Pair and check that the buttons adjust system volume. Start the slideshow and
+  compare up/down presses with the on-screen arrows. Stop and restart the slideshow
+  on the same pairing and check both behaviors again.
 - Alternate up/down, down/up, and quick double presses; every press should send
   one command, including a reversal before the volume reset finishes.
 - Start at muted and maximum volume; press repeatedly and hold each button.
