@@ -1,13 +1,6 @@
 package com.presenterpal.app.captions
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 
@@ -24,20 +17,23 @@ interface CaptionListener {
     fun onError(message: String)
 }
 
+data class CaptionControls(val label: String, val enabled: Boolean, val toggle: () -> Unit)
+
 @Composable
-fun CaptionControl(
-    source: CaptionSource,
-    instanceId: String,
+fun rememberCaptionControls(
+    source: CaptionSource?,
+    instanceId: String?,
     enabled: Boolean,
     send: suspend (String, String) -> Unit,
-) {
-    if (!remember(source) { source.isAvailable() }) return
-    key(source, instanceId) {
+    onError: (String) -> Unit,
+): CaptionControls? {
+    if (source == null || instanceId == null || !remember(source) { source.isAvailable() }) return null
+    return key(source, instanceId) {
         val updates = remember { Channel<String>(Channel.CONFLATED) }
         val sendLatest by rememberUpdatedState(send)
+        val reportError by rememberUpdatedState(onError)
         var requested by remember { mutableStateOf(false) }
         var listening by remember { mutableStateOf(false) }
-        var error by remember { mutableStateOf<String?>(null) }
 
         LaunchedEffect(updates) {
             for (text in updates) {
@@ -59,8 +55,8 @@ fun CaptionControl(
                     override fun onListening() { listening = true }
 
                     override fun onError(message: String) {
-                        error = message
                         requested = false
+                        reportError(message)
                     }
                 })
             }
@@ -73,23 +69,14 @@ fun CaptionControl(
             }
         }
 
-        Column {
-            TextButton(
-                onClick = { error = null; requested = !requested },
-                enabled = enabled,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(when {
-                    listening -> "Stop live captions"
-                    capturing -> "Cancel caption setup"
-                    else -> "Start live captions"
-                })
-            }
-            if (capturing) Text(
-                if (listening) "Microphone on · Volume buttons paused" else "Preparing captions…",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        }
+        CaptionControls(
+            label = when {
+                listening -> "Stop live captions"
+                capturing -> "Cancel caption setup"
+                else -> "Start live captions"
+            },
+            enabled = enabled,
+            toggle = { requested = !requested },
+        )
     }
 }

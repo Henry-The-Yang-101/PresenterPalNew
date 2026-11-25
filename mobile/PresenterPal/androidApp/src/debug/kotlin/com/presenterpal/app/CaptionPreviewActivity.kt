@@ -17,9 +17,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.presenterpal.app.captions.CaptionControl
 import com.presenterpal.app.captions.CaptionListener
 import com.presenterpal.app.captions.CaptionSource
+import com.presenterpal.app.captions.rememberCaptionControls
 import com.presenterpal.app.events.HardwareVolumeButtonSource
 import com.presenterpal.app.layout.PresentationWorkspace
 import com.presenterpal.app.settings.LocalSettings
@@ -36,6 +36,11 @@ class CaptionPreviewActivity : ComponentActivity() {
         setContent {
             val buttons = remember { HardwareVolumeButtonSource() }
             var sample by remember { mutableStateOf("") }
+            val captions = rememberCaptionControls(
+                PreviewCaptionSource, "preview", enabled = true,
+                send = { _, text -> sample = text },
+                onError = { sample = it },
+            )
             PresenterTheme(dark = true) {
                 CompositionLocalProvider(LocalSettings provides settings) {
                     Column(Modifier.fillMaxSize().presenterBackdrop().safeDrawingPadding()) {
@@ -44,15 +49,13 @@ class CaptionPreviewActivity : ComponentActivity() {
                             canEndSession = true,
                             volumeButtons = buttons,
                             presenting = true,
+                            captions = captions,
                             status = {
                                 Column {
                                     Text("Captions preview", color = MaterialTheme.colorScheme.onSurface,
                                         style = MaterialTheme.typography.titleMedium)
                                     Text("Simulated slideshow", color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.bodySmall)
-                                    CaptionControl(PreviewCaptionSource, "preview", enabled = true) { _, text ->
-                                        sample = text
-                                    }
                                     if (sample.isNotEmpty()) Text("Sample: $sample",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.bodySmall)

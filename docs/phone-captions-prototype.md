@@ -9,11 +9,13 @@ existing shared server. Update the extension's host permission in
 `manifest.json` for the development host. See [backend setup](../backend/README.md).
 
 Pair the phone, start Slides' slideshow, turn off Slides' built-in captions,
-then tap **Start live captions** in Presenter Pal. Allow microphone access.
+then choose **Start live captions** in Presenter Pal's three-dot workspace menu.
+Allow microphone access.
 Initial setup may need an internet connection to download Apple's model for
 the phone's current locale. Only the current caption text goes through the
-relay. Volume-button slide control is paused during capture. On-screen
-presentation controls are available during capture.
+relay. The iOS microphone and volume controls share one playback-and-recording
+audio session. Verify both hardware volume buttons on a physical iPhone during
+capture and after stopping.
 
 For a ten-minute comparison, repeat the same talk with Apple's captions and
 with Slides' built-in captions. Walk away from the laptop, pause between slides,
@@ -39,8 +41,11 @@ with sample text. You can select a layout and try **Start live captions** and
 
 Open **Live Captions Test** from the Android debug build. This entry point uses
 Android's speech recognizer and a separate pairing against the loopback relay.
-The system recognizer may use the network and may pause or beep between
-utterances.
+The system recognizer may use the network. The prototype requires Android 13
+or later and a speech service that supports segmented recognition from a supplied
+audio stream. It opens the microphone once and sends audio to the recognizer
+until you stop. If the service ends the stream early, the app reports the
+failure instead of repeatedly restarting the microphone.
 
 1. Run the backend from `backend` with
    `gradlew.bat run --args="-host=127.0.0.1 -port=8080"`.
@@ -51,5 +56,5 @@ utterances.
    `http://127.0.0.1:8080` and replace the backend host permission in
    `manifest.json` with `http://127.0.0.1/*`. Enable only this copy on the test deck.
 4. Open a Slides deck, pair through the local extension, start the slideshow,
-   then tap **Start live captions** in **Live Captions Test**. Grant microphone
+   then choose **Start live captions** in the three-dot menu in **Live Captions Test**. Grant microphone
    access and speak into the host microphone.

@@ -10,7 +10,6 @@ final class PhoneCaptionInput: NSObject, CaptionSource {
     private var recognition: Task<Void, Never>?
     private var engine: AVAudioEngine?
     private var endAnalysis: (() -> Void)?
-    private var restoreAudioSession: (() -> Void)?
     private var generation = 0
     private var notifications: [NSObjectProtocol] = []
 
@@ -75,8 +74,7 @@ final class PhoneCaptionInput: NSObject, CaptionSource {
         }
         endAnalysis?()
         endAnalysis = nil
-        restoreAudioSession?()
-        restoreAudioSession = nil
+        volumeButtons.endCaptionCapture()
     }
 
     private func fail(_ message: String) {
@@ -109,7 +107,7 @@ final class PhoneCaptionInput: NSObject, CaptionSource {
         }
         try Task.checkCancellation()
 
-        try configureAudioSession()
+        try volumeButtons.beginCaptionCapture()
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let (inputs, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .bufferingNewest(24))
         endAnalysis = {
@@ -160,19 +158,6 @@ final class PhoneCaptionInput: NSObject, CaptionSource {
                 continuation.yield(AnalyzerInput(buffer: converted))
             }
         }
-    }
-
-    private func configureAudioSession() throws {
-        volumeButtons.setCaptionCaptureActive(true)
-        let session = AVAudioSession.sharedInstance()
-        let (category, mode, options) = (session.category, session.mode, session.categoryOptions)
-        restoreAudioSession = { [volumeButtons] in
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            try? session.setCategory(category, mode: mode, options: options)
-            volumeButtons.setCaptionCaptureActive(false)
-        }
-        try session.setCategory(.record, mode: .measurement)
-        try session.setActive(true)
     }
 
     deinit {

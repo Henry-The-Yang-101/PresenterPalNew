@@ -3,6 +3,7 @@ package com.presenterpal.app
 import android.Manifest
 import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -42,6 +43,9 @@ class LiveCaptionsActivity : ComponentActivity() {
         captions.stop()
         super.onStop()
     }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
+        buttons.handleVolumeKey(keyCode) || super.onKeyDown(keyCode, event)
 
     override fun onDestroy() {
         captions.stop()

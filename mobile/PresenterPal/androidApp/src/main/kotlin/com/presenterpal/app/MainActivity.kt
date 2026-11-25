@@ -36,20 +36,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val volumeEvent = when (keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP -> VolumeEvent.UP
-            KeyEvent.KEYCODE_VOLUME_DOWN -> VolumeEvent.DOWN
-            else -> null
-        }
-        if (volumeEvent != null && volumeButtons.press(volumeEvent)) return true
-        return super.onKeyDown(keyCode, event)
-    }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean =
+        volumeButtons.handleVolumeKey(keyCode) || super.onKeyDown(keyCode, event)
 
     override fun onPause() {
         volumeButtons.stop()
         super.onPause()
     }
+}
+
+internal fun HardwareVolumeButtonSource.handleVolumeKey(keyCode: Int): Boolean = when (keyCode) {
+    KeyEvent.KEYCODE_VOLUME_UP -> press(VolumeEvent.UP)
+    KeyEvent.KEYCODE_VOLUME_DOWN -> press(VolumeEvent.DOWN)
+    else -> false
 }
 
 @Preview

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.graphicsLayer
 import com.presenterpal.app.events.BindVolumeButtons
+import com.presenterpal.app.captions.CaptionControls
 import com.presenterpal.app.events.VolumeButtonSource
 import com.presenterpal.app.widgets.core.LocalSlideControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
@@ -67,6 +68,7 @@ fun PresentationWorkspace(
     presenting: Boolean,
     interactionBlocked: Boolean = false,
     widgets: List<PresenterWidget> = allWidgets,
+    captions: CaptionControls? = null,
 ) {
     val feedback = LocalPresenterFeedback.current
     val reducedMotion = LocalReducedMotion.current
@@ -150,6 +152,14 @@ fun PresentationWorkspace(
                                 leadingIcon = { Icon(Lucide.Trash2, null, tint = if (canClear) DestructiveInk else MutedInk.copy(alpha = .4f)) },
                                 enabled = canClear, onClick = { feedback.haptic(); menuOpen = false; clearConfirmation = true })
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                        captions?.let { controls ->
+                            DropdownMenuItem(
+                                text = { Text(controls.label) },
+                                leadingIcon = { Icon(Lucide.Mic, null, tint = MutedInk) },
+                                enabled = controls.enabled,
+                                onClick = { feedback.haptic(); menuOpen = false; controls.toggle() },
+                            )
                         }
                         DropdownMenuItem(text = { Text("End session", color = if (canEndSession) PresenterInk else MutedInk) },
                             leadingIcon = { Icon(Lucide.LogOut, null, tint = MutedInk) }, enabled = canEndSession,

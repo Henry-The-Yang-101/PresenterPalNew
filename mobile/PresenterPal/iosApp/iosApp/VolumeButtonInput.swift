@@ -59,26 +59,50 @@ final class VolumeButtonInput: NSObject, VolumeButtonSource {
         suspend()
     }
 
-    func setCaptionCaptureActive(_ active: Bool) {
-        captionCaptureActive = active
-        if active { suspend() } else { activate() }
+    func beginCaptionCapture() throws {
+        let session = AVAudioSession.sharedInstance()
+        rememberAudioSession(session)
+        captionCaptureActive = true
+        suspend()
+        do {
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers])
+            try session.setActive(true)
+            activate()
+        } catch {
+            endCaptionCapture()
+            throw error
+        }
     }
 
-    private func activate() {
-        guard onUp != nil, observation == nil, originalVolume == nil, !interrupted, !captionCaptureActive,
-              UIApplication.shared.applicationState == .active, let container else { return }
-        let session = AVAudioSession.sharedInstance()
-        originalVolume = session.outputVolume
+    func endCaptionCapture() {
+        guard captionCaptureActive else { return }
+        captionCaptureActive = false
+        suspend()
+        activate()
+    }
+
+    private func rememberAudioSession(_ session: AVAudioSession) {
+        guard originalCategory == nil else { return }
         originalCategory = session.category
         originalMode = session.mode
         originalOptions = session.categoryOptions
-        do {
-            try session.setCategory(.playback, options: [.mixWithOthers])
-            try session.setActive(true)
-        } catch {
-            NSLog("Volume slide controls unavailable: %@", String(describing: error))
-            suspend()
-            return
+    }
+
+    private func activate() {
+        guard onUp != nil, observation == nil, originalVolume == nil, !interrupted,
+              UIApplication.shared.applicationState == .active, let container else { return }
+        let session = AVAudioSession.sharedInstance()
+        originalVolume = session.outputVolume
+        if !captionCaptureActive {
+            rememberAudioSession(session)
+            do {
+                try session.setCategory(.playback, options: [.mixWithOthers])
+                try session.setActive(true)
+            } catch {
+                NSLog("Volume slide controls unavailable: %@", String(describing: error))
+                suspend()
+                return
+            }
         }
         let view = MPVolumeView(frame: CGRect(x: -100, y: -100, width: 100, height: 40))
         view.alpha = 0.01
@@ -151,14 +175,15 @@ final class VolumeButtonInput: NSObject, VolumeButtonSource {
         if restoreVolume, let originalVolume { setVolume(originalVolume) }
         volumeView?.removeFromSuperview()
         volumeView = nil
-        if let originalCategory, let originalMode {
+        originalVolume = nil
+        // Layout menus can suspend navigation while the microphone still owns the session.
+        if !captionCaptureActive, let originalCategory, let originalMode {
             let session = AVAudioSession.sharedInstance()
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             try? session.setCategory(originalCategory, mode: originalMode, options: originalOptions)
+            self.originalCategory = nil
+            self.originalMode = nil
         }
-        originalVolume = nil
-        originalCategory = nil
-        originalMode = nil
     }
 
     deinit {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
@@ -21,11 +22,10 @@ internal class AndroidCaptionInput(
     private val handler = Handler(Looper.getMainLooper())
     private var listener: CaptionListener? = null
     private var recognizer: SpeechRecognizer? = null
+    private var audio: CaptionAudioStream? = null
     private var permissionPending = false
     private var generation = 0
-    private val restart = Runnable { listen() }
-
-    override fun isAvailable() = SpeechRecognizer.isRecognitionAvailable(context)
+    override fun isAvailable() = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isRecognitionAvailable(context)
 
     override fun start(listener: CaptionListener) {
         stop()
@@ -46,7 +46,13 @@ internal class AndroidCaptionInput(
 
     private fun openRecognizer() {
         val token = generation
+        if (Build.VERSION.SDK_INT < 33) {
+            fail("Live captions require Android 13 or later.")
+            return
+        }
         try {
+            val stream = CaptionAudioStream.open()
+            audio = stream
             recognizer = SpeechRecognizer.createSpeechRecognizer(context).also { service ->
                 service.setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
@@ -57,16 +63,25 @@ internal class AndroidCaptionInput(
                         if (token == generation) submit(partialResults)
                     }
 
+                    override fun onSegmentResults(segmentResults: Bundle) {
+                        if (token == generation) {
+                            listener?.onListening()
+                            submit(segmentResults)
+                        }
+                    }
+
                     override fun onResults(results: Bundle?) {
-                        if (token != generation) return
-                        submit(results)
-                        restartAfterUtterance()
+                        if (token == generation) unsupportedStreaming()
+                    }
+
+                    override fun onEndOfSegmentedSession() {
+                        if (token == generation) fail("The Android speech stream ended. Start captions to try again.")
                     }
 
                     override fun onError(error: Int) {
                         if (token != generation) return
                         when (error) {
-                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> restartAfterUtterance()
+                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> unsupportedStreaming()
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> fail("Allow microphone access to use live captions.")
                             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                                 fail("The Android speech service needs a working network connection.")
@@ -81,21 +96,21 @@ internal class AndroidCaptionInput(
                     override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 })
             }
-            listen()
-        } catch (_: RuntimeException) {
-            fail("Android speech recognition is unavailable on this device.")
-        }
-    }
-
-    private fun listen() {
-        val service = recognizer ?: return
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        try {
-            service.startListening(intent)
-        } catch (_: RuntimeException) {
-            fail("Android speech recognition could not start.")
+            stream.start {
+                handler.post {
+                    if (token == generation) fail("The Android microphone stream stopped.")
+                }
+            }
+            recognizer?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, stream.source)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, CaptionAudioStream.Encoding)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, CaptionAudioStream.SampleRate)
+                .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE))
+        } catch (_: Exception) {
+            fail("Android speech recognition could not open the microphone stream.")
         }
     }
 
@@ -104,9 +119,8 @@ internal class AndroidCaptionInput(
             ?.takeIf(String::isNotBlank)?.let { listener?.onText(it) }
     }
 
-    private fun restartAfterUtterance() {
-        handler.removeCallbacks(restart)
-        handler.postDelayed(restart, 350)
+    private fun unsupportedStreaming() {
+        fail("This Android speech service did not keep the microphone stream open.")
     }
 
     private fun fail(message: String) {
@@ -118,8 +132,9 @@ internal class AndroidCaptionInput(
     override fun stop() {
         generation++
         listener = null
-        handler.removeCallbacks(restart)
         recognizer?.destroy()
         recognizer = null
+        audio?.close()
+        audio = null
     }
 }
