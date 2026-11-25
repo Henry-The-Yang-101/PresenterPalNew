@@ -25,6 +25,7 @@ sealed interface ClientCommand {
     data class Present(val state: PresentationState) : ClientCommand
     data class Notes(val value: NotesUpdate) : ClientCommand
     data class Pointer(val value: PointerUpdate) : ClientCommand
+    data class Caption(val value: CaptionUpdate) : ClientCommand
     data class Pen(val command: PenCommand, val value: PenInput) : ClientCommand
 }
 
@@ -59,6 +60,7 @@ fun decodeClientCommand(text: String): ClientCommand {
         "previews.ready" -> ClientCommand.PreviewsReady(payload<PreviewReady>(message))
         "notes.update" -> ClientCommand.Notes(payload<NotesUpdate>(message).validate())
         "pointer.update" -> ClientCommand.Pointer(payload<PointerUpdate>(message).validate())
+        "caption.update" -> ClientCommand.Caption(payload<CaptionUpdate>(message).validate())
         "pen.update", "pen.stop", "pen.erase", "pen.undo" -> {
             val command = PenCommand.entries.first { it.wireType == message.type }
             ClientCommand.Pen(command, payload<PenInput>(message).validate(command))

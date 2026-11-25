@@ -40,17 +40,24 @@ final class FileCredentialStore: NSObject, CredentialStore {
 }
 
 struct ComposeView: UIViewControllerRepresentable {
-    func makeCoordinator() -> VolumeButtonInput { VolumeButtonInput() }
+    final class Coordinator {
+        let volumeButtons = VolumeButtonInput()
+        lazy var captions = PhoneCaptionInput(volumeButtons: volumeButtons)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Self.Context) -> UIViewController {
         let controller = MainViewControllerKt.MainViewController(
-            store: FileCredentialStore(), volumeButtons: context.coordinator)
-        context.coordinator.attach(to: controller.view)
+            store: FileCredentialStore(), volumeButtons: context.coordinator.volumeButtons,
+            captionSource: context.coordinator.captions)
+        context.coordinator.volumeButtons.attach(to: controller.view)
         return controller
     }
 
-    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: VolumeButtonInput) {
-        coordinator.stop()
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: Coordinator) {
+        coordinator.captions.stop()
+        coordinator.volumeButtons.stop()
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Self.Context) {}

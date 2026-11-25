@@ -36,6 +36,7 @@ data class PhoneEvent(val type: String, val payload: PhoneEventPayload = PhoneEv
 @Serializable
 data class PhoneEventPayload(
     val sessionId: String? = null, val role: String? = null, val state: String? = null,
+    val capabilities: List<String>? = null,
     val peerConnected: Boolean? = null, val error: String? = null, val reason: String? = null,
     val instanceId: String? = null, val seq: Long? = null, val deckId: String? = null,
     val mode: String? = null,
@@ -72,6 +73,12 @@ data class PointerUpdate(val x: Double, val y: Double, val color: String, val si
 @Serializable
 private data class PointerMessage(val payload: PointerUpdate, val type: String = "pointer.update", val v: Int = 1)
 
+@Serializable
+internal data class CaptionMessage(val payload: CaptionUpdate, val type: String = "caption.update", val v: Int = 1)
+
+@Serializable
+data class CaptionUpdate(val instanceId: String, val text: String)
+
 data class PenTarget(val instanceId: String, val slideId: String, val colorSupported: Boolean = false)
 
 enum class PenCommand(val wireType: String) {
@@ -101,6 +108,7 @@ interface PhoneSocket {
     suspend fun heartbeat()
     suspend fun navigate(command: PhoneSlideCommand)
     suspend fun jump(target: SlideTarget)
+    suspend fun caption(update: CaptionUpdate)
     suspend fun pointer(update: PointerUpdate)
     suspend fun pen(command: PenCommand, input: PenInput)
     suspend fun close()
@@ -191,6 +199,10 @@ class KtorPhoneBackend(private val baseUrl: String = BACKEND_URL) : PhoneBackend
             override suspend fun jump(target: SlideTarget) {
                 session.send(Frame.Text(pairingJson.encodeToString(JumpMessage(target))))
             }
+            override suspend fun caption(update: CaptionUpdate) {
+                session.send(Frame.Text(pairingJson.encodeToString(CaptionMessage(update))))
+            }
+
             override suspend fun pointer(update: PointerUpdate) {
                 session.send(Frame.Text(pairingJson.encodeToString(PointerMessage(update))))
             }

@@ -26,6 +26,7 @@ class SlidePreviewPresentationTest {
             override suspend fun heartbeat() {}
             override suspend fun navigate(command: PhoneSlideCommand) {}
             override suspend fun jump(target: SlideTarget) { jumps += target }
+            override suspend fun caption(update: CaptionUpdate) {}
             override suspend fun pointer(update: PointerUpdate) {}
             override suspend fun pen(command: PenCommand, input: PenInput) {}
             override suspend fun close() { events.close() }

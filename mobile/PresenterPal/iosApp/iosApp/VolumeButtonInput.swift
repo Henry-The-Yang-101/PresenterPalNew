@@ -20,6 +20,7 @@ final class VolumeButtonInput: NSObject, VolumeButtonSource {
     private var tracker = VolumeButtonTracker()
     private var resetWork: DispatchWorkItem?
     private var interrupted = false
+    private var captionCaptureActive = false
 
     func attach(to view: UIView) { container = view }
 
@@ -58,8 +59,13 @@ final class VolumeButtonInput: NSObject, VolumeButtonSource {
         suspend()
     }
 
+    func setCaptionCaptureActive(_ active: Bool) {
+        captionCaptureActive = active
+        if active { suspend() } else { activate() }
+    }
+
     private func activate() {
-        guard onUp != nil, observation == nil, originalVolume == nil, !interrupted,
+        guard onUp != nil, observation == nil, originalVolume == nil, !interrupted, !captionCaptureActive,
               UIApplication.shared.applicationState == .active, let container else { return }
         let session = AVAudioSession.sharedInstance()
         originalVolume = session.outputVolume

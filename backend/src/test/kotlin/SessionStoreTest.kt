@@ -5,6 +5,32 @@ import kotlin.test.*
 
 class SessionStoreTest {
     @Test
+    fun `captions require approval and the active slideshow and retain only the latest text`() {
+        val store = InMemorySessionStore(testConnectionConfig().session)
+        try {
+            val session = store.create()
+            val desktop = store.connect(session.desktopToken)
+            val pending = store.requestPairing(PairingRequest(session.code, "Phone"))
+            val phone = store.connect(pending.phoneToken)
+            val update = CaptionUpdate("run", "First phrase")
+            assertFailsWith<ConnectionFailure> { store.relayCaption(phone, update) }
+            store.decide(session.desktopToken, session.sessionId, pending.requestId, true)
+            store.relayCaption(phone, update)
+            assertTrue(desktop.captions.tryReceive().isFailure)
+            store.publishPresentation(desktop, PresentationState("run", 1, "presenting", "deck", "slide", 1, 2))
+            store.relayCaption(phone, update)
+            store.relayCaption(phone, update.copy(text = "Second phrase"))
+            store.relayCaption(phone, update.copy(instanceId = "stale"))
+            assertEquals("Second phrase", desktop.captions.tryReceive().getOrThrow().payload.captionText)
+            assertTrue(desktop.captions.tryReceive().isFailure)
+            store.relayCaption(phone, update.copy(text = ""))
+            assertEquals("", desktop.captions.tryReceive().getOrThrow().payload.captionText)
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
     fun `slide authorization rechecks active socket revocation and expiry on each command`() {
         var time = 0L
         val store = InMemorySessionStore(testConnectionConfig().session, now = { time })

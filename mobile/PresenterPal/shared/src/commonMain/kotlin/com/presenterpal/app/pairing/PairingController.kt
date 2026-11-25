@@ -18,6 +18,8 @@ data class PairingState(
     val presentationOpen: Boolean = false,
     val desktopConnected: Boolean = false,
     val presentationStarted: Boolean = false,
+    val captionsSupported: Boolean = false,
+    val captionInstanceId: String? = null,
     val stopwatch: PresentationStopwatch = PresentationStopwatch(),
     val observedSlide: ObservedSlide? = null,
     // Display-only history. It never authorizes commands or keeps the stopwatch running.
@@ -122,6 +124,16 @@ class PairingController(
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { /* The next update replaces this one. */ }
         }
+    }
+
+    suspend fun caption(instanceId: String, text: String) {
+        val socket = activeSocket ?: return
+        val current = state.value
+        if (!canSend(socket, generation) || !current.captionsSupported || !current.presentationStarted ||
+            current.captionInstanceId != instanceId) return
+        try { socket.caption(CaptionUpdate(instanceId, text)) }
+        catch (error: CancellationException) { throw error }
+        catch (_: Exception) { /* Captions expire on the desktop when updates stop. */ }
     }
 
     suspend fun movePen(target: PenTarget, x: Double, y: Double, strokeId: String?, color: String? = null) {
@@ -311,6 +323,7 @@ class PairingController(
                 if (payload.sessionId != current.sessionId || payload.role != "phone" || payload.state !in listOf("pending", "approved")) {
                     throw PairingFailure("Unexpected authentication response. Pair again.", terminal = true)
                 }
+                update { copy(captionsSupported = payload.capabilities?.contains("captions.v1") == true) }
                 if (payload.state == "approved") approve()
                 else {
                     // A saved approval flag never authorizes the UI on a cold start.
@@ -373,6 +386,7 @@ class PairingController(
         }
         presentationCursor = PresentationCursor(instance, seq, isState)
         update { copy(presentationStarted = mode == "presenting" && desktopConnected,
+            captionInstanceId = instance.takeIf { mode == "presenting" && desktopConnected },
             lastPresentationStarted = mode == "presenting" && desktopConnected,
             awaitingPresentationState = mode == "presenting" && !isState && awaitingPresentationState,
             lastObservedSlide = if (mode != "presenting") null else if (isState && desktopConnected)

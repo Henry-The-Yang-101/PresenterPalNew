@@ -34,11 +34,12 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
         coroutineScope {
             val sender = launch {
                 while (true) {
-                    // Queued events win; a pointer position goes out only when none are waiting.
-                    // Once `events` is closed and drained the connection is over, so remaining positions are dropped.
+                    // Queued events win over perishable pointer and caption updates.
+                    // Once `events` is closed and drained the connection is over, so remaining live updates are dropped.
                     val event = select<ConnectionEvent?> {
                         connection.events.onReceiveCatching { it.getOrNull() }
                         connection.pointer.onReceiveCatching { it.getOrNull() }
+                        connection.captions.onReceiveCatching { it.getOrNull() }
                     } ?: break
                     try { sendEvent(event) }
                     finally { event.binary?.let(connection::previewSent) }
@@ -66,6 +67,11 @@ suspend fun DefaultWebSocketServerSession.establishConnection(store: SessionStor
                                 rejectConnection(failure.error, failure.message)
                                 break
                             }
+                        }
+                        is ClientCommand.Caption -> try { store.relayCaption(connection, message.value) }
+                        catch (failure: ConnectionFailure) {
+                            rejectConnection(failure.error, failure.message)
+                            break
                         }
                         is ClientCommand.Pointer -> try { store.relayPointer(connection, message.value) }
                         catch (failure: ConnectionFailure) {

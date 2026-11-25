@@ -48,6 +48,8 @@ import com.presenterpal.app.notes.SpeakerNotes
 import com.presenterpal.app.previews.LocalSlidePreviews
 import com.presenterpal.app.previews.SlidePreviews
 import com.presenterpal.app.settings.LocalSettings
+import com.presenterpal.app.captions.CaptionControl
+import com.presenterpal.app.captions.CaptionSource
 import com.presenterpal.app.ui.PanelShape
 import com.presenterpal.app.ui.PresenterInk
 import com.presenterpal.app.ui.PresenterPanel
@@ -66,7 +68,7 @@ import com.presenterpal.app.widgets.pacingtimer.StopwatchControls
 expect fun KeepScreenAwake(enabled: Boolean)
 
 @Composable
-fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
+fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource, captionSource: CaptionSource? = null) {
     val feedback = LocalPresenterFeedback.current
     val reducedMotion = LocalReducedMotion.current
     val controller = model.controller
@@ -140,7 +142,18 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
                     LocalSpeakerNotes provides SpeakerNotes(deckNotes, state.displayPresenting, state.displayObservedSlide)) {
                     PresentationWorkspace(onEndSession = controller::leave, canEndSession = !state.busy,
                         volumeButtons = volumeButtons, presenting = state.displayPresenting, interactionBlocked = connectionModalOpen,
-                        status = { ConnectionStatus(state, controller) { connectionModalOpen = it } })
+                        status = {
+                            Column {
+                                ConnectionStatus(state, controller) { connectionModalOpen = it }
+                                val instanceId = state.captionInstanceId
+                                if (captionSource != null && state.captionsSupported && instanceId != null) {
+                                    // The system microphone permission prompt can temporarily make the app inactive.
+                                    val captionsEnabled = visible && state.presentationStarted && state.desktopConnected &&
+                                        !state.busy && !state.awaitingPresentationState
+                                    CaptionControl(captionSource, instanceId, captionsEnabled, controller::caption)
+                                }
+                            }
+                        })
                 }
             }
         }

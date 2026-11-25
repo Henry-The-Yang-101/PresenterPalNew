@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.presenterpal.app.events.VolumeButtonSource
 import com.presenterpal.app.pairing.CredentialStore
 import com.presenterpal.app.pairing.PairingGate
+import com.presenterpal.app.captions.CaptionSource
 import com.presenterpal.app.pairing.PairingViewModel
 import com.presenterpal.app.settings.LocalSettings
 import com.presenterpal.app.settings.SettingsViewModel
@@ -16,7 +17,7 @@ import com.presenterpal.app.settings.rememberSettingsDatabasePath
 import com.presenterpal.app.ui.*
 
 @Composable
-fun App(store: CredentialStore, volumeButtons: VolumeButtonSource, onAppearanceChanged: (Boolean) -> Unit = {}) {
+fun App(store: CredentialStore, volumeButtons: VolumeButtonSource, captionSource: CaptionSource? = null, onAppearanceChanged: (Boolean) -> Unit = {}) {
     val dbPath = rememberSettingsDatabasePath()
     val settings = viewModel(key = dbPath) { SettingsViewModel(dbPath) }
     val model = viewModel { PairingViewModel(store) }
@@ -30,7 +31,7 @@ fun App(store: CredentialStore, volumeButtons: VolumeButtonSource, onAppearanceC
         CompositionLocalProvider(LocalSettings provides settings.controller,
             LocalPresenterFeedback provides feedback, LocalReducedMotion provides reducedMotion) {
             Box(Modifier.fillMaxSize()) {
-                PairingGate(model, volumeButtons)
+                PairingGate(model, volumeButtons, captionSource)
                 PresenterToastHost(feedback, Modifier.align(Alignment.TopCenter))
             }
         }

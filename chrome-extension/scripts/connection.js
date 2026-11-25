@@ -6,9 +6,9 @@ const RECONNECT_GRACE_MS = 300_000;
 // or messages sent to content scripts. Dependencies also allow protocol tests.
 export class PresenterConnection {
   constructor({ fetch = globalThis.fetch.bind(globalThis), WebSocket = globalThis.WebSocket,
-    save = async () => {}, publish = () => {}, onSlide = () => {}, onPointer = () => {}, now = Date.now,
+    save = async () => {}, publish = () => {}, onSlide = () => {}, onPointer = () => {}, onCaption = () => {}, now = Date.now,
     timers = globalThis, onPreview = () => {}, onPen = () => {}, onSync = () => {}, backendUrl = BACKEND_URL } = {}) {
-    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, onPointer, now, timers, onPreview, onPen, onSync, backendUrl });
+    Object.assign(this, { fetch, WebSocket, save, publish, onSlide, onPointer, onCaption, now, timers, onPreview, onPen, onSync, backendUrl });
     this.capabilities = [];
     this.state = { status: "idle", approved: false, peerConnected: false, requests: [], error: "" };
     this.session = null;
@@ -170,6 +170,13 @@ export class PresenterConnection {
           if (payload.sessionId === this.session.sessionId && this.state.status === "ready" && this.state.approved) {
             // Transient notification, never persisted or replayed when a dialog opens.
             this.onSlide(event.type === "slide.next" || event.type === "slides.next" ? "slide.next" : "slide.previous");
+          }
+          break;
+        case "caption.update":
+          if (payload.sessionId === this.session.sessionId && this.canPresent() &&
+              this.capabilities.includes("captions.v1") && typeof payload.captionText === "string" &&
+              payload.captionText.length <= 240) {
+            this.onCaption({ instanceId: payload.instanceId, text: payload.captionText });
           }
           break;
         case "pointer.update":

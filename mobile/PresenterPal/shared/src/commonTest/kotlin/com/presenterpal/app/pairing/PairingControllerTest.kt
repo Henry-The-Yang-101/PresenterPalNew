@@ -42,6 +42,7 @@ class PairingControllerTest {
         val jumps = mutableListOf<SlideTarget>()
         override suspend fun jump(target: SlideTarget) { jumps += target }
         override suspend fun navigate(command: PhoneSlideCommand) { commands += command }
+        override suspend fun caption(update: CaptionUpdate) {}
         override suspend fun pointer(update: PointerUpdate) { pointers += update }
         override suspend fun pen(command: PenCommand, input: PenInput) { penCommands += command to input }
         override suspend fun close() { closed = true; events.close() }

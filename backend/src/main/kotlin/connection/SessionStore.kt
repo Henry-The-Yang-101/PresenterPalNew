@@ -55,6 +55,7 @@ class ClientConnection internal constructor(
     // own queue that keeps just the latest. A burst can never fill `events`, where a full queue
     // closes the connection and slide commands and lifecycle messages wait.
     internal val pointer = Channel<ConnectionEvent>(Channel.CONFLATED)
+    internal val captions = Channel<ConnectionEvent>(Channel.CONFLATED)
     internal fun emitPointer(type: String, payload: EventPayload) {
         pointer.trySend(ConnectionEvent(type, payload))
     }
@@ -74,6 +75,7 @@ interface SessionStore {
     fun disconnect(connection: ClientConnection)
     fun relaySlide(connection: ClientConnection, command: SlideCommand, target: SlideTarget? = null)
     fun relayPointer(connection: ClientConnection, update: PointerUpdate)
+    fun relayCaption(connection: ClientConnection, update: CaptionUpdate)
     fun relayPen(connection: ClientConnection, command: PenCommand, input: PenInput)
     fun publishPresentation(connection: ClientConnection, state: PresentationState)
     fun publishNotes(connection: ClientConnection, notes: NotesUpdate)
@@ -198,7 +200,8 @@ class InMemorySessionStore(
         session.connections[hash] = connection
         connection.emit("connection.ready", EventPayload(sessionId = session.id, role = credential.role,
             capabilities = if (credential.role == "desktop") listOf("presentation.state", "presentation.start",
-                "presentation.stop", "previews.ws.v1", "notes.v1", "pointer.v1", "pen.v1", "pen.color.v1") else null,
+                "presentation.stop", "previews.ws.v1", "notes.v1", "pointer.v1", "pen.v1", "pen.color.v1", "captions.v1")
+                else listOf("captions.v1"),
             state = if (credential.requestId != null) "pending" else if (session.phoneHash != null) "approved" else "waiting"))
         if (credential.role == "desktop") {
             session.requests.values.forEach { connection.emit("pairing.requested", pendingPayload(session, it)) }
@@ -239,6 +242,14 @@ class InMemorySessionStore(
         val session = approvedPhoneSession(connection)
         // Perishable and repeated: with no desktop the update is dropped, and a slow desktop only ever sees the latest.
         session.connections[session.desktopHash]?.emitPointer("pointer.update", update.event(session.id))
+    }
+
+    override fun relayCaption(connection: ClientConnection, update: CaptionUpdate): Unit = synchronized(lock) {
+        val session = approvedPhoneSession(connection)
+        val presentation = session.presentation ?: return@synchronized
+        if (presentation.mode != "presenting" || presentation.instanceId != update.instanceId) return@synchronized
+        val payload = EventPayload(sessionId = session.id, instanceId = update.instanceId, captionText = update.text)
+        session.connections[session.desktopHash]?.captions?.trySend(ConnectionEvent("caption.update", payload))
     }
 
     override fun relayPen(connection: ClientConnection, command: PenCommand, input: PenInput): Unit = synchronized(lock) {

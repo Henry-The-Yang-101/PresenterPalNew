@@ -44,6 +44,11 @@ export class PresentationCoordinator {
     try { this.active.postMessage({ type: "pointer", ...update }); return true; }
     catch { this.disconnect(this.active); return false; }
   }
+  caption({ instanceId, text }) {
+    if (!this.active || instanceId !== this.latest.instanceId) return;
+    try { this.active.postMessage({ type: "caption", text }); }
+    catch { this.disconnect(this.active); }
+  }
   pen(type, { instanceId, slideId, x, y, strokeId, color }) {
     if (!this.active || !this.latest.penSupported || instanceId !== this.latest.instanceId || slideId !== this.latest.slideId) return;
     try { this.active.postMessage({ type, slideId, x, y, strokeId, color }); }
