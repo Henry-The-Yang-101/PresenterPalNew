@@ -2,6 +2,7 @@ package com.presenterpal.app.captions
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -24,7 +25,7 @@ interface CaptionListener {
 }
 
 @Composable
-internal fun CaptionControl(
+fun CaptionControl(
     source: CaptionSource,
     instanceId: String,
     enabled: Boolean,
@@ -84,8 +85,11 @@ internal fun CaptionControl(
                     else -> "Start live captions"
                 })
             }
-            if (capturing) Text(if (listening) "Microphone on · Volume buttons paused" else "Preparing captions…")
-            error?.let { Text(it) }
+            if (capturing) Text(
+                if (listening) "Microphone on · Volume buttons paused" else "Preparing captions…",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
 }

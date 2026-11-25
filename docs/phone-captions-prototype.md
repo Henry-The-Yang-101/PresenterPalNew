@@ -27,3 +27,10 @@ buttons resume normal slide navigation after stopping.
 
 This experiment needs the backend, Chrome extension, and iOS app from this
 branch. Recognition and microphone behavior require a physical-device check.
+
+## Android UI preview
+
+Install the Android debug build and open **Captions Preview** from the app
+drawer. The preview runs the shared presentation workspace and caption control
+with sample text. You can select a layout and try **Start live captions** and
+**Stop live captions** without pairing or microphone permission.
