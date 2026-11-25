@@ -34,3 +34,22 @@ Install the Android debug build and open **Captions Preview** from the app
 drawer. The preview runs the shared presentation workspace and caption control
 with sample text. You can select a layout and try **Start live captions** and
 **Stop live captions** without pairing or microphone permission.
+
+## Live Android emulator test
+
+Open **Live Captions Test** from the Android debug build. This entry point uses
+Android's speech recognizer and a separate pairing against the loopback relay.
+The system recognizer may use the network and may pause or beep between
+utterances.
+
+1. Run the backend from `backend` with
+   `gradlew.bat run --args="-host=127.0.0.1 -port=8080"`.
+2. Run `adb reverse tcp:8080 tcp:8080` with the emulator connected. Enable
+   **Host Microphone Access** in the emulator's extended controls.
+3. Load a separate unpacked copy of `chrome-extension` in Chrome. In that
+   copy set `BACKEND_URL` in `scripts/connection.js` to
+   `http://127.0.0.1:8080` and replace the backend host permission in
+   `manifest.json` with `http://127.0.0.1/*`. Enable only this copy on the test deck.
+4. Open a Slides deck, pair through the local extension, start the slideshow,
+   then tap **Start live captions** in **Live Captions Test**. Grant microphone
+   access and speak into the host microphone.
