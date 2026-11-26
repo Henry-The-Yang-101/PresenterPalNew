@@ -86,8 +86,8 @@ export class DeckSync {
     this.catalogDue = Math.max(this.now(), this.catalogDue === Infinity ? 0 : this.catalogDue);
     if (this.snapshotLimitError) this.fail(this.snapshotLimitError);
   }
-  cancel() { this.gate = null; this.suspended = true; this.generation++; this.invalidate(); }
-  fail(message) { this.invalidate(); this.error = message; this.notify(message, this.gate?.requestId, 'error'); }
+  cancel() { this.gate = null; this.suspended = true; this.generation++; this.batch = null; this.invalidate(); }
+  fail(message) { this.invalidate(); this.error = message; this.batch = null; this.notify(message, this.gate?.requestId, 'error'); }
   exportsSucceeded() {
     this.rateLimitAttempts = 0; this.rateLimitDeadline = null; this.retryAt = 0;
   }
@@ -221,18 +221,28 @@ export class DeckSync {
       const todo = this.order.find(id => this.entries.get(id).dirty && this.entries.get(id).due <= this.now());
       if (todo) {
         const entry = this.entries.get(todo), version = entry.version;
-        this.notify(`Preparing slide ${this.order.indexOf(todo) + 1} of ${this.order.length}…`, this.gate?.requestId);
+        // Count only the slides that changed. Edits made mid-batch extend the
+        // total instead of restarting the count.
+        const done = this.batch?.done ?? 0;
+        const batch = this.batch = { done, total: done + this.order.filter(id => this.entries.get(id).dirty).length };
+        const text = `Preparing slide ${done + 1} of ${batch.total}…`;
+        this.notify(text, this.gate?.requestId, 'progress', { done, total: batch.total });
         const result = await this.render(todo);
         const bytes = imageBytes(result.dataUrl), contentHash = await hash(bytes);
         if (entry.version !== version || this.entries.get(todo) !== entry) return;
         if ([...this.entries.values()].reduce((n,e) => n + (e === entry ? 0 : e.bytes?.length ?? 0), bytes.length) > MAX_DECK_BYTES) throw new Error('This deck exceeds the 32 MiB phone-preview budget.');
         Object.assign(entry, { bytes, contentHash, width:result.width, height:result.height, dirty:false });
+        if (this.batch === batch) {
+          batch.done++;
+          this.notify(text, this.gate?.requestId, 'progress', { done: batch.done, total: batch.total });
+        }
         this.exportsSucceeded();
         this.manifestDue = true;
         progressed = true;
         return;
       }
       if (this.order.some(id => this.entries.get(id).dirty)) return;
+      this.batch = null;
       if (this.skipAware && this.order.some(id => !this.skipped.has(id))) {
         throw new Error('Google Slides did not provide skip status for every slide. Reload the editor and retry.');
       }
@@ -280,7 +290,7 @@ export class DeckSync {
     if (event.type === 'previews.ready' && p.manifestHash === m.manifestHash && !this.inFlight && !this.pending.length &&
         m.slides.every(s => s.contentHash) && !this.order.some(id => this.entries.get(id).dirty) && this.catalogDue === Infinity) {
       this.ready = true;
-      if (!this.gate || this.gate.verified) this.notify(`Phone previews synchronized (${m.slides.length} slides).`, this.gate?.requestId);
+      if (!this.gate || this.gate.verified) this.notify('Ready to present', this.gate?.requestId);
       if (this.gate?.verified && this.saved) this.release(this.gate.requestId, this.generation);
     }
   }
