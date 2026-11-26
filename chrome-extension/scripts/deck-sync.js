@@ -86,8 +86,9 @@ export class DeckSync {
     this.catalogDue = Math.max(this.now(), this.catalogDue === Infinity ? 0 : this.catalogDue);
     if (this.snapshotLimitError) this.fail(this.snapshotLimitError);
   }
-  cancel() { this.gate = null; this.suspended = true; this.generation++; this.batch = null; this.invalidate(); }
-  fail(message) { this.invalidate(); this.error = message; this.batch = null; this.notify(message, this.gate?.requestId, 'error'); }
+  // The batch count survives Cancel/Retry so reopening Present resumes it.
+  cancel() { this.gate = null; this.suspended = true; this.generation++; this.invalidate(); }
+  fail(message) { this.invalidate(); this.error = message; this.notify(message, this.gate?.requestId, 'error'); }
   exportsSucceeded() {
     this.rateLimitAttempts = 0; this.rateLimitDeadline = null; this.retryAt = 0;
   }

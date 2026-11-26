@@ -114,7 +114,7 @@ function getDeck(tabId, deckId) {
       if (state && (state.previewStatus !== text || state.previewProgress?.done !== progress?.done || state.previewProgress?.total !== progress?.total)) {
         connections.get(tabId).update({ previewStatus:text, previewProgress:progress });
       }
-      try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text, failed:status === 'error', waiting:status === 'waiting' }); } catch {}
+      try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text, progress, failed:status === 'error', waiting:status === 'waiting' }); } catch {}
     },
     release: (requestId, generation) => {
       try { editors.get(tabId)?.postMessage({ type:'editor.confirm', requestId, generation }); } catch {}
