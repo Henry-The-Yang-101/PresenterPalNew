@@ -13,20 +13,11 @@ import(chrome.runtime.getURL("scripts/dialog.js"))
       element.title = "Presenter Pal";
       element.setAttribute("aria-label", "Open Presenter Pal");
 
-      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      icon.setAttribute("viewBox", "0 0 24 24");
-      icon.setAttribute("width", "24");
-      icon.setAttribute("height", "24");
-      icon.setAttribute("fill", "none");
-      icon.setAttribute("stroke", "currentColor");
-      icon.setAttribute("stroke-width", "2");
-      icon.setAttribute("aria-hidden", "true");
-
-      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      circle.setAttribute("cx", "12");
-      circle.setAttribute("cy", "12");
-      circle.setAttribute("r", "9");
-      icon.append(circle);
+      const icon = document.createElement("img");
+      icon.src = chrome.runtime.getURL("assets/paired-screens.svg");
+      icon.alt = "";
+      icon.width = 24;
+      icon.height = 24;
       element.append(icon);
 
       element.addEventListener("click", (event) => {

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>Presenter Pal</title>
+  <defs>
+    <!-- Follow the outside of the phone with 1 unit of clearance at both joins. -->
+    <clipPath id="behind-phone">
+      <path d="M0 0H24V11.5a4 4 0 0 0-4-4h-3a4 4 0 0 0-4 4V24H0Z"/>
+    </clipPath>
+  </defs>
+  <g fill="none" stroke="#242321" stroke-width="2">
+    <rect x="2" y="4" width="20" height="13" rx="1.8" clip-path="url(#behind-phone)"/>
+    <rect x="15" y="9.5" width="7" height="10.5" rx="2" fill="#EEB267"/>
+    <path d="m17.8 13.35 1.4 1.4-1.4 1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

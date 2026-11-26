@@ -56,7 +56,7 @@ def package_extension(source, destination, version):
     manifest["version"] = version
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", json.dumps(manifest, indent=2) + "\n")
-        for directory, suffix in (("scripts", ".js"), ("styles", ".css")):
+        for directory, suffix in (("scripts", ".js"), ("styles", ".css"), ("assets", ".svg")):
             for path in sorted((source / directory).rglob(f"*{suffix}")):
                 archive.write(path, path.relative_to(source))
     with zipfile.ZipFile(destination) as archive:

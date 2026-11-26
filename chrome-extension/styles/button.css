@@ -10,7 +10,6 @@
   vertical-align: middle;
   border: 1px solid transparent;
   border-radius: 9999px;
-  color: #444;
   cursor: pointer;
 }
 
@@ -23,6 +22,6 @@
   outline-offset: 2px;
 }
 
-#presenter-pal-toolbar-button svg {
+#presenter-pal-toolbar-button img {
   display: block;
 }
