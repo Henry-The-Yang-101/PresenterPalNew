@@ -16,6 +16,11 @@ const presence = new Map();
 
 const connections = new Map();
 const subscribers = new Map();
+const toolbars = new Map();
+function sendPhonePresence(tabId, state) {
+  const connected = state?.status === "ready" && state.approved && state.peerConnected;
+  try { toolbars.get(tabId)?.postMessage({ type: "phone.presence", connected }); } catch { /* Tab closed. */ }
+}
 let operations = Promise.resolve();
 // storage.session defaults to trusted extension contexts; explicitly keep it
 // unavailable to content scripts. It clears when the extension/browser restarts.
@@ -51,7 +56,11 @@ async function getConnection(tabId) {
       : chrome.storage.session.remove(key(tabId)),
     publish: state => {
       const signature = `${state.status}:${state.approved}:${state.peerConnected}`;
-      if (presence.get(tabId) !== signature) { presence.set(tabId, signature); decks.get(tabId)?.reconnect(); }
+      if (presence.get(tabId) !== signature) {
+        presence.set(tabId, signature);
+        sendPhonePresence(tabId, state);
+        decks.get(tabId)?.reconnect();
+      }
       try { editors.get(tabId)?.postMessage({ type: 'editor.config', enabled: !!connection.session }); } catch {}
 
       for (const port of subscribers.get(tabId) ?? []) {
@@ -194,11 +203,20 @@ chrome.runtime.onConnect.addListener(port => {
 chrome.runtime.onConnect.addListener(port => {
   if (port.name === "presenter-pal-player") return;
   const tabId = port.sender?.tab?.id;
-  if (port.name !== "presenter-pal" || !Number.isInteger(tabId) ||
+  if (!Number.isInteger(tabId) ||
     !/^https:\/\/docs\.google\.com\/presentation\//.test(port.sender?.url ?? "")) {
     port.disconnect();
     return;
   }
+  if (port.name === "presenter-pal-toolbar" && port.sender.frameId === 0) {
+    toolbars.set(tabId, port);
+    sendPhonePresence(tabId, connections.get(tabId)?.state);
+    port.onDisconnect.addListener(() => {
+      if (toolbars.get(tabId) === port) toolbars.delete(tabId);
+    });
+    return;
+  }
+  if (port.name !== "presenter-pal") { port.disconnect(); return; }
   if (!subscribers.has(tabId)) subscribers.set(tabId, new Set());
   subscribers.get(tabId).add(port);
   port.onDisconnect.addListener(() => {
