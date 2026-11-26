@@ -1,12 +1,21 @@
 # iPhone captions experiment
 
-Run the backend and load the unpacked Chrome extension from this branch. Build the
-iOS app with Xcode and an iOS 26 or newer SDK, then install it on a physical
-iPhone that supports Apple's SpeechTranscriber. For a private test, point
-both clients to the same development HTTPS endpoint. The defaults in
-`PhoneBackend.kt` and `chrome-extension/scripts/connection.js` point to the
-existing shared server. Update the extension's host permission in
-`manifest.json` for the development host. See [backend setup](../backend/README.md).
+## Team setup
+
+The app and extension already point to the shared relay. One maintainer needs to
+[deploy the captions-capable backend](../backend/deploy/README.md) before the team
+can test through that relay. Deploying restarts the relay and clears current
+pairings.
+
+On a Mac, switch to `phone-captions`, reload the unpacked extension from this
+checkout, and refresh the Slides tab. Open the existing `iosApp.xcodeproj` in
+Xcode and run the app once on a physical iPhone that supports Apple's
+SpeechTranscriber. Use an iOS 26 or newer SDK. No backend URL changes are needed
+for the shared relay.
+
+For a private test, point both clients to the same development HTTPS endpoint.
+Update the extension's host permission in `manifest.json` for the development
+host. See [backend setup](../backend/README.md).
 
 Pair the phone, start Slides' slideshow, turn off Slides' built-in captions,
 then choose **Start live captions** in Presenter Pal's three-dot workspace menu.
