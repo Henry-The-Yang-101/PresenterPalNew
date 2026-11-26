@@ -9,19 +9,46 @@ const context = vm.createContext({ URL, URLSearchParams, MouseEvent });
 vm.runInContext(readFileSync(new URL('../scripts/slides-adapter.js', import.meta.url),'utf8'),context);
 const adapter = context.PresenterSlides;
 const location = new URL('https://docs.google.com/presentation/u/1/d/deck-123/localpresent?slide=id.old');
-function doc(number, wrappers) {
-  const option = {getAttribute: name => name === 'aria-posinset' ? String(number) : '5'};
-  return {querySelector: () => option, querySelectorAll: () => wrappers.map(([id,n,hidden])=>({
-    style: {display:hidden?'none':''}, getAttribute:()=>null,
-    querySelector:()=>({getAttribute:()=>`Slide ${n} of 5: Title`}), querySelectorAll:()=>[{id}],
-  }))};
+function page(id, number, hidden = false) {
+  return {
+    style: { display: hidden ? 'none' : '' },
+    getAttribute: () => null,
+    querySelector: () => ({ getAttribute: () => `Slide ${number} of 5: Title` }),
+    querySelectorAll: selector => selector.endsWith('svg > g[id]') ? [{ id }] : [],
+  };
 }
+function doc(number, wrappers) {
+  const option = { getAttribute: name => name === 'aria-posinset' ? String(number) : '5' };
+  return { querySelector: () => option, querySelectorAll: () => wrappers };
+}
+function cachedPages(...pages) {
+  return {
+    style: {}, getAttribute: () => null,
+    querySelector: selector => pages[0].querySelector(selector),
+    querySelectorAll: selector => selector === '.appsSketchyViewerSvgPageComponentEl'
+      ? pages : pages.flatMap(page => page.querySelectorAll(selector)),
+  };
+}
+test('a shared wrapper can retain the outgoing page before, during and after a reversal', () => {
+  const first = page('first', 1), second = page('second', 2);
+  const wrapper = cachedPages(first, second);
+  first.style.display = 'none';
+  const current = adapter.readPresentation(doc(2, [wrapper]), location);
+  assert.equal(current.state.slideId, 'second');
+  assert.equal(current.surface, wrapper);
+  first.style.display = '';
+  assert.equal(adapter.read(doc(1, [wrapper]), location).slideId, 'first');
+  assert.equal(adapter.read(doc(2, [wrapper]), location).slideId, 'second');
+  second.style.display = 'none';
+  assert.equal(adapter.read(doc(2, [wrapper]), location), null);
+  assert.equal(adapter.read(doc(2, [cachedPages(page('a', 2), page('b', 2))]), location), null);
+});
 test('active-slide identity agrees with navbar during overlapping slide transitions',()=>{
-  const current = adapter.readPresentation(doc(3,[['old',2],['current',3]]),location);
+  const current = adapter.readPresentation(doc(3,[page('old',2),page('current',3)]),location);
   assert.equal(current.state.slideId,'current'); assert.equal(current.state.slideNumber,3);
   assert.equal(current.surface.querySelectorAll('svg > g[id]')[0].id, 'current');
-  assert.equal(adapter.read(doc(3,[['a',3],['b',3]]),location),null);
-  assert.equal(adapter.read(doc(3,[['old',2]]),location),null);
+  assert.equal(adapter.read(doc(3,[page('a',3),page('b',3)]),location),null);
+  assert.equal(adapter.read(doc(3,[page('old',2)]),location),null);
 });
 test('export targets the requested slide and retains the selected Google account',()=>{
   const url=new URL(adapter.exportUrl(location,'slide-5'));
@@ -142,9 +169,7 @@ function jumpHarness({ hook = true } = {}) {
     querySelector: selector => selector === '.punch-viewer-navbar-page' ? picker : option,
     querySelectorAll: selector => {
       assert.equal(selector, '.punch-viewer-page-wrapper');
-      return [{ style: {}, getAttribute: () => null,
-        querySelector: () => ({ getAttribute: () => `Slide ${position.index + 1} of ${slides.length}: Title` }),
-        querySelectorAll: () => [{ id: slides[position.index].id }] }];
+      return [cachedPages(page('cached', 1, true), page(slides[position.index].id, position.index + 1))];
     },
     addEventListener(type, callback) {
       if (!listeners.has(type)) listeners.set(type, new Set());

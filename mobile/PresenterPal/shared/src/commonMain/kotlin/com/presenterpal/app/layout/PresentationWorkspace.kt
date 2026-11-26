@@ -119,7 +119,7 @@ fun PresentationWorkspace(
     val pen = LocalPenControls.current
     val session = remember { PointerSession() }
     val gatedSlides = slides.copy(enabled = slides.enabled && controlsActive && !showVolumeTip)
-    BindVolumeButtons(volumeButtons, gatedSlides)
+    if (presenting) BindVolumeButtons(volumeButtons, gatedSlides)
     PresenterBackHandler(editingLayout || (state.choosingLayout && layout != null)) {
         feedback.haptic()
         if (editingLayout) editingLayout = false else state.closePicker()
