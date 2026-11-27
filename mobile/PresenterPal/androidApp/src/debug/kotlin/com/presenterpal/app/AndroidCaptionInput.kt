@@ -60,13 +60,13 @@ internal class AndroidCaptionInput(
                     }
 
                     override fun onPartialResults(partialResults: Bundle?) {
-                        if (token == generation) submit(partialResults)
+                        if (token == generation) submit(partialResults, isFinal = false)
                     }
 
                     override fun onSegmentResults(segmentResults: Bundle) {
                         if (token == generation) {
                             listener?.onListening()
-                            submit(segmentResults)
+                            submit(segmentResults, isFinal = true)
                         }
                     }
 
@@ -114,9 +114,9 @@ internal class AndroidCaptionInput(
         }
     }
 
-    private fun submit(results: Bundle?) {
+    private fun submit(results: Bundle?, isFinal: Boolean) {
         results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-            ?.takeIf(String::isNotBlank)?.let { listener?.onText(it) }
+            ?.let { listener?.onText(it, isFinal) }
     }
 
     private fun unsupportedStreaming() {

@@ -98,7 +98,7 @@ final class PhoneCaptionInput: NSObject, CaptionSource {
             return
         }
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [],
-                                            reportingOptions: [.volatileResults], attributeOptions: [])
+                                            reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             try await request.downloadAndInstall()
         }
@@ -131,10 +131,7 @@ final class PhoneCaptionInput: NSObject, CaptionSource {
         listener?.onListening()
         for try await result in transcriber.results {
             guard token == generation, !Task.isCancelled else { return }
-            let text = String(result.text.characters)
-            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                listener?.onText(text: text)
-            }
+            listener?.onText(text: String(result.text.characters), isFinal: result.isFinal)
         }
         if token == generation { fail("Captions stopped. Start them again when ready.") }
     }

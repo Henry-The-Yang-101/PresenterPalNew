@@ -78,7 +78,7 @@ private object PreviewCaptionSource : CaptionSource {
     override fun isAvailable() = true
     override fun start(listener: CaptionListener) {
         listener.onListening()
-        listener.onText("Welcome to the presentation.")
+        listener.onText("Welcome to the presentation.", isFinal = true)
     }
     override fun stop() = Unit
 }

@@ -2,7 +2,8 @@ package com.presenterpal.app.captions
 
 import androidx.compose.runtime.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
+import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.seconds
 
 /** Native microphone and recognizer. Callbacks arrive on the UI thread. */
 interface CaptionSource {
@@ -12,7 +13,7 @@ interface CaptionSource {
 }
 
 interface CaptionListener {
-    fun onText(text: String)
+    fun onText(text: String, isFinal: Boolean)
     fun onListening()
     fun onError(message: String)
 }
@@ -38,7 +39,6 @@ fun rememberCaptionControls(
         LaunchedEffect(updates) {
             for (text in updates) {
                 sendLatest(instanceId, text)
-                if (text.isNotEmpty()) delay(200)
             }
         }
 
@@ -46,10 +46,21 @@ fun rememberCaptionControls(
         LaunchedEffect(enabled) { if (!enabled) requested = false }
         DisposableEffect(capturing) {
             if (capturing) {
+                val transcript = CaptionTranscript()
+                var lastSpeech = TimeSource.Monotonic.markNow()
+                var lastCaption = ""
                 source.start(object : CaptionListener {
-                    override fun onText(text: String) {
-                        val line = text.replace(Regex("[\\p{Cc}\\s]+"), " ").trim()
-                        updates.trySend(line.takeLast(240).dropWhile { it.isLowSurrogate() })
+                    override fun onText(text: String, isFinal: Boolean) {
+                        if (lastSpeech.elapsedNow() >= 5.seconds) {
+                            transcript.clear()
+                            lastCaption = ""
+                        }
+                        val caption = transcript.update(text, isFinal)
+                        if (caption != lastCaption) {
+                            lastCaption = caption
+                            lastSpeech = TimeSource.Monotonic.markNow()
+                            updates.trySend(caption)
+                        }
                     }
 
                     override fun onListening() { listening = true }
