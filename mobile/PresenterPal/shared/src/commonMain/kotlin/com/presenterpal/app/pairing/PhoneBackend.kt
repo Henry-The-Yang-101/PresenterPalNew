@@ -17,7 +17,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
-const val BACKEND_URL = "https://velvet-pix-tales-tales.trycloudflare.com"
+const val BACKEND_URL = "https://refused-stickers-sustained-invest.trycloudflare.com"
 internal val pairingJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
 
 @Serializable
