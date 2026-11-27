@@ -59,6 +59,15 @@ export function openPresenterPalDialog(trigger) {
   error.setAttribute("role", "alert");
   const presentationStatus = document.createElement("p");
   presentationStatus.className = "presenter-pal-presentation-status";
+  const progress = document.createElement("div");
+  progress.className = "presenter-pal-progress";
+  progress.setAttribute("role", "progressbar");
+  progress.setAttribute("aria-label", "Slide preview progress");
+  progress.setAttribute("aria-valuemin", "0");
+  progress.hidden = true;
+  const progressFill = document.createElement("div");
+  progressFill.className = "presenter-pal-progress-fill";
+  progress.append(progressFill);
   const previewImage = document.createElement("img");
   previewImage.alt = "Current slide static preview";
   previewImage.style.cssText = "width:100%;max-height:220px;object-fit:contain";
@@ -66,7 +75,7 @@ export function openPresenterPalDialog(trigger) {
   const action = document.createElement("button");
   action.type = "button";
   action.className = "presenter-pal-action";
-  body.append(status, code, instructions, presentationStatus, previewImage, requests, error, action);
+  body.append(status, code, instructions, presentationStatus, progress, previewImage, requests, error, action);
   const toast = document.createElement("div");
   toast.className = "presenter-pal-toast";
   toast.setAttribute("role", "status");
@@ -119,19 +128,28 @@ export function openPresenterPalDialog(trigger) {
     status.textContent = state.status === "creating" ? "Creating your pairing code…"
       : state.status === "connecting" ? "Authenticating desktop connection…"
       : state.status === "reconnecting" ? "Reconnecting to Presenter Pal…"
-      : ready && state.approved ? (state.peerConnected ? "Phone connected" : "Phone approved · waiting for phone connection")
+      : ready && state.approved ? (state.peerConnected ? "" : "Phone approved · waiting for phone connection")
       : ready ? "Ready to pair" : "Pair your phone";
+    status.hidden = !status.textContent;
     code.hidden = !ready || state.approved;
     code.textContent = state.code ?? "";
     const remaining = Math.max(0, Math.ceil((state.codeExpiresAt - Date.now()) / 60_000));
     instructions.textContent = ready && !state.approved
       ? `Enter this code on your phone. Expires in ${remaining} ${remaining === 1 ? "minute" : "minutes"}.`
-      : state.approved ? "Previews sync while you edit. Slideshow starts after your phone confirms it is ready."
+      : state.approved ? ""
       : "Open Presenter Pal on your phone to pair with this presentation.";
+    instructions.hidden = !instructions.textContent;
     const presenting = state.presentation?.mode === "presenting";
     presentationStatus.textContent = !state.approved ? "" : state.presentationError || (ready && !state.presentationSupported ? "Backend update required for previews and slide synchronization." : presenting
       ? `Slide ${state.presentation.slideNumber} of ${state.presentation.slideCount} · ${state.previewStatus || "Preparing static preview…"}`
       : state.previewStatus || "Preparing phone previews…");
+    const { done, total } = state.previewProgress ?? {};
+    progress.hidden = !state.approved || !total || !!state.presentationError;
+    if (!progress.hidden) {
+      progress.setAttribute("aria-valuemax", String(total));
+      progress.setAttribute("aria-valuenow", String(done));
+      progressFill.style.width = `${Math.min(100, (done / total) * 100)}%`;
+    }
     previewImage.hidden = !presenting || !state.preview;
     if (state.preview && previewImage.getAttribute("src") !== state.preview) previewImage.src = state.preview;
     error.textContent = state.error;

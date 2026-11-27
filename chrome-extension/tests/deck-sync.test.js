@@ -431,3 +431,29 @@ test('clicking Present cannot clear an oversized editor deck error',async()=>{
   h.order(['a','b']);h.snapshot();h.sync.begin('smaller-deck');h.advance(3000);await h.tick(4);
   assert.equal(h.sync.error,'');ready(h.sync);assert.equal(h.released[0][0],'smaller-deck');
 });
+
+test('preview progress counts only the slides that changed and finishes with Ready to present',async()=>{
+  const h=harness(), notifications=[];h.sync.notify=(...args)=>notifications.push(args);
+  h.order(['a','b','c']);h.snapshot();h.advance(3000);await h.tick(4);ready(h.sync);
+  assert.deepEqual(notifications.filter(n=>n[3]).map(n=>[n[0],n[3]]),[
+    ['Preparing slide 1 of 3…',{done:0,total:3}],['Preparing slide 1 of 3…',{done:1,total:3}],
+    ['Preparing slide 2 of 3…',{done:1,total:3}],['Preparing slide 2 of 3…',{done:2,total:3}],
+    ['Preparing slide 3 of 3…',{done:2,total:3}],['Preparing slide 3 of 3…',{done:3,total:3}],
+  ]);
+  assert.equal(notifications.at(-1)[0],'Ready to present');
+  notifications.length=0;
+  h.snapshot({c:'c-edited'});h.advance(3000);await h.tick(4);
+  assert.deepEqual(notifications.filter(n=>n[3]).map(n=>[n[0],n[3]]),[
+    ['Preparing slide 1 of 1…',{done:0,total:1}],['Preparing slide 1 of 1…',{done:1,total:1}],
+  ]);
+});
+
+test('cancelling Present mid-batch keeps the slide count when Present is clicked again',async()=>{
+  const h=harness(), notifications=[];h.sync.notify=(...args)=>notifications.push(args);
+  h.order(['a','b','c']);h.snapshot();
+  h.sync.begin('first');h.advance(3000);await h.tick();
+  assert.deepEqual(notifications.filter(n=>n[3]).at(-1)[3],{done:1,total:3});
+  h.sync.cancel();notifications.length=0;
+  h.sync.begin('second');await h.tick();
+  assert.deepEqual(notifications.filter(n=>n[3]).map(n=>[n[0],n[1],n[3]])[0],['Preparing slide 2 of 3…','second',{done:1,total:3}]);
+});
