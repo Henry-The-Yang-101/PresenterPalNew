@@ -35,7 +35,7 @@ function harness() {
     },
   });
   // Keep the worker's real listeners and validation; stub network/Chrome services.
-  vm.runInContext(source.replace(/^import .*;\n/gm, ''), context);
+  vm.runInContext(source.replace(/^import .*;\r?\n/gm, ''), context);
   listeners.forEach(listener => listener(port));
   receive({ type: 'editor.snapshot', slides: [{ slideId: 'slide', signature: 'a'.repeat(64) }] });
   return {
