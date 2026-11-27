@@ -4,8 +4,8 @@
     android:height="108dp"
     android:viewportWidth="48"
     android:viewportHeight="48">
-    <!-- Center the 24-unit paired-screens.svg artwork inside the launcher's safe zone. -->
-    <group android:translateX="12" android:translateY="12">
+    <!-- Center the desktop display vertically within the launcher icon. -->
+    <group android:translateX="12" android:translateY="13.5">
         <group>
             <clip-path android:pathData="M0 0H24V11.5a4 4 0 0 0-4-4h-3a4 4 0 0 0-4 4V24H0Z" />
             <path
