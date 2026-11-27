@@ -1,4 +1,4 @@
-export const BACKEND_URL = "https://presenter-pal.duckdns.org";
+export const BACKEND_URL = "https://velvet-pix-tales-tales.trycloudflare.com";
 const HEARTBEAT_MS = 20_000;
 const RECONNECT_GRACE_MS = 300_000;
 

@@ -11,7 +11,7 @@
     "storage"
   ],
   "host_permissions": [
-    "https://presenter-pal.duckdns.org/*",
+    "https://velvet-pix-tales-tales.trycloudflare.com/*",
     "https://docs.google.com/*",
     "https://*.googleusercontent.com/*",
     "https://fonts.gstatic.com/*",
