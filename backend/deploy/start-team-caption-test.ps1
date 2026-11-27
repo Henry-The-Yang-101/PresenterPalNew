@@ -32,12 +32,23 @@ function Invoke-Git {
 }
 
 function Wait-ForRelay($uri, $process) {
+    $hostname = ([uri]$uri).DnsSafeHost
     for ($attempt = 0; $attempt -lt 25; $attempt++) {
         if ($process.HasExited) { throw "Process stopped. Logs are in $stateDir" }
         try {
             $response = Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 3
             if ($response.Content.Trim() -eq 'Presenter Pal Backend is Running!') { return }
-        } catch { }
+        } catch {
+            # A newly created hostname can be visible publicly before the host's DNS cache updates.
+            if ($hostname.EndsWith('.trycloudflare.com')) {
+                $address = Resolve-DnsName $hostname -Server 1.1.1.1 -Type A -DnsOnly -QuickTimeout -ErrorAction SilentlyContinue |
+                    Where-Object Type -eq 'A' | Select-Object -First 1 -ExpandProperty IPAddress
+                if ($address) {
+                    $body = curl.exe --silent --fail --max-time 4 --resolve ("${hostname}:443:$address") $uri
+                    if ($LASTEXITCODE -eq 0 -and $body -eq 'Presenter Pal Backend is Running!') { return }
+                }
+            }
+        }
         Start-Sleep -Seconds 1
     }
     throw "Relay did not respond at $uri. Logs are in $stateDir"
