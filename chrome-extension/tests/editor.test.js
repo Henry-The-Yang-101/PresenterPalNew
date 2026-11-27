@@ -8,7 +8,7 @@ test('editor progress stays quiet until Present, iframe shortcut gates, and visu
   class Element {
     constructor(){this.style={};this.dataset={};this.children=[];this.isConnected=true;}
     append(...children){this.children.push(...children);}
-    setAttribute(){} focus(){} remove(){this.isConnected=false;}
+    setAttribute(){} removeAttribute(){} focus(){} remove(){this.isConnected=false;}
     closest(){return null;}
     querySelector(){return this.children.flatMap(c=>c.children?.length?c.children:[c]).find(c=>c.dataset?.message);}
     dispatchEvent(e){dispatched.push(e.type);}
@@ -35,23 +35,30 @@ test('editor progress stays quiet until Present, iframe shortcut gates, and visu
   await new Promise(r=>setImmediate(r));await editor.scan(true);
   assert.equal(prevented,true);assert.equal(overlays.length,1);assert.equal(dispatched.length,0);
   const request=messages.find(m=>m.type==='editor.present');assert.ok(request);
-  const card=overlays[0].children[0], progress=card.children[1], error=card.children[2];
+  const card=overlays[0].children[0], count=card.children[1], error=card.children[2];
   const [retry,cancel]=card.children[3].children;
-  assert.equal(progress.hidden,false);assert.equal(error.hidden,true);assert.equal(retry.hidden,true);
+  const [countLabel,bar]=count.children, fill=bar.children[0];
+  const indeterminate=()=>bar.className.includes('presenter-pal-sync-bar-indeterminate');
+  // The bar is on screen from the first frame, moving until a slide count arrives.
+  assert.equal(count.hidden,false);assert.equal(indeterminate(),true);assert.equal(countLabel.textContent,'Preparing slides…');
+  assert.equal(error.hidden,true);assert.equal(retry.hidden,true);
   editor.handle({type:'editor.progress',requestId:request.requestId,waiting:true,text:'Google is limiting slide exports. Retrying in 29 seconds…'});
-  assert.equal(progress.hidden,false);assert.equal(error.hidden,false);assert.match(error.textContent,/29 seconds/);
-  assert.equal(retry.hidden,true);assert.equal(error.className,'presenter-pal-sync-status');
-  editor.handle({type:'editor.progress',requestId:request.requestId,text:'Preparing slide 2…'});
-  assert.equal(error.hidden,true);
+  assert.equal(count.hidden,false);assert.equal(indeterminate(),true);assert.match(countLabel.textContent,/29 seconds/);
+  assert.equal(error.hidden,true);assert.equal(retry.hidden,true);
+  editor.handle({type:'editor.progress',requestId:request.requestId,text:'Preparing slide 2 of 4…',progress:{done:1,total:4}});
+  assert.equal(error.hidden,true);assert.equal(count.hidden,false);assert.equal(indeterminate(),false);
+  assert.equal(countLabel.textContent,'Preparing slide 2 of 4…');assert.equal(fill.style.width,'25%');
+  editor.handle({type:'editor.progress',requestId:request.requestId,text:'Verifying the saved deck before starting…'});
+  assert.equal(count.hidden,false);assert.equal(indeterminate(),true);assert.equal(fill.style.width,'');
   editor.handle({type:'editor.progress',requestId:'stale',failed:true,text:'Old failure'});
   assert.equal(error.hidden,true);
   editor.handle({type:'editor.progress',requestId:request.requestId,failed:true,text:'Static preview unavailable: external resource.'});
-  assert.equal(progress.hidden,true);assert.equal(error.hidden,false);assert.match(error.textContent,/external resource/);
+  assert.equal(count.hidden,true);assert.equal(error.hidden,false);assert.match(error.textContent,/external resource/);
   assert.equal(retry.hidden,false);assert.equal(dispatched.length,0);
   retry.onclick();await new Promise(r=>setImmediate(r));await editor.scan(true);
   const retried=messages.filter(m=>m.type==='editor.present').at(-1);
   assert.notEqual(retried.requestId,request.requestId);
-  assert.equal(progress.hidden,false);assert.equal(error.hidden,true);assert.equal(retry.hidden,true);
+  assert.equal(count.hidden,false);assert.equal(indeterminate(),true);assert.equal(error.hidden,true);assert.equal(retry.hidden,true);
   editor.handle({type:'editor.release',requestId:request.requestId});assert.equal(dispatched.length,0);
   editor.handle({type:'editor.release',requestId:'stale'});assert.equal(dispatched.length,0);
   editor.handle({type:'editor.release',requestId:retried.requestId});assert.deepEqual(dispatched,['mousedown','mouseup','click']);
