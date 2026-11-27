@@ -109,9 +109,12 @@ function getDeck(tabId, deckId) {
     },
     render: slideId => askEditor(tabId, { type: 'preview.request', deckId, slideId, slideIds: [...deck.order], revision: deck.serverRevision }),
     invalidate: () => invalidatePreviews(tabId),
-    notify: (text, requestId, status = 'progress') => {
-      if (connections.get(tabId)?.state.previewStatus !== text) connections.get(tabId)?.update({ previewStatus:text });
-      try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text, failed:status === 'error', waiting:status === 'waiting' }); } catch {}
+    notify: (text, requestId, status = 'progress', progress = null) => {
+      const state = connections.get(tabId)?.state;
+      if (state && (state.previewStatus !== text || state.previewProgress?.done !== progress?.done || state.previewProgress?.total !== progress?.total)) {
+        connections.get(tabId).update({ previewStatus:text, previewProgress:progress });
+      }
+      try { editors.get(tabId)?.postMessage({ type:'editor.progress', requestId, text, progress, failed:status === 'error', waiting:status === 'waiting' }); } catch {}
     },
     release: (requestId, generation) => {
       try { editors.get(tabId)?.postMessage({ type:'editor.confirm', requestId, generation }); } catch {}

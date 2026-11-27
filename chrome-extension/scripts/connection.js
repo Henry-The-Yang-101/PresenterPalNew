@@ -275,6 +275,6 @@ export class PresenterConnection {
     this.capabilities = [];
     this.retry = 0;
     this.reconnectUntil = 0;
-    this.update({ preview: null, previewStatus: "", presentationSupported: false, status: error ? "ended" : "idle", approved: false, peerConnected: false, requests: [], error });
+    this.update({ preview: null, previewStatus: "", previewProgress: null, presentationSupported: false, status: error ? "ended" : "idle", approved: false, peerConnected: false, requests: [], error });
   }
 }
