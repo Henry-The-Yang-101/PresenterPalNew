@@ -2,16 +2,25 @@
 
 ## Team setup
 
-The app and extension already point to the shared relay. One maintainer needs to
-[deploy the captions-capable backend](../backend/deploy/README.md) before the team
-can test through that relay. Deploying restarts the relay and clears current
-pairings.
+The laptop host starts the team test relay from the `phone-captions` checkout:
 
-On a Mac, switch to `phone-captions`, reload the unpacked extension from this
+```powershell
+.\backend\deploy\start-team-caption-test.ps1
+```
+
+This builds the backend, starts a separate loopback service and a temporary
+HTTPS tunnel, then publishes the tunnel address on `phone-captions`. Keep the
+host laptop awake while teammates test. The URL is public while the tunnel
+runs, so use it for test presentations. Stop both processes with the same
+command plus `-Stop`. A restart gives the branch a new address, so testers need
+to pull before their next run.
+
+On a Mac, switch to the latest `phone-captions`, reload the unpacked extension from this
 checkout, and refresh the Slides tab. Open the existing `iosApp.xcodeproj` in
 Xcode and run the app once on a physical iPhone that supports Apple's
-SpeechTranscriber. Use an iOS 26 or newer SDK. No backend URL changes are needed
-for the shared relay.
+SpeechTranscriber. Use an iOS 26 or newer SDK. The branch already supplies the
+test URL. Pair again with the code from that extension. To return to regular
+use, switch back to `main`, reload the extension, and run the main app in Xcode.
 
 For a private test, point both clients to the same development HTTPS endpoint.
 Update the extension's host permission in `manifest.json` for the development

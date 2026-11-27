@@ -97,7 +97,7 @@ test("creates leading-zero code and authenticates before ready without exposing 
   assert.equal(h.requests.length, 1);
   assert.equal(h.connection.snapshot().code, "0042");
   const socket = h.sockets[0];
-  assert.equal(socket.url, "wss://presenter-pal.duckdns.org/v1/ws");
+  assert.equal(socket.url, `${BACKEND_URL.replace("https:", "wss:")}/v1/ws`);
   socket.open();
   assert.deepEqual(socket.sent[0], { v: 1, type: "authenticate", payload: { token: "secret" } });
   assert.equal(h.connection.state.status, "connecting");
