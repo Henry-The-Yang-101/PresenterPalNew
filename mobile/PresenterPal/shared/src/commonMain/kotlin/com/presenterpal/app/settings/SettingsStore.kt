@@ -14,6 +14,9 @@ data class LaserSettings(
     val penSelected: Boolean = false,
 )
 
+/** One-time walkthroughs shown the first time a tool can be used. */
+enum class Tutorial { LASER, PEN }
+
 data class SavedLayoutSettings(
     val selectedLayoutId: String? = null,
     val assignments: Map<String, List<String?>> = emptyMap(),
@@ -24,11 +27,13 @@ data class AppSettings(
     val laser: LaserSettings = LaserSettings(),
     val speakerNotesScale: Map<WidgetSize, Float> = emptyMap(),
     val hideVolumeNavigationTip: Boolean = false,
+    val seenTutorials: Set<Tutorial> = emptySet(),
 )
 
 interface SettingsStore {
     fun load(): AppSettings
     fun saveHideVolumeNavigationTip(hidden: Boolean)
+    fun saveTutorialSeen(tutorial: Tutorial, seen: Boolean)
     fun saveSelectedLayout(layoutId: String?)
     fun saveSlotAssignment(layoutId: String, slotIndex: Int, widgetId: String?)
     fun clearLayoutSlots(layoutId: String)
@@ -42,6 +47,10 @@ internal class MemorySettingsStore(private var data: AppSettings = AppSettings()
 
     override fun saveHideVolumeNavigationTip(hidden: Boolean) {
         data = data.copy(hideVolumeNavigationTip = hidden)
+    }
+
+    override fun saveTutorialSeen(tutorial: Tutorial, seen: Boolean) {
+        data = data.copy(seenTutorials = if (seen) data.seenTutorials + tutorial else data.seenTutorials - tutorial)
     }
 
     override fun saveSelectedLayout(layoutId: String?) {
