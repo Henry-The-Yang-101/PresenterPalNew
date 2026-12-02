@@ -120,12 +120,12 @@ object LaserPointerWidget : PresenterWidget {
                     var drew by remember { mutableStateOf(false) }
                     CoachMarkHost(
                         active = penTips,
-                        steps = penTutorial(drew, penTarget?.colorSupported == true),
+                        steps = penTutorial(drew, penTarget?.colorSupported == true, size),
                         onFinish = { settings.markTutorialSeen(Tutorial.PEN) },
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         CompositionLocalProvider(LocalPenControls provides pen.copy(target = penTarget)) {
-                            PenWidget(modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) },
+                            PenWidget(size, modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) },
                                 color = penColor, onColorChange = { penColor = it; settings.setPenColor(it) }, modifier = Modifier.fillMaxSize(),
                                 unavailableLabel = if (pointer.enabled && session.penOwner !== instance) "Tap Pen to use here" else null,
                                 onStroke = { drew = true })
@@ -170,13 +170,15 @@ internal fun laserTutorial(laserOn: Boolean, size: WidgetSize) = listOf(
     CoachStep("Switch to Pen to draw on your slides.", target = "pointer-mode"),
 )
 
-internal fun penTutorial(drew: Boolean, colorSupported: Boolean) = listOf(
+internal fun penTutorial(drew: Boolean, colorSupported: Boolean, size: WidgetSize) = listOfNotNull(
     CoachStep("Aim your phone at the screen, then press and hold here to draw. Let go to lift the pen.",
         target = "pen-pad", done = drew),
     CoachStep("If the pen drifts, aim at the middle of the screen and tap here to recenter it.",
         target = "pen-recenter"),
-    CoachStep("Undo removes your last stroke and the eraser clears them all." +
-        if (colorSupported) " The palette changes the pen color." else "", target = "pen-tools"),
+    CoachStep("Undo removes your last stroke and the eraser clears them all.", target = "pen-tools"),
+    if (!colorSupported) null
+    else CoachStep(if (size == WidgetSize.FULL) "Pick a color for the pen here." else "Tap here to change the pen color.",
+        target = "pen-color"),
     CoachStep("Switch back to Laser here.", target = "pointer-mode"),
 )
 
