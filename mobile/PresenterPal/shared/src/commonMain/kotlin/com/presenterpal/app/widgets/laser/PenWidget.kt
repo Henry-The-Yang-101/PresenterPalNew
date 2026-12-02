@@ -61,6 +61,7 @@ internal fun PenWidget(
     onColorChange: (FlashlightColor) -> Unit,
     modifier: Modifier = Modifier,
     unavailableLabel: String? = null,
+    onStroke: () -> Unit = {},
 ) {
     val feedback = LocalPresenterFeedback.current
     val pen = LocalPenControls.current
@@ -103,6 +104,7 @@ internal fun PenWidget(
             val stroke = Uuid.random().toString()
             feedback.haptic()
             strokeId = stroke
+            onStroke()
             try {
                 waitForUpOrCancellation()?.consume()
             } finally {
@@ -114,8 +116,8 @@ internal fun PenWidget(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             modeSwitch()
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RoundIconButton("Recalibrate", enabled = target != null, cue = HapticCue.Success, onClick = {
+            Row(Modifier.coachTarget("pen-tools"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RoundIconButton("Recalibrate", modifier = Modifier.coachTarget("pen-recenter"), enabled = target != null, cue = HapticCue.Success, onClick = {
                     strokeId = null
                     tracker.recenter(reading())
                     throttle.reset()
@@ -144,7 +146,7 @@ internal fun PenWidget(
             writing -> "Drawing"
             else -> "Hold to draw"
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().coachTarget("pen-pad")) {
             Column(
                 Modifier.fillMaxSize()
                     .then(pressToDraw)

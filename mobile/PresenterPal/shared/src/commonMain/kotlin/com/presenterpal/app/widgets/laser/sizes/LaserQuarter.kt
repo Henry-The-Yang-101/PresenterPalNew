@@ -34,6 +34,7 @@ import com.presenterpal.app.widgets.laser.FlashlightState
 import com.presenterpal.app.widgets.laser.PaletteButton
 import com.presenterpal.app.ui.PresenterInk
 import com.presenterpal.app.widgets.laser.flashlightToggle
+import com.presenterpal.app.widgets.laser.coachTarget
 import com.presenterpal.app.widgets.laser.sizePercent
 
 /** Quarter slot: a sideways flashlight (drag it to size the dot) and a palette button; the picker is compact to fit the short slot. */
@@ -55,7 +56,7 @@ fun LaserQuarter(state: FlashlightState, modifier: Modifier = Modifier, enabled:
                 state.color.color,
                 state.level,
                 horizontal = true,
-                Modifier.fillMaxHeight(0.5f),
+                Modifier.fillMaxHeight(0.5f).coachTarget("laser-flashlight"),
                 onLevelChange = state::updateLevel,
                 onDraggingChange = { dragging = it },
             )
@@ -66,7 +67,7 @@ fun LaserQuarter(state: FlashlightState, modifier: Modifier = Modifier, enabled:
         }
 
         AnimatedVisibility(!pickerOpen, Modifier.align(Alignment.TopEnd), enter = fadeIn(), exit = fadeOut()) {
-            PaletteButton({ pickerOpen = true }, Modifier.padding(12.dp))
+            PaletteButton({ pickerOpen = true }, Modifier.padding(12.dp).coachTarget("laser-color"))
         }
 
         AnimatedVisibility(

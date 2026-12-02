@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Crosshair
 import com.composables.icons.lucide.Lucide
 import com.presenterpal.app.settings.LocalSettings
+import com.presenterpal.app.settings.Tutorial
+import com.presenterpal.app.widgets.core.LocalPresentationInteraction
 import com.presenterpal.app.ui.AccentRed
 import com.presenterpal.app.widgets.core.LocalPointerControls
 import com.presenterpal.app.widgets.core.PresenterWidget
@@ -85,10 +87,18 @@ object LaserPointerWidget : PresenterWidget {
         LaunchedEffect(penSelected, pointer.enabled) {
             if (penSelected && pointer.enabled) session.pen(instance, true)
         }
+        // A tip only helps once the tool works, and never on top of another prompt such as the volume-button tip.
+        val tipsReady = settings.loaded && pointer.enabled && LocalPresentationInteraction.current
+        val penTarget = LocalPenControls.current.target.takeIf { session.penOwner === instance }
+        val laserTips = tipsReady && !penSelected && Tutorial.LASER !in settings.current.seenTutorials
+        val penTips = tipsReady && penSelected && penTarget != null && Tutorial.PEN !in settings.current.seenTutorials
         val thumbPosition by animateFloatAsState(if (penSelected) 1f else 0f, tween(160), label = "Pointer mode")
         val selectMode: (Boolean) -> Unit = { pen ->
             if (pen != penSelected || (pen && session.penOwner !== instance)) {
                 feedback.haptic(HapticCue.Selection)
+                // Leaving a mode mid-walkthrough ends it; it would otherwise restart from the top next time.
+                if (laserTips) settings.markTutorialSeen(Tutorial.LASER)
+                if (penTips) settings.markTutorialSeen(Tutorial.PEN)
                 state.isOn = false
                 session.release(instance)
                 penSelected = pen
@@ -107,12 +117,26 @@ object LaserPointerWidget : PresenterWidget {
             Box(modifier.graphicsLayer { this.alpha = alpha.value }) {
                 if (penSelected) {
                     val pen = LocalPenControls.current
-                    CompositionLocalProvider(LocalPenControls provides if (session.penOwner === instance) pen else pen.copy(target = null)) {
-                        PenWidget(modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) },
-                            color = penColor, onColorChange = { penColor = it; settings.setPenColor(it) }, modifier = Modifier.fillMaxSize(),
-                            unavailableLabel = if (pointer.enabled && session.penOwner !== instance) "Tap Pen to use here" else null)
+                    var drew by remember { mutableStateOf(false) }
+                    CoachMarkHost(
+                        active = penTips,
+                        steps = penTutorial(drew, penTarget?.colorSupported == true),
+                        onFinish = { settings.markTutorialSeen(Tutorial.PEN) },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        CompositionLocalProvider(LocalPenControls provides pen.copy(target = penTarget)) {
+                            PenWidget(modeSwitch = { PointerModeSwitch(true, thumbPosition, selectMode) },
+                                color = penColor, onColorChange = { penColor = it; settings.setPenColor(it) }, modifier = Modifier.fillMaxSize(),
+                                unavailableLabel = if (pointer.enabled && session.penOwner !== instance) "Tap Pen to use here" else null,
+                                onStroke = { drew = true })
+                        }
                     }
-                } else {
+                } else CoachMarkHost(
+                    active = laserTips,
+                    steps = laserTutorial(state.isOn, size),
+                    onFinish = { settings.markTutorialSeen(Tutorial.LASER) },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
                     val orientation = rememberOrientation(state.isOn && pointer.enabled)
                     if (session.laserOwner === instance) PointerBroadcast(state, orientation)
                     Column(Modifier.fillMaxSize()) {
@@ -135,6 +159,26 @@ object LaserPointerWidget : PresenterWidget {
     }
 
 }
+
+internal fun laserTutorial(laserOn: Boolean, size: WidgetSize) = listOf(
+    CoachStep("Aim your phone at the middle of the screen, then tap the flashlight to turn the laser on.",
+        target = "laser-flashlight", done = laserOn),
+    CoachStep("Move your phone to move the dot. Drag along the flashlight to change the dot's size.",
+        target = "laser-flashlight"),
+    CoachStep(if (size == WidgetSize.FULL) "Pick a color for the dot here." else "Tap here to change the dot's color.",
+        target = "laser-color"),
+    CoachStep("Switch to Pen to draw on your slides.", target = "pointer-mode"),
+)
+
+internal fun penTutorial(drew: Boolean, colorSupported: Boolean) = listOf(
+    CoachStep("Aim your phone at the screen, then press and hold here to draw. Let go to lift the pen.",
+        target = "pen-pad", done = drew),
+    CoachStep("If the pen drifts, aim at the middle of the screen and tap here to recenter it.",
+        target = "pen-recenter"),
+    CoachStep("Undo removes your last stroke and the eraser clears them all." +
+        if (colorSupported) " The palette changes the pen color." else "", target = "pen-tools"),
+    CoachStep("Switch back to Laser here.", target = "pointer-mode"),
+)
 
 /**
  * Moves the dot on the desktop with the phone while the flashlight is on. Wherever the phone points when the

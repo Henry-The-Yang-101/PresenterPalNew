@@ -51,7 +51,7 @@ internal fun PointerModeSwitch(penSelected: Boolean, thumbPosition: Float, onSel
     val segment = 66.dp
     val inset = 3.dp
     Box(
-        Modifier.width(segment * 2 + inset * 2).height(44.dp).clip(CircleShape)
+        Modifier.coachTarget("pointer-mode").width(segment * 2 + inset * 2).height(44.dp).clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
             .padding(inset),
