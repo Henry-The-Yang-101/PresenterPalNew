@@ -43,6 +43,7 @@ import com.composables.icons.lucide.RotateCcw
 import com.presenterpal.app.ui.*
 import com.presenterpal.app.widgets.core.LocalPenControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
+import com.presenterpal.app.widgets.core.WidgetSize
 import com.presenterpal.app.widgets.laser.orientation.rememberOrientation
 import com.presenterpal.app.widgets.laser.pointer.AngularSpan
 import com.presenterpal.app.widgets.laser.pointer.PointerPosition
@@ -56,11 +57,13 @@ private val PenSpan = AngularSpan(yaw = 50.0, pitch = 30.0)
 
 @Composable
 internal fun PenWidget(
+    size: WidgetSize,
     modeSwitch: @Composable () -> Unit,
     color: FlashlightColor,
     onColorChange: (FlashlightColor) -> Unit,
     modifier: Modifier = Modifier,
     unavailableLabel: String? = null,
+    onStroke: () -> Unit = {},
 ) {
     val feedback = LocalPresenterFeedback.current
     val pen = LocalPenControls.current
@@ -72,6 +75,10 @@ internal fun PenWidget(
     val throttle = remember(target) { PointerThrottle(keepAliveMillis = PointerRepeatMillis) }
     var strokeId by remember(target) { mutableStateOf<String?>(null) }
     var pickerOpen by remember(target) { mutableStateOf(false) }
+    // Like the laser: the full slot has room to keep the swatches out; smaller slots open them from a button.
+    val colorSupported = target?.colorSupported == true
+    val inlineColors = colorSupported && size == WidgetSize.FULL
+    LaunchedEffect(inlineColors) { if (inlineColors) pickerOpen = false }
     PresenterBackHandler(pickerOpen) { feedback.haptic(); pickerOpen = false }
     fun reading() = orientation.value?.takeIf { it.yaw.isFinite() && it.pitch.isFinite() }
 
@@ -103,6 +110,7 @@ internal fun PenWidget(
             val stroke = Uuid.random().toString()
             feedback.haptic()
             strokeId = stroke
+            onStroke()
             try {
                 waitForUpOrCancellation()?.consume()
             } finally {
@@ -114,8 +122,8 @@ internal fun PenWidget(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             modeSwitch()
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RoundIconButton("Recalibrate", enabled = target != null, cue = HapticCue.Success, onClick = {
+            Row(Modifier.coachTarget("pen-tools"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RoundIconButton("Recalibrate", modifier = Modifier.coachTarget("pen-recenter"), enabled = target != null, cue = HapticCue.Success, onClick = {
                     strokeId = null
                     tracker.recenter(reading())
                     throttle.reset()
@@ -129,8 +137,8 @@ internal fun PenWidget(
                     strokeId = null
                     target?.let(pen.undo)
                 }) { Icon(Lucide.RotateCcw, null, Modifier.size(22.dp), tint = PresenterInk) }
-                if (target?.colorSupported == true) {
-                    RoundIconButton("Choose pen color", onClick = {
+                if (colorSupported && !inlineColors) {
+                    RoundIconButton("Choose pen color", modifier = Modifier.coachTarget("pen-color"), onClick = {
                         strokeId = null
                         pickerOpen = !pickerOpen
                     }) { Icon(Lucide.Palette, null, Modifier.size(22.dp), tint = PresenterInk) }
@@ -144,7 +152,7 @@ internal fun PenWidget(
             writing -> "Drawing"
             else -> "Hold to draw"
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().coachTarget("pen-pad")) {
             Column(
                 Modifier.fillMaxSize()
                     .then(pressToDraw)
@@ -166,6 +174,10 @@ internal fun PenWidget(
                 ColorPickerOverlay(penColor, { onColorChange(it); pickerOpen = false }, { pickerOpen = false },
                     Modifier.fillMaxSize(), swatchDiameter = 48.dp, contentTopInset = 24.dp)
             }
+        }
+        if (inlineColors) {
+            ColorSwatchRow(penColor, onColorChange,
+                Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 8.dp).coachTarget("pen-color"))
         }
     }
 }

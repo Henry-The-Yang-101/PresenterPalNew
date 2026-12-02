@@ -35,6 +35,7 @@ class SettingsController(
 ) {
     private sealed interface DirtyKey {
         data object VolumeNavigationTip : DirtyKey
+        data class TutorialSeen(val tutorial: Tutorial) : DirtyKey
         data object SelectedLayout : DirtyKey
         data class ClearLayout(val layoutId: String) : DirtyKey
         data class Slot(val layoutId: String, val slotIndex: Int) : DirtyKey
@@ -44,6 +45,7 @@ class SettingsController(
 
     private sealed interface SaveOp {
         data class VolumeNavigationTip(val hidden: Boolean) : SaveOp
+        data class TutorialSeen(val tutorial: Tutorial, val seen: Boolean) : SaveOp
         data class SelectedLayout(val layoutId: String?) : SaveOp
         data class SlotAssignment(val layoutId: String, val slotIndex: Int, val widgetId: String?) : SaveOp
         data class ClearLayout(val layoutId: String) : SaveOp
@@ -73,6 +75,9 @@ class SettingsController(
 
     @Volatile
     private var volumeTipMutatedBeforeLoad = false
+
+    @Volatile
+    private var tutorialsMutatedBeforeLoad = false
 
     var loaded by mutableStateOf(false)
         private set
@@ -108,6 +113,23 @@ class SettingsController(
         volumeTipMutatedBeforeLoad = true
         current = current.copy(hideVolumeNavigationTip = true)
         enqueue(SaveOp.VolumeNavigationTip(true))
+    }
+
+    fun markTutorialSeen(tutorial: Tutorial) {
+        if (closed || tutorial in current.seenTutorials) return
+        tutorialsMutatedBeforeLoad = true
+        current = current.copy(seenTutorials = current.seenTutorials + tutorial)
+        enqueue(SaveOp.TutorialSeen(tutorial, true))
+    }
+
+    /** Brings back every one-time tip: the laser and pen walkthroughs and the volume-button hint. */
+    fun resetTips() {
+        if (closed) return
+        tutorialsMutatedBeforeLoad = true
+        volumeTipMutatedBeforeLoad = true
+        current = current.copy(seenTutorials = emptySet(), hideVolumeNavigationTip = false)
+        Tutorial.entries.forEach { enqueue(SaveOp.TutorialSeen(it, false)) }
+        enqueue(SaveOp.VolumeNavigationTip(false))
     }
 
     fun selectLayout(layoutId: String) {
@@ -204,6 +226,8 @@ class SettingsController(
                     speakerNotesScale = loadedSettings.speakerNotesScale + current.speakerNotesScale,
                     hideVolumeNavigationTip = if (volumeTipMutatedBeforeLoad) current.hideVolumeNavigationTip
                         else loadedSettings.hideVolumeNavigationTip,
+                    seenTutorials = if (tutorialsMutatedBeforeLoad) current.seenTutorials
+                        else loadedSettings.seenTutorials,
                 )
                 loaded = true
             }
@@ -223,6 +247,8 @@ class SettingsController(
         when (op) {
             is SaveOp.VolumeNavigationTip ->
                 pending[DirtyKey.VolumeNavigationTip] = { store.saveHideVolumeNavigationTip(op.hidden) }
+            is SaveOp.TutorialSeen ->
+                pending[DirtyKey.TutorialSeen(op.tutorial)] = { store.saveTutorialSeen(op.tutorial, op.seen) }
             is SaveOp.SelectedLayout ->
                 pending[DirtyKey.SelectedLayout] = { store.saveSelectedLayout(op.layoutId) }
             is SaveOp.ClearLayout -> {

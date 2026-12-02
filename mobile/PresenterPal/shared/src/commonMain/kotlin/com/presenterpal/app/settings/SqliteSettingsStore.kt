@@ -17,6 +17,8 @@ private const val KeyLaserDotLevel = "laser_dot_level"
 private const val KeyPenColor = "pen_color"
 private const val KeyPenSelected = "pen_selected"
 
+private fun tutorialKey(tutorial: Tutorial) = "tutorial_seen_${tutorial.name.lowercase()}"
+
 /** Local SQLite backing for layout selection, widget slots, laser/pen preferences, and speaker notes scale. */
 class SqliteSettingsStore(
     private val path: String,
@@ -57,11 +59,16 @@ class SqliteSettingsStore(
             laser = laser,
             speakerNotesScale = readSpeakerNotesScales(db),
             hideVolumeNavigationTip = settings[KeyHideVolumeNavigationTip] == "true",
+            seenTutorials = Tutorial.entries.filterTo(mutableSetOf()) { settings[tutorialKey(it)] == "true" },
         )
     }
 
     override fun saveHideVolumeNavigationTip(hidden: Boolean) {
         upsertSetting(openConnection(), KeyHideVolumeNavigationTip, hidden.toString())
+    }
+
+    override fun saveTutorialSeen(tutorial: Tutorial, seen: Boolean) {
+        upsertSetting(openConnection(), tutorialKey(tutorial), seen.toString())
     }
 
     override fun saveSelectedLayout(layoutId: String?) {

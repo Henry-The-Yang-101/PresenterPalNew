@@ -151,6 +151,13 @@ fun PresentationWorkspace(
                                 enabled = canClear, onClick = { feedback.haptic(); menuOpen = false; clearConfirmation = true })
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
+                        DropdownMenuItem(text = { Text("Show tips again", color = PresenterInk) },
+                            leadingIcon = { Icon(Lucide.Lightbulb, null, tint = MutedInk) },
+                            onClick = {
+                                menuOpen = false
+                                settings.resetTips()
+                                feedback.show("Tips will show again", ToastKind.Success, cue = HapticCue.Success)
+                            })
                         DropdownMenuItem(text = { Text("End session", color = if (canEndSession) PresenterInk else MutedInk) },
                             leadingIcon = { Icon(Lucide.LogOut, null, tint = MutedInk) }, enabled = canEndSession,
                             onClick = { feedback.haptic(HapticCue.Warning); menuOpen = false; onEndSession() })
