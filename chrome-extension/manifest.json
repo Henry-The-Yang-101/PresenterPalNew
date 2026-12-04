@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Presenter Pal",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "minimum_chrome_version": "116",
   "description": "Control presentations from your phone.",
   "action": {
