@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -18,7 +19,7 @@ import kotlinx.coroutines.delay
 
 enum class HapticCue { Light, Selection, Success, Warning }
 enum class ToastKind { Next, Previous, Success, Info, Warning }
-data class PresenterToast(val id: Long, val text: String, val kind: ToastKind)
+data class PresenterToast(val id: Long, val text: String, val kind: ToastKind, val repeated: Boolean)
 
 /** Repeated actions replace the message and refresh its lifetime, never queue behind it. */
 @Stable
@@ -32,7 +33,8 @@ class PresenterFeedback(private val haptics: (HapticCue) -> Unit = {}) {
     fun haptic(cue: HapticCue = HapticCue.Light) = haptics(cue)
     fun show(text: String, kind: ToastKind = ToastKind.Info, cue: HapticCue? = HapticCue.Light) {
         cue?.let(::haptic)
-        toast = PresenterToast(++sequence, text, kind)
+        val repeated = toastVisible && toast?.text == text && toast?.kind == kind
+        toast = PresenterToast(++sequence, text, kind, repeated)
         toastVisible = true
     }
     fun dismiss(id: Long) { if (toast?.id == id) toastVisible = false }
@@ -49,6 +51,21 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
 fun PresenterToastHost(feedback: PresenterFeedback, modifier: Modifier = Modifier) {
     val toast = feedback.toast
     val reduceMotion = LocalReducedMotion.current
+    val bounce = remember { Animatable(0f) }
+    val opacity = remember { Animatable(1f) }
+    LaunchedEffect(toast?.id, feedback.toastVisible, reduceMotion) {
+        if (toast?.repeated == true && feedback.toastVisible && !reduceMotion) {
+            opacity.snapTo(1f)
+            // A fresh downward impulse from the current position also works mid-bounce.
+            bounce.animateTo(0f, spring(dampingRatio = .72f, stiffness = 240f), initialVelocity = 180f)
+        } else {
+            bounce.snapTo(0f)
+            if (toast?.repeated == true && feedback.toastVisible) {
+                opacity.animateTo(.8f, tween(70))
+                opacity.animateTo(1f, tween(110))
+            } else opacity.snapTo(1f)
+        }
+    }
     LaunchedEffect(toast?.id, feedback.toastVisible) {
         if (toast != null && feedback.toastVisible) {
             delay(if (toast.kind == ToastKind.Warning) 4000L else 1500L)
@@ -57,7 +74,10 @@ fun PresenterToastHost(feedback: PresenterFeedback, modifier: Modifier = Modifie
     }
     AnimatedVisibility(
         visible = feedback.toastVisible,
-        modifier = modifier.zIndex(10f).statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp),
+        modifier = modifier.zIndex(10f).graphicsLayer {
+            translationY = bounce.value.dp.toPx()
+            alpha = opacity.value
+        }.statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp),
         enter = if (reduceMotion) fadeIn(tween(80)) else
             slideInVertically(spring(dampingRatio = .68f, stiffness = 850f)) { -it * 2 } + fadeIn(tween(90)),
         exit = fadeOut(tween(100)) + if (reduceMotion) ExitTransition.None else slideOutVertically(tween(140)) { -it * 2 },

@@ -3,6 +3,22 @@ package com.presenterpal.app.ui
 import kotlin.test.*
 
 class PresenterFeedbackTest {
+    @Test fun onlyMatchingVisibleToastsRepeat() {
+        val feedback = PresenterFeedback()
+        fun show(kind: ToastKind = ToastKind.Next) {
+            feedback.show("Next slide", kind)
+        }
+        show()
+        assertFalse(feedback.toast!!.repeated)
+        show()
+        assertTrue(feedback.toast!!.repeated)
+        show(ToastKind.Info)
+        assertFalse(feedback.toast!!.repeated)
+        feedback.clear()
+        show(ToastKind.Info)
+        assertFalse(feedback.toast!!.repeated)
+    }
+
     @Test fun rapidMessagesReplaceAndAnOldTimeoutCannotDismissTheReplacement() {
         val cues = mutableListOf<HapticCue>()
         val feedback = PresenterFeedback(cues::add)
