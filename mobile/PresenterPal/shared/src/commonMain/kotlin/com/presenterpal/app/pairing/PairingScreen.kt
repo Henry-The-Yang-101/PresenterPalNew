@@ -146,7 +146,7 @@ fun PairingGate(model: PairingViewModel, volumeButtons: VolumeButtonSource) {
             }
         }
     } else {
-        PairingScreen(state, onPair = { controller.pair(it, "Presenter Pal · ${getPlatform().name}") },
+        PairingScreen(state, onPair = { controller.pair(it, getPlatform().deviceLabel.filterNot(Char::isISOControl).trim().take(80).ifEmpty { "Phone" }) },
             onCancel = controller::leave, onRetry = controller::reconnect, onForget = controller::forgetLocally)
     }
 

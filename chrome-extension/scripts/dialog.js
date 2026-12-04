@@ -128,7 +128,7 @@ export function openPresenterPalDialog(trigger) {
     status.textContent = state.status === "creating" ? "Creating your pairing code…"
       : state.status === "connecting" ? "Authenticating desktop connection…"
       : state.status === "reconnecting" ? "Reconnecting to Presenter Pal…"
-      : ready && state.approved ? (state.peerConnected ? "" : "Phone approved · waiting for phone connection")
+      : ready && state.approved ? (state.peerConnected ? `Connected to ${state.phoneLabel || "your phone"}` : "Phone approved · waiting for phone connection")
       : ready ? "Ready to pair" : "Pair your phone";
     status.hidden = !status.textContent;
     code.hidden = !ready || state.approved;

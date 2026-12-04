@@ -3,6 +3,7 @@ package com.presenterpal.app
 import platform.UIKit.UIDevice
 
 class IOSPlatform: Platform {
+    override val deviceLabel = UIDevice.currentDevice.name
     override val name: String = UIDevice.currentDevice.systemName() + " " + UIDevice.currentDevice.systemVersion
 }
 

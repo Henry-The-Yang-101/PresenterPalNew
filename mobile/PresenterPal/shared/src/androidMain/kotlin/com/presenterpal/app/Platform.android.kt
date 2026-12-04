@@ -3,6 +3,7 @@ package com.presenterpal.app
 import android.os.Build
 
 class AndroidPlatform : Platform {
+    override val deviceLabel = Build.MODEL
     override val name: String = "Android ${Build.VERSION.SDK_INT}"
 }
 

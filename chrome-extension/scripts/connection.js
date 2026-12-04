@@ -21,6 +21,7 @@ export class PresenterConnection {
   snapshot() {
     return { ...this.state, requests: this.state.requests.map(request => ({ ...request })),
       code: this.state.approved ? null : this.session?.code ?? null,
+      phoneLabel: this.state.approved ? this.session?.phoneLabel ?? null : null,
       codeExpiresAt: this.session?.codeExpiresAt ?? null };
   }
 
@@ -143,6 +144,7 @@ export class PresenterConnection {
           }
           break;
         case "pairing.approved":
+          this.session.phoneLabel = this.state.requests.find(request => request.requestId === payload.requestId)?.deviceLabel ?? this.session.phoneLabel;
           this.clearTimer("expiryTimer");
           this.expiryTimer = this.timers.setTimeout(() => this.finish("Session expired. Create a new code."),
             this.session.sessionExpiresAt - this.now());

@@ -112,6 +112,7 @@ test("pending requests require a decision; approval is driven by backend events"
   const socket = h.sockets[0]; socket.open();
   socket.event("connection.ready", { role: "desktop", state: "waiting" });
   socket.event("pairing.requested", { requestId: "request", deviceLabel: "Phone", matchingPhrase: "maple-river-cloud" });
+  socket.event("pairing.requested", { requestId: "other", deviceLabel: "Other phone" });
   await h.connection.decide("request", true);
   assert.equal(h.connection.state.approved, false);
   const request = h.requests[1];
@@ -120,6 +121,13 @@ test("pending requests require a decision; approval is driven by backend events"
   assert.deepEqual(JSON.parse(request.options.body), { approved: true });
   socket.event("pairing.approved", { requestId: "request" });
   socket.event("peer.status", { peerConnected: true });
+  assert.equal(h.connection.snapshot().phoneLabel, "Phone");
+  await h.connection.writes;
+  const restarted = harness();
+  restarted.connection.restore(h.saves.at(-1));
+  assert.equal(restarted.connection.snapshot().phoneLabel, "Phone");
+  restarted.connection.finish();
+  assert.equal(restarted.connection.snapshot().phoneLabel, null);
   assert.equal(h.connection.snapshot().code, null);
   assert.equal(h.connection.state.peerConnected, true);
   assert.deepEqual(h.connection.state.requests, []);
