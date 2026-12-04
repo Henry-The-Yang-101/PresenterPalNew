@@ -5,6 +5,7 @@ import com.presenterpal.app.events.VolumeButtonSource
 import com.presenterpal.app.ui.*
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.composables.icons.lucide.*
 
@@ -281,11 +282,11 @@ private fun PairingScreen(state: PairingState, onPair: (String) -> Unit,
             }
             if (state.hasCredential) {
                 if (waitingForApproval && state.matchingPhrase.isNotEmpty()) {
-                    PresenterPanel(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.CenterStart) {
-                        Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
+                    PresenterPanel(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
+                        Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("Matching phrase", color = colors.onSurfaceVariant, style = typography.bodySmall)
                             Text(
-                                state.matchingPhrase, Modifier.padding(top = 3.dp), color = PresenterInk,
+                                state.matchingPhrase, Modifier.padding(top = 3.dp), color = PresenterInk, textAlign = TextAlign.Center,
                                 style = typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                             )
                         }
