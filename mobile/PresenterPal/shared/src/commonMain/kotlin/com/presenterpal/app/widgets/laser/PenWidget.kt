@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Crosshair
-import com.composables.icons.lucide.Eraser
+import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
 import com.composables.icons.lucide.RotateCcw
@@ -130,7 +130,7 @@ internal fun PenWidget(
                 RoundIconButton("Erase all", enabled = target != null, cue = HapticCue.Warning, onClick = {
                     strokeId = null
                     target?.let(pen.erase)
-                }) { Icon(Lucide.Eraser, null, Modifier.size(22.dp), tint = PresenterInk) }
+                }) { Icon(Lucide.Trash2, null, Modifier.size(22.dp), tint = PresenterInk) }
                 RoundIconButton("Undo", enabled = target != null, onClick = {
                     strokeId = null
                     target?.let(pen.undo)

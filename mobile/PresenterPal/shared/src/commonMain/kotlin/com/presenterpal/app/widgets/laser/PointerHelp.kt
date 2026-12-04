@@ -51,7 +51,7 @@ internal fun PointerHelpDialog(size: WidgetSize, penColorSupported: Boolean, onD
                 Text("Pen", style = MaterialTheme.typography.titleSmall, color = PresenterInk)
                 Text("Aim your phone at the screen, then press and hold the drawing area to draw. Let go to lift the pen.")
                 Text("If the pen drifts, aim at the middle of the screen and tap the crosshair to recenter it.")
-                Text("Undo removes your last stroke and the eraser clears them all.")
+                Text("Undo removes your last stroke. Tap the trash can to clear all strokes on this slide.")
                 if (penColorSupported) Text(if (inlineColors) "Pick a color for the pen from the swatches." else "Tap the palette to change the pen color.")
                 Text("Switch back to Laser using the mode switch.")
             }
