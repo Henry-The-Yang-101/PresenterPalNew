@@ -9,6 +9,9 @@ import com.presenterpal.app.events.BindVolumeButtons
 import com.presenterpal.app.events.VolumeButtonSource
 import com.presenterpal.app.widgets.core.LocalSlideControls
 import com.presenterpal.app.widgets.core.LocalPointerControls
+import com.presenterpal.app.widgets.laser.LocalOpenPointerHelp
+import com.presenterpal.app.widgets.laser.PointerHelpDialog
+import com.presenterpal.app.widgets.core.WidgetSize
 import com.presenterpal.app.widgets.core.LocalPresentationInteraction
 import com.presenterpal.app.widgets.laser.LocalPointerSession
 import com.presenterpal.app.widgets.laser.PointerSession
@@ -106,7 +109,8 @@ fun PresentationWorkspace(
     val picker = remember { MutableTransitionState(state.choosingLayout) }
     picker.targetState = state.choosingLayout
     val workspaceAlpha by animateFloatAsState(if (state.choosingLayout) 0f else 1f, tween(180), label = "Workspace visibility")
-    val controlsActive = layout != null && !editingLayout && !picker.currentState && !picker.targetState &&
+    var pointerHelpSize by remember { mutableStateOf<WidgetSize?>(null) }
+    val controlsActive = pointerHelpSize == null && layout != null && !editingLayout && !picker.currentState && !picker.targetState &&
         editingSlot == null && !menuOpen && !clearConfirmation && !interactionBlocked
     // Keep acknowledgement through reconnects; reset it for the next slideshow.
     var volumeTipAcknowledged by rememberSaveable(presenting) { mutableStateOf(false) }
@@ -122,7 +126,8 @@ fun PresentationWorkspace(
         feedback.haptic()
         if (editingLayout) editingLayout = false else state.closePicker()
     }
-    CompositionLocalProvider(LocalSlideControls provides gatedSlides,
+    CompositionLocalProvider(LocalOpenPointerHelp provides { pointerHelpSize = it },
+        LocalSlideControls provides gatedSlides,
         LocalPointerControls provides pointer.copy(enabled = pointer.enabled && controlsActive && !showVolumeTip,
             unavailableReason = if (!controlsActive) "Controls paused while editing" else pointer.unavailableReason),
         LocalPenControls provides if (controlsActive && !showVolumeTip) pen else pen.copy(target = null),
@@ -151,12 +156,12 @@ fun PresentationWorkspace(
                                 enabled = canClear, onClick = { feedback.haptic(); menuOpen = false; clearConfirmation = true })
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
-                        DropdownMenuItem(text = { Text("Show tips again", color = PresenterInk) },
+                        DropdownMenuItem(text = { Text("Show volume button tip again", color = PresenterInk) },
                             leadingIcon = { Icon(Lucide.Lightbulb, null, tint = MutedInk) },
                             onClick = {
                                 menuOpen = false
-                                settings.resetTips()
-                                feedback.show("Tips will show again", ToastKind.Success, cue = HapticCue.Success)
+                                settings.setVolumeNavigationTipHidden(false)
+                                feedback.show("Volume button tip will show again", ToastKind.Success, cue = HapticCue.Success)
                             })
                         DropdownMenuItem(text = { Text("End session", color = if (canEndSession) PresenterInk else MutedInk) },
                             leadingIcon = { Icon(Lucide.LogOut, null, tint = MutedInk) }, enabled = canEndSession,
@@ -234,10 +239,14 @@ fun PresentationWorkspace(
 
     } // Gated presentation controls
 
+    pointerHelpSize?.let { size ->
+        PointerHelpDialog(size, pen.target?.colorSupported != false, onDismiss = { pointerHelpSize = null })
+    }
+
     if (showVolumeTip) VolumeNavigationTipDialog(
         onDismiss = { volumeTipAcknowledged = true },
         onConfirm = { doNotShowAgain ->
-            if (doNotShowAgain) settings.hideVolumeNavigationTip()
+            if (doNotShowAgain) settings.setVolumeNavigationTipHidden(true)
             volumeTipAcknowledged = true
         },
     )

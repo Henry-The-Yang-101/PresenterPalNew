@@ -34,7 +34,6 @@ class SettingsStoreTest {
             assertEquals(AppSettings(), store.load())
 
             store.saveHideVolumeNavigationTip(true)
-            store.saveTutorialSeen(Tutorial.PEN, true)
             store.saveSelectedLayout("split")
             store.saveSlotAssignment("split", 0, "current-slide")
             store.saveSlotAssignment("split", 1, "speaker-notes")
@@ -52,7 +51,6 @@ class SettingsStoreTest {
 
             val loaded = store.load()
             assertTrue(loaded.hideVolumeNavigationTip)
-            assertEquals(setOf(Tutorial.PEN), loaded.seenTutorials)
             assertEquals("split", loaded.layout.selectedLayoutId)
             assertEquals(listOf("current-slide", "speaker-notes"), loaded.layout.assignments["split"])
             assertEquals(listOf(null, null, "laser-pointer", null), loaded.layout.assignments["quarters"])
@@ -109,9 +107,6 @@ class SettingsStoreTest {
         try {
             val firstSession = SqliteSettingsStore(":memory:", driver)
             firstSession.saveHideVolumeNavigationTip(true)
-            firstSession.saveTutorialSeen(Tutorial.LASER, true)
-            firstSession.saveTutorialSeen(Tutorial.PEN, true)
-            firstSession.saveTutorialSeen(Tutorial.PEN, false)
             firstSession.saveSelectedLayout("split")
             firstSession.saveSlotAssignment("split", 0, "current-slide")
             firstSession.saveLaserSettings(LaserSettings(FlashlightColor.GREEN, 0.5f, FlashlightColor.YELLOW, true))
@@ -126,7 +121,6 @@ class SettingsStoreTest {
 
             val reopened = SqliteSettingsStore(":memory:", driver).load()
             assertTrue(reopened.hideVolumeNavigationTip)
-            assertEquals(setOf(Tutorial.LASER), reopened.seenTutorials)
             assertEquals("split", reopened.layout.selectedLayoutId)
             assertEquals(listOf("current-slide", null), reopened.layout.assignments["split"])
             assertEquals(FlashlightColor.RED, reopened.laser.color)
@@ -148,7 +142,7 @@ class SettingsStoreTest {
             debounceMillis = 250L,
         )
 
-        controller.hideVolumeNavigationTip()
+        controller.setVolumeNavigationTipHidden(true)
         controller.setLaserDotLevel(0.4f)
         controller.setLaserDotLevel(0.6f)
         controller.setLaserDotLevel(0.85f)
@@ -178,37 +172,18 @@ class SettingsStoreTest {
     }
 
     @Test
-    fun controllerMarksTutorialsSeenAndResetsAllTips() = runTest {
+    fun controllerHidesAndRestoresVolumeTip() = runTest {
         val backing = RecordingSettingsStore()
         val controller = SettingsController(store = backing, ioDispatcher = StandardTestDispatcher(testScheduler))
 
-        controller.markTutorialSeen(Tutorial.LASER)
-        controller.hideVolumeNavigationTip()
+        controller.setVolumeNavigationTipHidden(true)
         runCurrent()
-        assertEquals(setOf(Tutorial.LASER), controller.current.seenTutorials)
-        assertEquals(setOf(Tutorial.LASER), backing.load().seenTutorials)
 
-        controller.markTutorialSeen(Tutorial.PEN)
-        controller.resetTips()
+        assertTrue(backing.load().hideVolumeNavigationTip)
+        controller.setVolumeNavigationTipHidden(false)
         runCurrent()
-        assertEquals(emptySet(), controller.current.seenTutorials)
         assertFalse(controller.current.hideVolumeNavigationTip)
-        assertEquals(emptySet(), backing.load().seenTutorials)
         assertFalse(backing.load().hideVolumeNavigationTip)
-
-        controller.close()
-        advanceUntilIdle()
-    }
-
-    @Test
-    fun tutorialSeenBeforeLoadIsNotOverwrittenByLoadedSettings() = runTest {
-        val backing = RecordingSettingsStore()
-        val controller = SettingsController(store = backing, ioDispatcher = StandardTestDispatcher(testScheduler))
-
-        controller.markTutorialSeen(Tutorial.PEN)
-        runCurrent()
-        assertTrue(controller.loaded)
-        assertEquals(setOf(Tutorial.PEN), controller.current.seenTutorials)
 
         controller.close()
         advanceUntilIdle()
@@ -284,7 +259,6 @@ class SettingsStoreTest {
             }
 
             override fun saveHideVolumeNavigationTip(hidden: Boolean) = memory.saveHideVolumeNavigationTip(hidden)
-            override fun saveTutorialSeen(tutorial: Tutorial, seen: Boolean) = memory.saveTutorialSeen(tutorial, seen)
 
             override fun saveSelectedLayout(layoutId: String?) {
                 if (failNextSave) throw IllegalStateException("disk full")
@@ -346,7 +320,6 @@ class SettingsStoreTest {
         val failingStore = object : SettingsStore {
             override fun load(): AppSettings = throw IllegalStateException("corrupt header")
             override fun saveHideVolumeNavigationTip(hidden: Boolean) {}
-            override fun saveTutorialSeen(tutorial: Tutorial, seen: Boolean) {}
 
             override fun saveSelectedLayout(layoutId: String?) {}
             override fun saveSlotAssignment(layoutId: String, slotIndex: Int, widgetId: String?) {}
@@ -383,7 +356,6 @@ class SettingsStoreTest {
 
         override fun load() = memory.load()
         override fun saveHideVolumeNavigationTip(hidden: Boolean) = memory.saveHideVolumeNavigationTip(hidden)
-        override fun saveTutorialSeen(tutorial: Tutorial, seen: Boolean) = memory.saveTutorialSeen(tutorial, seen)
 
         override fun saveSelectedLayout(layoutId: String?) {
             pause()
@@ -429,7 +401,6 @@ class SettingsStoreTest {
 
         override fun load() = memory.load()
         override fun saveHideVolumeNavigationTip(hidden: Boolean) = memory.saveHideVolumeNavigationTip(hidden)
-        override fun saveTutorialSeen(tutorial: Tutorial, seen: Boolean) = memory.saveTutorialSeen(tutorial, seen)
 
         override fun saveSelectedLayout(layoutId: String?) = memory.saveSelectedLayout(layoutId)
         override fun saveSlotAssignment(layoutId: String, slotIndex: Int, widgetId: String?) =

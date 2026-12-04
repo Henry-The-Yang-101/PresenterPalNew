@@ -63,7 +63,6 @@ internal fun PenWidget(
     onColorChange: (FlashlightColor) -> Unit,
     modifier: Modifier = Modifier,
     unavailableLabel: String? = null,
-    onStroke: () -> Unit = {},
 ) {
     val feedback = LocalPresenterFeedback.current
     val pen = LocalPenControls.current
@@ -110,7 +109,6 @@ internal fun PenWidget(
             val stroke = Uuid.random().toString()
             feedback.haptic()
             strokeId = stroke
-            onStroke()
             try {
                 waitForUpOrCancellation()?.consume()
             } finally {
@@ -122,8 +120,8 @@ internal fun PenWidget(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             modeSwitch()
-            Row(Modifier.coachTarget("pen-tools"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RoundIconButton("Recalibrate", modifier = Modifier.coachTarget("pen-recenter"), enabled = target != null, cue = HapticCue.Success, onClick = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RoundIconButton("Recalibrate", enabled = target != null, cue = HapticCue.Success, onClick = {
                     strokeId = null
                     tracker.recenter(reading())
                     throttle.reset()
@@ -138,7 +136,7 @@ internal fun PenWidget(
                     target?.let(pen.undo)
                 }) { Icon(Lucide.RotateCcw, null, Modifier.size(22.dp), tint = PresenterInk) }
                 if (colorSupported && !inlineColors) {
-                    RoundIconButton("Choose pen color", modifier = Modifier.coachTarget("pen-color"), onClick = {
+                    RoundIconButton("Choose pen color", onClick = {
                         strokeId = null
                         pickerOpen = !pickerOpen
                     }) { Icon(Lucide.Palette, null, Modifier.size(22.dp), tint = PresenterInk) }
@@ -152,7 +150,7 @@ internal fun PenWidget(
             writing -> "Drawing"
             else -> "Hold to draw"
         }
-        Box(Modifier.weight(1f).fillMaxWidth().coachTarget("pen-pad")) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(
                 Modifier.fillMaxSize()
                     .then(pressToDraw)
@@ -168,6 +166,7 @@ internal fun PenWidget(
                 }
                 Text(label, color = PresenterInk.copy(alpha = 0.7f))
             }
+            if (!pickerOpen) PointerHelpButton(size, Modifier.align(Alignment.TopEnd))
             androidx.compose.animation.AnimatedVisibility(pickerOpen,
                 enter = fadeIn(tween(140)) + scaleIn(tween(180, easing = LinearOutSlowInEasing), initialScale = .95f, transformOrigin = TransformOrigin(1f, 0f)),
                 exit = fadeOut(tween(100)) + scaleOut(tween(144), targetScale = .95f, transformOrigin = TransformOrigin(1f, 0f))) {
@@ -177,7 +176,7 @@ internal fun PenWidget(
         }
         if (inlineColors) {
             ColorSwatchRow(penColor, onColorChange,
-                Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 8.dp).coachTarget("pen-color"))
+                Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 8.dp))
         }
     }
 }

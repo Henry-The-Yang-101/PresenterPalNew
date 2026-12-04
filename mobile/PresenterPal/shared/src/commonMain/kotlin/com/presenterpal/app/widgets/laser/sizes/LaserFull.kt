@@ -20,7 +20,6 @@ import com.presenterpal.app.widgets.laser.ColorSwatchRow
 import com.presenterpal.app.widgets.laser.Flashlight
 import com.presenterpal.app.widgets.laser.FlashlightState
 import com.presenterpal.app.widgets.laser.StatusLabel
-import com.presenterpal.app.widgets.laser.coachTarget
 import com.presenterpal.app.widgets.laser.flashlightToggle
 
 /** Full slot: big flashlight with the colour swatches always visible underneath. Drag the flashlight to size the dot. */
@@ -38,7 +37,7 @@ fun LaserFull(state: FlashlightState, modifier: Modifier = Modifier, enabled: Bo
                 state.color.color,
                 state.level,
                 horizontal = false,
-                Modifier.fillMaxHeight(0.7f).coachTarget("laser-flashlight"),
+                Modifier.fillMaxHeight(0.7f),
                 onLevelChange = state::updateLevel,
                 onDraggingChange = { dragging = it },
             )
@@ -48,7 +47,7 @@ fun LaserFull(state: FlashlightState, modifier: Modifier = Modifier, enabled: Bo
         ColorSwatchRow(
             state.color,
             { state.color = it },
-            Modifier.padding(top = 8.dp, bottom = 16.dp).coachTarget("laser-color")
+            Modifier.padding(top = 8.dp, bottom = 16.dp)
         )
     }
 }
