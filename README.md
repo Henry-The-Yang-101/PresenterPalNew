@@ -259,11 +259,15 @@ Each release page should include:
 - Attribution (libraries, external source code, and GenAI used in the release)
 - A link to an installer (desktop or mobile)
 
-> **TODO:** Add one page per release and link each here.
-
 | Version | Date | Page |
 | --- | --- | --- |
-| TODO | TODO | TODO |
+| v1.0.1 | 2026-12-04 | [Release notes](docs/releases/v1.0.1.md) |
+| v1.0.0 | 2026-12-04 | [Release notes](docs/releases/v1.0.0.md) |
+| v0.7.0 | 2026-12-04 | [Release notes](docs/releases/v0.7.0.md) |
+| v0.6.0 | 2026-11-19 | [Release notes](docs/releases/v0.6.0.md) |
+| v0.5.1 | 2026-11-18 | [Release notes](docs/releases/v0.5.1.md) |
+| v0.5.0 | 2026-11-12 | [Release notes](docs/releases/v0.5.0.md) |
+| v0.4.1 | 2026-11-11 | [Release notes](docs/releases/v0.4.1.md) |
 
 [Manual GitLab releases](releases/README.md) package the Chrome extension and backend from a local checkout and publish them to this project's Releases page.
 
