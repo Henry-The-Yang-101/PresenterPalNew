@@ -120,15 +120,25 @@ Each release page should include:
 
 ## Team Reflections
 
-> **TODO:** Link to the Team Reflections wiki document: `TODO`. Draft each section below (or in the wiki) and keep the two in sync.
-
 ### 1. Proposed vs. Final Features
 
 > **TODO:** Compare the features in the [project proposal](https://git.uwaterloo.ca/h74yang/cs346project/-/wikis/Project-Proposal) with what shipped. What was added, changed, or dropped, and why?
 
 ### 2. Use of GenAI
 
-> **TODO:** Describe which GenAI tools were used, for what tasks, what worked and what did not, and how output was reviewed.
+Throughout development, we used GenAI as an implementation tool. It sped up delivery of the final product and let us cheaply prototype alternative designs before committing to one.
+
+Some team members used Anthropic's Claude models through the Claude Code harness, while others used OpenAI's GPT-6 models through Codex. Regardless of tooling, we followed the same iterative workflow for each work item. First, we used a high-reasoning model (such as Opus or SOL) to plan the changes required for each commit. This planning stage was a back-and-forth conversation to make sure every change reflected our intent. Sometimes we came in with a design already in mind and had the model critique and refine it; other times we asked it to propose a set of options to choose from.
+
+Once the plan was settled, we had the harness spawn subagents running a cheaper, faster model (such as Sonnet or Terra) to carry out implementation and testing. This separation kept the planning model's context window free of implementation detail, so when issues came up during implementation or testing, we could return to the same planning thread, with its full design context intact, to discuss fixes.
+
+Cheap prototyping was especially valuable because it let us test whether an idea was worth further investment before committing significant time to it. Two features we were unsure about were the laser pointer and live caption transcription.
+
+For the laser pointer, we worried that the phone's inability to measure its distance from the screen would make pointing inaccurate. The prototype showed that a simpler approach works surprisingly well: on activation, we treat the phone's current orientation as the reference point and place the dot at the center of the screen, then move it based on changes in orientation from there.
+
+For live captions, the prototype showed that our chosen transcription service had too much latency and frequently dropped words. Since this was late in the development period, we cut the feature rather than spend our remaining time searching for a workaround.
+
+GenAI was least valuable for evaluating the user experience of the features it built. The tests it generated verified that features met our functional requirements, but unless we explicitly specified interaction requirements, the resulting UX often felt unintuitive. For example, the first draft of the laser pointer let users adjust the dot size by swiping up or down anywhere on the screen. Manual testing showed that restricting this gesture to the flashlight body felt far more natural, something only hands-on use revealed.
 
 ### 3. Teamwork
 
