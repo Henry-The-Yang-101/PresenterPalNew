@@ -93,7 +93,7 @@ Details known so far (confirm before submitting):
 
 ## Design Documents
 
-- [Proposal presentation](TODO) — **TODO:** add link or file.
+- [Proposal presentation](https://docs.google.com/document/d/1LCihK2cyhvlZIT7-a1yBGttqRkT6o7gK0-_w2i7j6fk/edit?tab=t.0)
 - [Class diagram](docs/CLASS_DIAGRAM.md)
 - [ER diagram](docs/ER_DIAGRAM.md)
 
