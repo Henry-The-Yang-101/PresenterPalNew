@@ -95,7 +95,7 @@ Details known so far (confirm before submitting):
 
 - [Proposal presentation](TODO) — **TODO:** add link or file.
 - [Class diagram](docs/CLASS_DIAGRAM.md)
-- ER diagram — **TODO:** add link or file (or note that the product has no database if that is the case).
+- [ER diagram](docs/ER_DIAGRAM.md)
 
 Further design notes: [slide navigation](docs/SLIDE_NAVIGATION.md), [preview protocol](docs/PREVIEW_PROTOCOL.md), [custom SVG renderer](docs/CUSTOM_SVG_RENDERER.md), [filmstrip compatibility](docs/FILMSTRIP_COMPATIBILITY.md), [pairing lifecycle](mobile/PresenterPal/PAIRING_LIFECYCLE.md).
 
