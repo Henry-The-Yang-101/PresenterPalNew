@@ -48,13 +48,162 @@ The team communicates through a Discord group chat.
 
 ### Meeting Minutes
 
-Bi-weekly meeting minutes.
+We met Wednesdays and Fridays from 11:30 AM to 1:00 PM, except during reading week (2026-10-10 to 2026-10-18).
 
-> **TODO:** Link or list the minutes for each meeting.
+#### Meeting Minutes: 2026-09-16 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+This is our first meeting!
 
-| Date | Minutes |
-| --- | --- |
-| TODO | TODO |
+* We agreed on the project idea: Presenter Pal, a phone app that acts as a presentation remote and pointer for Google Slides.
+* Henry created the GitLab repository, and everyone joined the project.
+* Next: draft the project proposal.
+
+#### Meeting Minutes: 2026-09-18 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* We continued planning the proposal: product description, product vision and target users (students and teachers).
+* We discussed the team contract and agreed to communicate through a Discord group chat.
+
+#### Meeting Minutes: 2026-09-23 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* We finalized the proposal content and moved it to the project wiki.
+* We split up the README: everyone adds their contact info; Wesley writes the team contract; Henry adds the milestones and Gantt chart.
+
+#### Meeting Minutes: 2026-09-25 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Reviewed the README: team details, team contract, milestones, Gantt chart and the proposal wiki link are all in.
+* We agreed on the architecture: a Chrome extension on the presenter's laptop, a Ktor backend that pairs and relays, and a Kotlin Multiplatform phone app.
+* Initial setup split: Henry takes the Chrome extension, Thomas the backend, Charlie and Wesley the mobile app.
+
+#### Meeting Minutes: 2026-09-30 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Reviewed the first scaffolds: the Chrome extension manifest with an injected toolbar button and popup, the Ktor backend with a WebSocket relay, and the mobile app (recreated with IntelliJ IDEA).
+* Next: pairing between desktop and phone, and a dev harness so widgets can be built independently.
+
+#### Meeting Minutes: 2026-10-02 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Charlie set up the dev harness for building features in isolation.
+* Henry added temporary pairing sessions, the credential lifecycle, the pairing API and authenticated WebSockets on the backend.
+* Next: deploy the backend and start building widgets.
+
+#### Meeting Minutes: 2026-10-07 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Henry deployed the backend as a systemd service with remote update, rollback and per-client rate limits.
+* Thomas switched the app to a dark theme and built the Speaker Notes widget UI.
+* Wesley built the Next Slide Preview widget and the rotated full-screen slide layout.
+* Next: connect pairing end to end and use the volume buttons to change slides.
+
+#### Meeting Minutes: 2026-10-09 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Pairing now works end to end: the extension dialog connects to the deployed backend, and the phone UI unlocks only after approval.
+* The backend validates and relays slide commands from the approved phone.
+* Thomas built a volume button test UI and Android detection.
+* Plan over reading week: relay next/previous slide commands and add volume-button navigation on iOS.
+
+#### Meeting Minutes: 2026-10-21 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Reviewed reading-week work: next/previous relay, iOS volume-button navigation, presentation state relay, and slide previews cached on the phone over WebSocket.
+* Thomas merged speaker notes relayed from Google Slides, and fixed an Android connection failure caused by Ktor's OkHttp engine.
+* Charlie added the flashlight UI for the laser pointer. Wesley started the Pacing Timer widget.
+* Henry now observes the Google Slides player lifecycle and shows presentation status on the phone.
+
+#### Meeting Minutes: 2026-10-23 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Henry made slide preview exports more reliable (retries, pacing, SVG fixes), raised previews to 1600 px and prototyped previews from the Slides filmstrip SVG.
+* Charlie added laser pointer unit tests and a per-developer Xcode config for team IDs.
+* Next: selectable layouts and a working laser dot.
+
+#### Meeting Minutes: 2026-10-28 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Henry added selectable presentation layouts with a layout picker and edit mode, skipped-slide support, and jumping to a slide by tapping its thumbnail.
+* Thomas added the Current Slide widget.
+* Charlie mapped phone rotation to laser pointer movement and rendered the dot on the slide.
+* Wesley added unit test skeletons for the Next Slide Preview and Pacing Timer widgets.
+
+#### Meeting Minutes: 2026-10-30 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Henry set up versioned GitLab releases that package the extension and an iOS Simulator build.
+* Henry kept filmstrip preview rendering working across Google Slides updates.
+
+#### Meeting Minutes: 2026-11-04 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Henry made filmstrip discovery independent of Google's minified code.
+* We planned the next features: a pen mode for drawing on slides and an adjustable laser dot size.
+
+#### Meeting Minutes: 2026-11-06 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Wesley expanded the unit tests for the Pacing Timer and Next Slide Preview widgets.
+* Henry started Pen mode in the Laser Pointer widget.
+
+#### Meeting Minutes: 2026-11-11 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Merged the pen feature: a Laser/Pen selector, pen colors, and ink drawn in a Presenter Pal overlay on the slide.
+* Merged Charlie's dot size control: drag the flashlight to change the dot size.
+* Merged Thomas's widget picker changes: icon grid, and hiding widgets already chosen in other slots.
+* We replaced GitLab CI with manual local releases and linked the Software Releases wiki. Released v0.4.1.
+
+#### Meeting Minutes: 2026-11-13 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Released v0.5.0, with Charlie's iOS Simulator ZIP on the Releases page.
+* Henry restyled the mobile app with session-driven themes.
+* Next: save settings on the phone (Thomas) and a laser trail (Charlie).
+
+#### Meeting Minutes: 2026-11-18 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Merged Thomas's SQLite settings database for layouts, laser/pen settings and speaker notes size.
+* Merged Charlie's fading laser trail. Wesley added pen undo.
+* Henry matched the pairing screen to the mockup and polished presentation feedback. Released v0.5.1.
+
+#### Meeting Minutes: 2026-11-20 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Merged the mobile theme revamp. Released v0.6.0.
+* Henry added a volume navigation tip, direct slide jumps without the picker, and fixes for iOS volume buttons.
+* Henry now renders filmstrip previews through native scroll events.
+
+#### Meeting Minutes: 2026-11-25 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Thomas prototyped live captions for iPhone and Android.
+* Charlie added preview sync progress bars to the extension modal and the Present waiting screen.
+* Henry added the new paired-screens logo for the app icons and the Slides toolbar.
+
+#### Meeting Minutes: 2026-11-27 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* Merged Charlie's preview sync progress.
+* Thomas set up a laptop relay so the team could test captions, and kept finalized captions visible.
+* We discussed the captions prototype: the transcription service had too much latency and dropped words.
+
+#### Meeting Minutes: 2026-12-02 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+
+* We decided to cut live captions given the time left; the `phone-captions` branch will not be merged.
+* Merged Charlie's first-use walkthroughs for the laser and pen, with a "Show tips again" menu option.
+* Next: final polish and the 1.0 release.
+
+#### Meeting Minutes: 2026-12-04 @11:30 AM
+Present: Thomas, Henry, Wesley, Charlie
+This is our last meeting!
+
+* Released v0.7.0, v1.0.0 and v1.0.1.
+* Final polish: the paired phone's name in the extension, laser and pen instructions in one dialog, a trash can for clearing ink, and toast animations.
+* Next: final submission documents (README, video, diagrams and reflections).
 
 ### Team Reflections
 
