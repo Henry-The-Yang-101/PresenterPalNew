@@ -295,7 +295,14 @@ GenAI was least valuable for evaluating the user experience of the features it b
 
 ### 3. Teamwork
 
-> **TODO:** How the team divided work, communicated, made decisions, and handled problems.
+**Best Practices**
+Throughout the project, we adopted several teamwork practices, including biweekly standups and sprint planning. During standups, team members shared their progress, discussed technical challenges, and identified blockers. Sprint planning helped us break down larger features into manageable tasks and distribute responsibilities among team members. We also used Git for version control and Discord for communication outside of meetings. These practices were generally effective because they helped us stay informed about each other's progress while allowing team members to work independently on their assigned features.
+
+**Team Adaption**
+As the project progressed, our approach gradually shifted from independent feature development toward system integration and collaborative testing. In the earlier stages, team members mainly focused on developing their assigned features. However, as PresenterPal became more complex, we realized that many features depended on communication between the mobile application, backend, and Chrome extension. A change in one component could affect the functionality of another. As a result, coordination became increasingly important, especially when integrating new features, resolving bugs, and preparing for demonstrations.
+
+**Future Improvements**
+In future projects, we would introduce end-to-end integration testing earlier in the development process rather than waiting until individual features were completed. This would help us identify compatibility issues between different components sooner. We would also improve communication around changes to existing features and shared communication protocols so that all affected team members are aware of these changes. Additionally, establishing a clearer deployment process and ensuring that team members have the necessary access would reduce delays during testing. These improvements would help us maintain development efficiency while reducing integration issues and unnecessary rework.
 
 ### 4. Technical and Design Challenges
 
