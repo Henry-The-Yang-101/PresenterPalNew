@@ -211,32 +211,35 @@ See the [Team Reflections](#team-reflections-1) section below.
 
 ### Installation
 
-> **TODO:** Step-by-step instructions for installing the Chrome extension and the phone app (iOS and/or Android), linking to the installers on the [Releases page](https://git.uwaterloo.ca/h74yang/cs346project/-/releases).
+Download the latest release assets from the [v1.0.1 release page](https://git.uwaterloo.ca/h74yang/cs346project/-/releases/v1.0.1) (or browse all versions on the [GitLab Releases page](https://git.uwaterloo.ca/h74yang/cs346project/-/releases)):
+
+- **Chrome extension:** Download and unzip `presenter-pal-extension-1.0.1.zip`. Open `chrome://extensions` in Chrome, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
+- **iOS app:** Download and unzip `presenter-pal-ios-simulator-1.0.1.zip` to run on an Apple Silicon Mac in the iOS Simulator, or open `mobile/PresenterPal/iosApp/iosApp.xcodeproj` in Xcode to install on a physical iPhone.
+- **Android app:** Build and install from source in [mobile/PresenterPal](mobile/PresenterPal) using Android Studio or `./gradlew :androidApp:installDebug`.
+- **Backend:** No local server setup is needed for normal use. The extension and mobile app connect to the hosted relay at `https://presenter-pal.duckdns.org`. A standalone Java 21 JAR (`presenter-pal-backend-1.0.1.jar`) is included in the release if you want to self-host.
 
 ### Supported Platforms and Devices
 
-> **TODO:** List supported platforms and devices.
-
-Details known so far (confirm before submitting):
-
-- **Chrome extension:** Chrome 116 or later, used with Google Slides.
-- **iOS app:** deployment target iOS 18.2 (iPhone).
-- **Android app:** minimum SDK 24 (Android 7.0). Device testing is still outstanding.
+- **Chrome extension:** Google Chrome 116 or later on desktop, used with Google Slides (`https://docs.google.com/presentation/*`).
+- **iOS app:** iPhone running iOS 18.2 or later (also packaged for Apple Silicon iOS Simulator).
+- **Android app:** Android 7.0 (API 24) or later (built from source).
 
 ### Main Features
 
-> **TODO:** Expand each feature with a short description of how it works, plus screenshots.
-
-- Pairing the phone with Chrome using a four-digit code and a matching phrase approved on the desktop.
-- Slide control with the phone's volume buttons and on-screen arrows.
-- Laser pointer and pen widgets that follow the phone's motion.
-- Current/next slide previews and a Slide Gallery with tap-to-jump.
-- Customizable presenting layouts.
-- First-use tutorials for the laser and pen, with a "Show tips again" menu option.
+- **Pairing:** Open a Google Slides presentation in Chrome and click the **Presenter Pal** button in the Slides toolbar to generate a four-digit code. Enter the code in the phone app, check that the matching phrase is the same on both screens, and approve the connection in Chrome.
+- **Slide Navigation:** Advance or go back through slides using the phone's physical volume buttons or the on-screen slide navigation controls.
+- **Laser Pointer & Pen:** Switch between **Laser** and **Pen** modes inside the Laser Pointer widget. Aiming the phone moves the dot or cursor on the presentation screen using the phone's gyroscope. In Laser mode, hold to turn on the dot (with a fading trail) and drag vertically on the flashlight body to resize it. In Pen mode, hold the pen to draw ink on the slide, pick ink colors, undo strokes, or clear all ink with the trash button. Use **Recalibrate** at any time to recenter the pointer on the slide, and open the widget's help icon (or **Show tips again** in the menu) to view usage instructions.
+- **Current Slide, Next Slide & Slide Gallery:** Slide previews sync automatically from Google Slides to the phone while paired. The **Current Slide** and **Next Slide** widgets follow the active presentation (respecting skipped slides), and the **Slide Gallery** shows a scrollable three-column grid of the full deck so you can tap any slide to jump directly to it.
+- **Speaker Notes:** Pulls speaker notes for the active slide directly from Google Slides and supports pinch-to-zoom text scaling, remembered per widget size.
+- **Pacing Timer (Stopwatch):** Automatically starts counting up when the Google Slides slideshow begins, pauses when you exit slideshow mode, and resumes if you re-enter, with a **Reset** button to clear the elapsed time.
+- **Customizable Layouts & Local Settings:** Pick from eight layouts (full screen, halves, quarters, and mixed splits) and assign widgets to each slot. Selected layouts, slot assignments, laser/pen settings, and speaker notes zoom levels are saved locally on the phone with SQLite, so reopening the app restores your setup and skips the initial layout picker.
 
 ### Additional Setup and Usage Information
 
-> **TODO:** Anything else needed to set up or use the product (e.g., network requirements, permissions, known limitations).
+- Both the presenting computer and the phone need an active internet connection to communicate through the relay server (`https://presenter-pal.duckdns.org`).
+- Sign into Google in Chrome before opening your presentation so the extension can read the slide deck and speaker notes.
+- Allow the extension's requested host permissions for Google Slides, Google content/fonts (used to render slide previews), and the relay server.
+- Physical gyroscope pointing for the laser and pen requires a real phone; simulators and emulators can still be used to test pairing, layouts, slide previews, speaker notes, timer, and slide navigation.
 
 ## Design Documents
 
@@ -249,13 +252,6 @@ Further design notes: [slide navigation](docs/SLIDE_NAVIGATION.md), [preview pro
 ## Software Releases
 
 See the [Software Releases wiki](https://git.uwaterloo.ca/h74yang/cs346project/-/wikis/Software-Releases) and the [GitLab Releases page](https://git.uwaterloo.ca/h74yang/cs346project/-/releases) for release notes, implemented features, and downloads.
-
-Each release page should include:
-
-- Date and version number
-- A list of issues addressed
-- Attribution (libraries, external source code, and GenAI used in the release)
-- A link to an installer (desktop or mobile)
 
 | Version | Date | Page |
 | --- | --- | --- |
@@ -273,7 +269,13 @@ Each release page should include:
 
 ### 1. Proposed vs. Final Features
 
-> **TODO:** Compare the features in the [project proposal](https://git.uwaterloo.ca/h74yang/cs346project/-/wikis/Project-Proposal) with what shipped. What was added, changed, or dropped, and why?
+Our final product stayed close to our original vision of turning a phone into an all-in-one presentation remote for Google Slides, and went a bit further in a few areas. All four core user stories shipped: physical volume-button and touch slide navigation, a gyroscope-controlled laser pointer rendered over the slides, speaker notes with a pacing timer, and a customizable multi-slot layout with large, readable controls. Beyond the proposal, we added a Pen drawing mode (with ink colors, undo, and clear ink), adjustable laser dot size with a fading trail, live current/next slide previews plus a tap-to-jump Slide Gallery, local SQLite persistence so layouts and tool settings survive restarts, and first-use laser/pen tutorials. We also simplified two flows from our original wireframes: speaker notes sync automatically from Google Slides instead of requiring a manual upload, and a four-digit pairing code with a matching phrase replaced the proposed login screen so presenters do not need accounts.
+
+The main feature we cut was live captions (User Story 5, originally a stretch goal). We prototyped it on the `phone-captions` branch in late November, but real-time transcription lagged noticeably and missed words during testing. With only a few days left before the final release, we dropped captions rather than ship an unreliable feature or pull time away from polishing the core app. Multi-user sessions were cut for the same reason.
+
+The features we kept were the most critical ones for presenting, not the easiest to build. Some of the hardest work in the project (extracting live slide previews from Google Slides without a public API, making gyroscope pointing usable without knowing distance to the screen, and supporting physical volume buttons on both iOS and Android) went directly into the core workflow, while the dropped items were secondary stretch goals.
+
+In future projects, we would prototype features that rely on external services (like speech-to-text) much earlier in the term instead of the last two weeks, and freeze feature scope sooner to leave more time for testing on physical Android and iOS devices.
 
 ### 2. Use of GenAI
 
@@ -296,7 +298,7 @@ GenAI was least valuable for evaluating the user experience of the features it b
 **Best Practices**: 
 Throughout the project, we adopted several teamwork practices, including biweekly standups and sprint planning. During standups, team members shared their progress, discussed technical challenges, and identified blockers. Sprint planning helped us break down larger features into manageable tasks and distribute responsibilities among team members. We also used Git for version control and Discord for communication outside of meetings. These practices were generally effective because they helped us stay informed about each other's progress while allowing team members to work independently on their assigned features.
 
-**Team Adaption**: 
+**Team Adaptation**: 
 As the project progressed, our approach gradually shifted from independent feature development toward system integration and collaborative testing. In the earlier stages, team members mainly focused on developing their assigned features. However, as PresenterPal became more complex, we realized that many features depended on communication between the mobile application, backend, and Chrome extension. A change in one component could affect the functionality of another. As a result, coordination became increasingly important, especially when integrating new features, resolving bugs, and preparing for demonstrations.
 
 **Future Improvements**: 
@@ -304,8 +306,16 @@ In future projects, we would introduce end-to-end integration testing earlier in
 
 ### 4. Technical and Design Challenges
 
-> **TODO:** The main technical and design challenges, and how the team addressed them.
+The two solutions we are most proud of are our Google Slides preview pipeline and our gyroscope-based laser pointer and pen.
+
+Google Slides does not expose a clean public API for fetching slide images from an extension, and an early screenshot-based approach was slow and fragile. Instead, we built a custom SVG preview pipeline in the extension that reads each slide's vector SVG directly from the Slides filmstrip in the page's main JavaScript world, packages its styles, fonts, and images, encodes WebP previews up to 1600×1600, and streams them over WebSockets into a content-hashed cache on the phone with manifest verification and sync progress. This gives presenters crisp current/next previews and a tap-to-jump Slide Gallery without requiring OAuth or extra tabs.
+
+For the laser pointer and pen, we initially worried pointing at a screen would be inaccurate without knowing how far the presenter was standing from it. Anchoring the phone's orientation on activation as the center of the slide and mapping relative rotation deltas felt natural right away. Adding a quick recalibrate button and a canvas/SVG overlay in the extension let us reuse the same motion pipeline for live pen drawing with colors, undo, and ink clearing.
+
+Our most difficult technical challenge was keeping filmstrip preview extraction working across Google Slides' minified front-end updates. Early versions of our hook depended on specific minified property and method names to materialize offscreen thumbnails, so Google updates repeatedly broke previews by renaming fields or changing how buffered SVG fragments were committed. We solved this by switching to structural, native-event discovery: locating the filmstrip controller through the pane's scroll-listener ownership, triggering thumbnail rendering with native scroll events, waiting for explicit completion and drained buffers, and adding regression tests (`filmstrip-hook.test.js` and `filmstrip-native.test.js`) covering eight recorded Google Slides interface variations.
+
+Coordinating three separate runtimes (the Kotlin Multiplatform app, Ktor WebSocket relay, and Chrome extension) also surfaced platform-specific bugs, such as Ktor's OkHttp engine failing on Android, iOS volume-button interception, and keeping SQLite settings writes ordered off the UI thread. Defining clear protocol contracts and adding unit tests for each layer helped us catch and fix these issues cleanly.
 
 ## Grading Instructions
 
-> **TODO:** Add any instructions the TA needs to grade the final submission (e.g., how to obtain an API key). If nothing extra is required, replace this with: "See user documentation above. No additional information required."
+See the [User Documentation](#user-documentation) above to install the Chrome extension and mobile app from the [v1.0.1 release page](https://git.uwaterloo.ca/h74yang/cs346project/-/releases/v1.0.1). No API keys or local backend setup are required, since the relay server is already running at `https://presenter-pal.duckdns.org`. To test end-to-end, open any Google Slides presentation in Chrome, click the Presenter Pal button in the Slides toolbar, and pair with the mobile app using the four-digit code and matching phrase. Physical laser and pen aiming require a real phone with a gyroscope; all other features can be tested on the iOS Simulator or Android Emulator.
