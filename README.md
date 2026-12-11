@@ -20,9 +20,7 @@ Presenter Pal helps students and teachers present confidently using the phone th
 
 ### Intro Video
 
-<!-- TODO: replace with the real 1-2 minute YouTube link -->
-
-> **TODO:** Add a link to the 1-2 minute YouTube introduction video: `https://www.youtube.com/watch?v=TODO`
+[Product Intro Video](https://www.youtube.com/watch?v=mpEh0zhGxzU)
 
 ## Team Information
 
