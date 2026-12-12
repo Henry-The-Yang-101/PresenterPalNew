@@ -201,7 +201,7 @@ This is our last meeting!
 
 ### Team Reflections
 
-See the [Team Reflections](#team-reflections-1) section below.
+See [Team Reflections](https://git.uwaterloo.ca/h74yang/cs346project/-/wikis/Team-Reflections) on the project wiki.
 
 ## User Documentation
 
