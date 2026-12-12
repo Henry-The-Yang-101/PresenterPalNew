@@ -10,7 +10,7 @@ class DocumentFragment { nodeType = 11; childNodes = [{}]; }
 class SVGElement extends Element {}
 
 function harness({ count = 4, complete = false, delay = 10, commitDelay = 0, neverComplete = false,
-  neverCommit = false, ownMethod = false, noGeometry = false, onScroll = () => {},
+  neverCommit = false, ownMethod = false, offsetField = false, noGeometry = false, onScroll = () => {},
   completionField = 'finished', bufferField = 'buffer', containerField = 'container', commitMethod,
   managerField = 'subscriptions', emitterField = 'eventOutput', rendererField = 'renderer', domField = 'dom' } = {}) {
   const calls = [], diagnostics = [], nodes = new Set(), registrations = new WeakMap(); let receive, resolve;
@@ -23,11 +23,13 @@ function harness({ count = 4, complete = false, delay = 10, commitDelay = 0, nev
     scrollLeft: { get: () => 0, set: () => assert.fail('Do not scroll') },
   });
   const size = { F: 100 }, view = { element: pane, size, R: () => 109, J: () => count };
-  const owner = Object.assign(Object.create({ getOffset() { return view; } }), {
+  const owner = Object.assign(Object.create(offsetField ? {} : { getOffset() { return view; } }), {
     size, thumbnails: {}, dom: pane, getHeight: () => 100,
     // Neither these names nor their implementations should be consulted.
     changedUpdater() { assert.fail('Do not call private updater'); },
   });
+  if (offsetField) owner.offset = view;
+  const viewport = () => offsetField ? owner.offset : owner.getOffset();
   if (ownMethod) Object.defineProperty(owner, 'getOffset', { value: () => view, configurable: true, writable: true });
   function thumb(index, ready = false) {
     const source = { dispatchEvent() {} }, emitter = { dispatchEvent() {} };
@@ -70,9 +72,9 @@ function harness({ count = 4, complete = false, delay = 10, commitDelay = 0, nev
   const entry = { src: pane, handler: owner, listener: function nativeScrollHandler() {} };
   pane.renamedMap = { src: pane, listeners: { scroll: [entry] } };
   pane.dispatchEvent = event => {
-    assert.equal(event.type, 'scroll'); calls.push(owner.getOffset()); onScroll(owner, location, calls.length);
-    if (owner.getOffset() === view) return true;
-    assert.equal(owner.getOffset().R(), 0); assert.equal(owner.getOffset().size.F, 2100); assert.equal(size.F, 100);
+    assert.equal(event.type, 'scroll'); calls.push(viewport()); onScroll(owner, location, calls.length);
+    if (viewport() === view) return true;
+    assert.equal(viewport().R(), 0); assert.equal(viewport().size.F, 2100); assert.equal(size.F, 100);
     for (let i = 0; i < count; i++) {
       const t = owner.thumbnails['s' + i] ??= thumb(i);
       if (t[completionField]) continue;
@@ -101,6 +103,22 @@ test('native scroll rendering needs no minified updater, draw shape or commit me
   assert.ok(Object.values(h.owner.thumbnails).every(t => t.finished && t.attached && t.buffer === null));
   assert.equal(h.owner.thumbnails.s0.draws, undefined);
   assert.ok(Object.values(h.owner.thumbnails).slice(1).every(t => t.draws === 1));
+});
+test('native scroll expands and restores the owned offset field when getOffset is absent', async () => {
+  const h = harness({ offsetField: true });
+  const saved = Object.getOwnPropertyDescriptor(h.owner, 'offset');
+  h.send();
+  assert.deepEqual(Object.getOwnPropertyDescriptor(h.owner, 'offset'), saved, 'Restore before yielding');
+  assert.equal((await h.done).count, 4);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[1], h.view);
+});
+test('an offset accessor cannot establish viewport ownership', async () => {
+  const h = harness({ offsetField: true });
+  Object.defineProperty(h.owner, 'offset', { get() { assert.fail('Do not invoke getters'); } });
+  h.send();
+  assert.equal((await h.done).code, 'UNSUPPORTED_CONTROLLER');
+  assert.equal(h.calls.length, 0);
 });
 test('native completion cannot accept an unrelated registration source or ambiguous flag', async () => {
   for (const mutate of [(t, r) => { r.eventSource = { dispatchEvent() {} }; },

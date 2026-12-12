@@ -296,6 +296,9 @@
     return drawingProblem(thumb, adapter) || commitProblem(thumb, pane, adapter);
   }
   const thumbnailMatches = (thumb, pane, adapter) => !thumbnailProblem(thumb, pane, adapter);
+  function readViewport(owner, key) {
+    return key === 'offset' ? data(owner, key) : owner.getOffset();
+  }
   function discover() {
     const pane = document.querySelector('.punch-filmstrip-scroll');
     if (!pane?.isConnected || pane.clientHeight <= 0) fail('FILMSTRIP_UNAVAILABLE', 'The filmstrip is unavailable or still initializing.', true);
@@ -303,11 +306,14 @@
     for (const owner of candidates(pane)) {
       found = true;
       const capabilities = methods(owner);
-      const missing = ['getOffset', 'getHeight'].filter(key => typeof capabilities.get(key) !== 'function');
-      if (missing.length) { checks.add(`controller methods missing: ${missing.join(', ')}`); continue; }
+      const viewportKey = typeof capabilities.get('getOffset') === 'function' ? 'getOffset' : 'offset';
+      if (typeof capabilities.get('getHeight') !== 'function' ||
+          (viewportKey === 'offset' && !Object.hasOwn(Object.getOwnPropertyDescriptor(owner, 'offset') ?? {}, 'value'))) {
+        checks.add('controller viewport or height reader missing'); continue;
+      }
       if (!ownedElements(owner).includes(pane)) { checks.add('controller has no owned scroll-pane element'); continue; }
       if (!owner.thumbnails || typeof owner.thumbnails !== 'object') { checks.add('controller thumbnail collection missing'); continue; }
-      const view = owner.getOffset();
+      const view = readViewport(owner, viewportKey);
       if (!view || !Object.keys(owner.thumbnails).length) { initializing = true; continue; }
       if (view.element !== pane || view.size !== owner.size || view.D) { checks.add('viewport ownership/layout mismatch'); continue; }
       if (typeof view.J !== 'function' || typeof view.R !== 'function') { checks.add('viewport count/offset readers missing'); continue; }
@@ -317,13 +323,13 @@
       const thumbs = Object.values(owner.thumbnails);
       if (reports.length < 2) reports.push(thumbs[0]);
       const native = nativeAdapter(owner, pane, thumbs, checks);
-      if (native) { matches.push({ pane, owner, view, adapter: native, count: view.J() }); continue; }
+      if (native) { matches.push({ pane, owner, view, viewportKey, adapter: native, count: view.J() }); continue; }
       const failed = [];
       for (const adapter of adapters) {
         if (typeof owner[adapter.update] !== 'function') { checks.add(`${adapter.id}: controller.${adapter.update} missing`); continue; }
         const problem = thumbs.map(thumb => thumbnailProblem(thumb, pane, adapter)).find(Boolean);
         if (problem) { checks.add(`${adapter.id}: ${problem}`); failed.push(adapter); continue; }
-        matches.push({ pane, owner, view, adapter, count: view.J() });
+        matches.push({ pane, owner, view, viewportKey, adapter, count: view.J() });
       }
       // The renamed-commit search changes only the commit method; drawing and true completion
       // must still match the verified adapter's J/kb or J/lb. It is a last resort: a verified
@@ -331,12 +337,12 @@
       if (!matches.some(match => match.owner === owner)) {
         for (const adapter of failed) {
           if (typeof methods(thumbs[0]).get(adapter.commit) === 'function') continue;
-          for (const variant of renamedCommit(thumbs, pane, adapter)) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
+          for (const variant of renamedCommit(thumbs, pane, adapter)) matches.push({ pane, owner, view, viewportKey, adapter: variant, count: view.J() });
         }
       }
       if (!matches.some(match => match.owner === owner)) {
         const variants = structuralAdapters(owner, pane, thumbs, checks);
-        for (const variant of variants) matches.push({ pane, owner, view, adapter: variant, count: view.J() });
+        for (const variant of variants) matches.push({ pane, owner, view, viewportKey, adapter: variant, count: view.J() });
         if (!variants.length) checks.add('structural: no complete updater/drawing/buffered-commit adapter');
       }
     }
@@ -352,7 +358,7 @@
     if (!pane.isConnected || document.querySelector('.punch-filmstrip-scroll') !== pane) {
       fail('FILMSTRIP_REPLACED', 'The filmstrip was replaced while rendering.', true);
     }
-    if (owner.getOffset() !== view || view.J() !== count) fail('FILMSTRIP_CHANGED', 'The filmstrip changed while rendering. Retry after Slides finishes updating.');
+    if (readViewport(owner, state.viewportKey) !== view || view.J() !== count) fail('FILMSTRIP_CHANGED', 'The filmstrip changed while rendering. Retry after Slides finishes updating.');
   }
   function thumbnails(state, expectedIds) {
     const { owner, pane, adapter, count } = state, thumbs = Object.values(owner.thumbnails), ids = new Set();
@@ -377,8 +383,26 @@
       fail('INCOMPLETE_GEOMETRY', `Slide ${id} has no complete filmstrip geometry.`);
     }
   }
+  // Slides reads the viewport through a method on older builds and an owned
+  // data field on newer ones. Restore the exact descriptor before yielding.
+  function withExpandedViewport(state, update, afterRestore) {
+    const { owner, pane, view, viewportKey } = state;
+    const saved = Object.getOwnPropertyDescriptor(owner, viewportKey);
+    if ((saved && !saved.configurable) || (!saved && !Object.isExtensible(owner))) {
+      fail('UNPATCHABLE_VIEWPORT', 'The filmstrip viewport cannot be temporarily expanded.');
+    }
+    const expanded = Object.create(view), size = Object.create(view.size);
+    size.F = pane.scrollHeight + pane.clientHeight; expanded.size = size; expanded.R = () => 0;
+    Object.defineProperty(owner, viewportKey, { configurable: true, value: viewportKey === 'offset' ? expanded : () => expanded });
+    try {
+      update();
+    } finally {
+      if (saved) Object.defineProperty(owner, viewportKey, saved); else delete owner[viewportKey];
+      afterRestore?.();
+    }
+  }
   async function materialize(state, signal, expectedIds) {
-    const { pane, owner, view, adapter, count } = state;
+    const { pane, owner, adapter, count } = state;
     if (adapter.native) return materializeNative(state, signal, expectedIds);
     const startedFlag = adapter.started ?? 'J';
     if (!Number.isInteger(count) || count < 1 || count > 500 || pane.scrollHeight > 200000) fail('UNSUPPORTED_SIZE', 'Unsupported filmstrip size.');
@@ -386,18 +410,8 @@
     const existing = Object.values(owner.thumbnails);
     // A fully rendered deck needs no viewport override or redraw.
     if (existing.length !== count || existing.some(thumb => !thumb[startedFlag] || !thumb[adapter.complete])) {
-      const saved = Object.getOwnPropertyDescriptor(owner, 'getOffset');
-      if ((saved && !saved.configurable) || (!saved && !Object.isExtensible(owner))) fail('UNPATCHABLE_VIEWPORT', 'The filmstrip viewport cannot be temporarily expanded.');
-      const expanded = Object.create(view), size = Object.create(view.size);
-      size.F = pane.scrollHeight + pane.clientHeight; expanded.size = size; expanded.R = () => 0;
-      // Restore synchronously before yielding, even when Google's update throws.
-      try {
-        Object.defineProperty(owner, 'getOffset', { configurable: true, value: () => expanded });
-        owner[adapter.update]();
-      } finally {
-        if (saved) Object.defineProperty(owner, 'getOffset', saved); else delete owner.getOffset;
-        owner[adapter.update]();
-      }
+      const update = () => owner[adapter.update]();
+      withExpandedViewport(state, update, update);
       if (pane.scrollTop !== top || pane.scrollLeft !== left || location.hash !== hash) fail('VIEWPORT_CHANGED', 'The renderer unexpectedly changed the editor viewport or selection.');
     }
     checkCurrent(state);
@@ -435,28 +449,17 @@
     }
   }
   async function materializeNative(state, signal, expectedIds) {
-    const { pane, owner, view, adapter, count } = state;
+    const { pane, owner, adapter, count } = state;
     if (!Number.isInteger(count) || count < 1 || count > 500 || pane.scrollHeight > 200000) fail('UNSUPPORTED_SIZE', 'Unsupported filmstrip size.');
     const top = pane.scrollTop, left = pane.scrollLeft, hash = location.hash;
     const existing = Object.values(owner.thumbnails);
     let expandedRange = false, verifiedThumbs;
     try {
       if (existing.length !== count || existing.some(thumb => !nativeReady(thumb, pane, adapter))) {
-        const saved = Object.getOwnPropertyDescriptor(owner, 'getOffset');
-        if ((saved && !saved.configurable) || (!saved && !Object.isExtensible(owner))) fail('UNPATCHABLE_VIEWPORT', 'The filmstrip viewport cannot be temporarily expanded.');
-        const expanded = Object.create(view), size = Object.create(view.size);
-        size.F = pane.scrollHeight + pane.clientHeight; expanded.size = size; expanded.R = () => 0;
-        // Use the browser event entry point to materialize the thumbnail objects.
-        // No minified updater invocation. Google can defer drawing
-        // until after the viewport is restored; start remaining drawings below.
-        // Restore the descriptor synchronously, before any await or user input.
-        try {
-          Object.defineProperty(owner, 'getOffset', { configurable: true, value: () => expanded });
+        withExpandedViewport(state, () => {
           expandedRange = true;
           pane.dispatchEvent(new Event('scroll'));
-        } finally {
-          if (saved) Object.defineProperty(owner, 'getOffset', saved); else delete owner.getOffset;
-        }
+        });
         if (pane.scrollTop !== top || pane.scrollLeft !== left || location.hash !== hash) fail('VIEWPORT_CHANGED', 'The renderer unexpectedly changed the editor viewport or selection.');
       }
       checkCurrent(state);
