@@ -12,11 +12,7 @@ Presenter Pal helps students and teachers present confidently using the phone th
 
 ### Screenshot
 
-<!-- TODO: add a screenshot of the main screen (see final submission instructions), e.g. docs/images/main-screen.png -->
-
 ![Presenter Pal main screen](docs/images/main-screen.png)
-
-> **TODO:** Add the main-screen screenshot and confirm the path above.
 
 ### Intro Video
 
